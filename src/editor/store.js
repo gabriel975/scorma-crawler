@@ -255,14 +255,21 @@ export function applyDataPatches() {
     if (!pristine) continue;
     restoreInPlace(v, structuredClone(pristine));
   }
-  for (const [path, value] of Object.entries(state.data)) {
-    const rootKey = path.split('.')[0];
-    const root = dataRoots[rootKey];
-    if (!root) continue;
-    setByPath(root, path.slice(rootKey.length + 1), structuredClone(value));
-  }
-  // Gun/magic/kit defs are built once at module load — rebuild from patched type tables.
+  // 1) Apply type-table patches first, 2) rebuild derived gun/magic/kit ITEMS,
+  // 3) then apply item (and other) patches so per-item edits are not wiped.
+  const typeRoots = new Set(['gun_types', 'magic_schools', 'kit_types']);
+  const applyRoot = (allow) => {
+    for (const [path, value] of Object.entries(state.data)) {
+      const rootKey = path.split('.')[0];
+      if (!allow(rootKey)) continue;
+      const root = dataRoots[rootKey];
+      if (!root) continue;
+      setByPath(root, path.slice(rootKey.length + 1), structuredClone(value));
+    }
+  };
+  applyRoot((k) => typeRoots.has(k));
   try { rebuildDerivedItems(); } catch (e) { console.warn(e); }
+  applyRoot((k) => !typeRoots.has(k));
 }
 
 export function applyUiOverrides() {
@@ -284,21 +291,34 @@ export function applyUiOverrides() {
     document.head.appendChild(styleEl);
   }
   const rules = [];
+  const textJobs = [];
   for (const [sel, props] of Object.entries(state.ui.styles || {})) {
     const body = Object.entries(props)
       .filter(([p]) => p !== 'text')
       .map(([p, v]) => `${p}: ${v} !important;`)
       .join(' ');
     if (body) rules.push(`${sel} { ${body} }`);
-    if (props.text != null) {
-      try {
-        document.querySelectorAll(sel).forEach((el) => {
-          if (el.childElementCount === 0) el.textContent = props.text;
-        });
-      } catch (e) { /* invalid selector */ }
-    }
+    if (props.text != null) textJobs.push([sel, props.text]);
   }
   styleEl.textContent = rules.join('\n');
+  if (textJobs.length) {
+    if (uiObserver) uiObserver.disconnect();
+    try {
+      for (const [sel, text] of textJobs) {
+        try { applyTextOverrides(sel, text); } catch (e) { /* invalid selector */ }
+      }
+    } finally {
+      observeUiRoot();
+    }
+  }
+}
+
+function applyTextOverrides(sel, text) {
+  document.querySelectorAll(sel).forEach((node) => {
+    if (node.childElementCount !== 0) return;
+    if (node.textContent === text) return; // avoid MutationObserver self-trigger loops
+    node.textContent = text;
+  });
 }
 
 function texturePayload(entry) {
@@ -487,22 +507,30 @@ export function stableUiSelector(el) {
   return `#ui > ${parts.join(' > ')}`;
 }
 
-/** Re-apply text overrides whenever #ui DOM changes. */
+/** Re-apply text overrides whenever #ui DOM changes (not on our own text writes). */
 let uiObserver = null;
+let uiObserverRoot = null;
+function observeUiRoot() {
+  if (!uiObserver || !uiObserverRoot) return;
+  uiObserver.observe(uiObserverRoot, { childList: true, subtree: true, characterData: false });
+}
 export function ensureUiMutationObserver() {
   if (uiObserver) return;
   const uiRoot = document.getElementById('ui');
   if (!uiRoot) return;
+  uiObserverRoot = uiRoot;
   uiObserver = new MutationObserver(() => {
-    const styles = state.ui?.styles || {};
-    for (const [sel, props] of Object.entries(styles)) {
-      if (props.text == null) continue;
-      try {
-        document.querySelectorAll(sel).forEach((node) => {
-          if (node.childElementCount === 0) node.textContent = props.text;
-        });
-      } catch (e) { /* ignore */ }
+    // Disconnect while writing so textContent changes cannot re-enter infinitely.
+    uiObserver.disconnect();
+    try {
+      const styles = state.ui?.styles || {};
+      for (const [sel, props] of Object.entries(styles)) {
+        if (props.text == null) continue;
+        try { applyTextOverrides(sel, props.text); } catch (e) { /* ignore */ }
+      }
+    } finally {
+      observeUiRoot();
     }
   });
-  uiObserver.observe(uiRoot, { childList: true, subtree: true });
+  observeUiRoot();
 }

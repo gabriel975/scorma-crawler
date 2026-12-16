@@ -157,8 +157,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const pad = Math.max(2, R.padding ?? 4);
   const grid = new Uint8Array(W * H);
   grid.fill(T.WALL);
-  // 1 = stamped room tile (walls/floors/water/props) — corridors must not overwrite except doorways.
+  // 1 = stamped room tile (walls/floors/water/props) — pads never touch; corridors only via doorOpen.
   const roomMask = new Uint8Array(W * H);
+  const doorOpen = new Uint8Array(W * H);
   const idx = (x, y) => y * W + x;
   const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 
@@ -186,8 +187,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     for (const d of doors) {
       if (!inb(d.wx, d.wy)) continue;
       grid[idx(d.wx, d.wy)] = T.FLOOR;
-      // Doorway is the only room tile corridors may touch / enter through.
-      roomMask[idx(d.wx, d.wy)] = 0;
+      // Keep roomMask so pads never stamp into the room; doorOpen lets corridors enter only here.
+      doorOpen[idx(d.wx, d.wy)] = 1;
     }
     placed.push({
       x, y, w: preset.w, h: preset.h, doors, presetName: preset.name,
@@ -200,9 +201,12 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   function carveCell(x, y) {
     if (!inb(x, y) || x <= 1 || y <= 1 || x >= W - 2 || y >= H - 2) return;
-    if (roomMask[idx(x, y)]) return; // protect preset interiors / walls / water
+    // Protect preset interiors/walls/water; only doorway cells may be carved inside a room footprint.
+    if (roomMask[idx(x, y)] && !doorOpen[idx(x, y)]) return;
     const t = grid[idx(x, y)];
     if (t === T.WATER || t === T.VAULT_FLOOR || t === T.VAULT_DOOR || t === T.CRACK) return;
+    // Never turn room walls into floor except the doorway itself.
+    if (roomMask[idx(x, y)] && t === T.WALL && !doorOpen[idx(x, y)]) return;
     grid[idx(x, y)] = T.FLOOR;
   }
 
@@ -238,13 +242,19 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
-  // --- filler rooms ---
-  const targetRooms = R.roomCount ?? 8;
+  // --- filler rooms (place as many as fit; skip leftovers when rock padding blocks them) ---
+  const targetRooms = R.roomCount ?? 6;
   const fillers = Math.max(0, targetRooms - placed.length);
+  let miss = 0;
   for (let i = 0; i < fillers; i++) {
     const f = makeFiller(rng, R.fillerWMin ?? 5, R.fillerWMax ?? 11, R.fillerHMin ?? 5, R.fillerHMax ?? 10);
     const vars = variantsFor(f, rng);
-    for (const v of vars) if (tryPlace(v)) break;
+    let ok = false;
+    for (const v of vars) if (tryPlace(v)) { ok = true; break; }
+    if (!ok) {
+      miss++;
+      if (miss >= 3) break; // map is full under current padding — stop trying
+    } else miss = 0;
   }
 
   if (!placed.length) {
@@ -404,8 +414,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         const x = sx + dx;
         const y = sy + dy;
         if (!inb(x, y)) continue;
+        // Never stamp pads into preset-room footprints (including spawn markers inside rooms).
+        if (roomMask[idx(x, y)]) continue;
         const t = grid[idx(x, y)];
-        // Pad only walkable floor — never carve walls/water/vault tiles for spawn pads.
         if (t === T.FLOOR || t === T.PAD || t === T.RUBBLE) grid[idx(x, y)] = T.PAD;
       }
   }

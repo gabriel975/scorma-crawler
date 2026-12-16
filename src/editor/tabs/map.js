@@ -51,6 +51,15 @@ export function renderMapTab(root) {
   }
 
   function renderLevelUI() {
+    const warnEl = el('div', { class: 'ed-muted', style: { color: '#e03b3b' } });
+    function refreshWarn() {
+      if (!level) { warnEl.textContent = ''; return; }
+      const issues = [];
+      if (!(level.spawns || []).length) issues.push('no spawns');
+      if (!(level.extracts || []).length) issues.push('no extracts');
+      if (!level.generator) issues.push('no generator (lift treated as powered)');
+      warnEl.textContent = issues.length ? `Missing: ${issues.join(', ')}` : '';
+    }
     function regen() {
       level = generateLevel({
         seed, biome: BIOMES[biomeId], hasBoss, players: 1,
@@ -58,6 +67,7 @@ export function renderMapTab(root) {
         presetRooms: getPresetRoomList(),
       });
       drawLevel(canvas, level, 2);
+      refreshWarn();
     }
     function paint(ev) {
       if (!level) return;
@@ -73,6 +83,7 @@ export function renderMapTab(root) {
       else if (placeMode === 'enemy') level.enemies.push({ id: 'e' + level.enemies.length, type: enemyType, x: tx, y: ty });
       else level.grid[ty * level.w + tx] = brush;
       drawLevel(canvas, level, 2);
+      refreshWarn();
     }
     bindPaint(canvas, paint);
 
@@ -92,6 +103,7 @@ export function renderMapTab(root) {
           const h = Math.max(16, Number(prompt('Height', String(w)) || w));
           level = blankLevel(w, h, biomeId, seed, hasBoss);
           drawLevel(canvas, level, 2);
+          refreshWarn();
         }),
       ),
       el('h3', {}, 'Brush'),
@@ -103,10 +115,22 @@ export function renderMapTab(root) {
       ),
       canvas,
       el('h3', {}, 'Save / play level'),
+      warnEl,
       el('div', { class: 'ed-row' }, nameIn,
-        btn('Save map', () => { setHandMap(nameIn.value.trim() || 'map', serialize(level, biomeId, hasBoss, seed)); listMaps(); }, 'primary'),
+        btn('Save map', () => {
+          if (!level) return;
+          if (!(level.spawns || []).length && !confirm('Map has no spawns. Save anyway?')) return;
+          setHandMap(nameIn.value.trim() || 'map', serialize(level, biomeId, hasBoss, seed));
+          listMaps();
+        }, 'primary'),
         btn('Play-test', () => {
           if (!level) return;
+          const issues = [];
+          if (!(level.spawns || []).length) issues.push('spawns');
+          if (!(level.extracts || []).length) issues.push('extracts');
+          if (!level.generator) issues.push('generator');
+          if (issues.length && !confirm(`Map is missing ${issues.join(', ')}. Play anyway?`)) return;
+          if (!(level.spawns || []).length) { alert('Need at least one spawn to play.'); return; }
           app.startRaid({
             biome: BIOMES[biomeId], seed, hasBoss, net: null,
             roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
@@ -402,8 +426,11 @@ function drawRoom(canvas, room, scale) {
     ctx.fillRect(c.x * scale + 2, c.y * scale + 2, scale - 4, scale - 4);
   }
   for (const p of room.props || []) {
-    ctx.fillStyle = '#8a7a5a';
-    ctx.fillRect(p.x * scale + 3, p.y * scale + 3, scale - 6, scale - 6);
+    // Distinct from containers: teal diamond-ish block for props on the room canvas.
+    ctx.fillStyle = '#5ec8b0';
+    ctx.fillRect(p.x * scale + 2, p.y * scale + 2, scale - 4, scale - 4);
+    ctx.fillStyle = '#1a3a34';
+    ctx.fillRect(p.x * scale + 4, p.y * scale + 4, scale - 8, scale - 8);
   }
   for (const e of room.enemies || []) {
     ctx.fillStyle = '#e03b3b';

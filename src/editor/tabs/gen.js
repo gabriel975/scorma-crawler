@@ -33,7 +33,7 @@ const CAVE_SLIDERS = [
 ];
 
 const ROOM_SLIDERS = [
-  ['roomMode.roomCount', 2, 14, 1],
+  ['roomMode.roomCount', 2, 30, 1],
   ['roomMode.padding', 2, 10, 1],
   ['roomMode.fillerWMin', 4, 12, 1],
   ['roomMode.fillerWMax', 5, 14, 1],

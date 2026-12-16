@@ -254,12 +254,19 @@ export default class RaidScene extends Phaser.Scene {
       const sprite = this.add.image(wx, wy, 'lorepage').setDepth(wy);
       this.lorePickups.push({ id: l.id, x: wx, y: wy, sprite, taken: false });
     }
-    this.gen = { tx: lvl.generator.x, ty: lvl.generator.y, x: lvl.generator.x * TILE + 8, y: lvl.generator.y * TILE + 8 };
-    this.gen.sprite = this.propGroup.create(this.gen.x, this.gen.y, 'generator').setDepth(this.gen.y);
-    this.gen.sprite.body.setSize(20, 16).setOffset(2, 4);
-    this.gen.sprite.refreshBody();
-    this.blockedTiles.add(this.gen.ty * lvl.w + this.gen.tx);
-    this.generator = this.gen;
+    if (lvl.generator && Number.isFinite(lvl.generator.x) && Number.isFinite(lvl.generator.y)) {
+      this.gen = { tx: lvl.generator.x, ty: lvl.generator.y, x: lvl.generator.x * TILE + 8, y: lvl.generator.y * TILE + 8 };
+      this.gen.sprite = this.propGroup.create(this.gen.x, this.gen.y, 'generator').setDepth(this.gen.y);
+      this.gen.sprite.body.setSize(20, 16).setOffset(2, 4);
+      this.gen.sprite.refreshBody();
+      this.blockedTiles.add(this.gen.ty * lvl.w + this.gen.tx);
+      this.generator = this.gen;
+    } else {
+      this.gen = null;
+      this.generator = null;
+      // Hand-built maps may omit a generator — treat power as already on so lifts work.
+      this.generatorOn = true;
+    }
     this.barsGfx = this.add.graphics().setDepth(3200);
   }
 
@@ -1359,9 +1366,9 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   startGenerator(fromNet = false) {
-    if (this.generatorOn) return;
+    if (this.generatorOn || !this.gen) return;
     this.generatorOn = true;
-    this.gen.sprite.setTint(0xb8ff7a);
+    this.gen.sprite?.setTint(0xb8ff7a);
     for (const e of this.extractPoints) if (e.type === 'lift') e.sprite.clearTint();
     sfx.play('generator');
     this.hud.message('Generator running: the powered lift is live', 'codex');
@@ -1762,7 +1769,7 @@ export default class RaidScene extends Phaser.Scene {
       break;
     }
     // generator
-    if (!action && !this.generatorOn && near(this.gen.x, this.gen.y, 26)) {
+    if (!action && this.gen && !this.generatorOn && near(this.gen.x, this.gen.y, 26)) {
       prompt = 'Hold <b>E</b> to start the generator (powers the lift, very loud)';
       holdTime = 2;
       action = () => this.req('generator', {}, () => this.startGenerator());
