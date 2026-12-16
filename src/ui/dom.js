@@ -1,0 +1,195 @@
+import { CREDIT, TIER_COLORS, TIER_NAMES } from '../config.js';
+import { iconUrl } from '../gen/textures.js';
+import { itemDef, itemName, gunStats, magicStats, ITEMS, itemWeight, itemValue } from '../data/items.js';
+import { sfx } from '../systems/sfx.js';
+
+export const ui = () => document.getElementById('ui');
+
+// Tiny hyperscript. h('div.cls#id', { attrs }, children...)
+export function h(tag, attrs = {}, ...children) {
+  if (typeof attrs !== 'object' || attrs === null || attrs instanceof Node || Array.isArray(attrs)) {
+    children.unshift(attrs);
+    attrs = {};
+  }
+  const [name, ...rest] = tag.split(/(?=[.#])/);
+  const el = document.createElement(name || 'div');
+  for (const r of rest) {
+    if (r[0] === '.') el.classList.add(r.slice(1));
+    else if (r[0] === '#') el.id = r.slice(1);
+  }
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'cls') el.className += ' ' + v;
+    else if (k in el && k !== 'list' && k !== 'form') {
+      try { el[k] = v; } catch (e) { el.setAttribute(k, v); }
+    } else el.setAttribute(k, v);
+  }
+  append(el, children);
+  return el;
+}
+
+export function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+export function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return el;
+}
+
+export function btn(label, onClick, cls = '') {
+  return h('button.btn', { cls, onClick: (e) => { sfx.unlock(); sfx.play('ui'); onClick(e); } }, label);
+}
+
+export function credits(n) {
+  return h('span.cr', h('img', { src: iconUrl('credit', 2), alt: CREDIT }), `${CREDIT}${Math.round(n).toLocaleString()}`);
+}
+
+export function toast(text, cls = '') {
+  const t = h('div.toast', { cls }, text);
+  ui().appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+export function tierColor(def) {
+  return TIER_COLORS[def?.tier || 'common'];
+}
+
+// Item cell used in grids. opts: { selected, onClick, size, label }
+export function itemSlot(item, opts = {}) {
+  const d = itemDef(item);
+  const el = h('div.slot', { cls: (opts.big ? 'big ' : '') + (opts.selected ? 'selected ' : '') + (item ? '' : 'empty ') + (opts.locked ? 'locked' : ''), onClick: opts.onClick });
+  if (item && d) {
+    el.appendChild(h('div.tier', { style: { background: tierColor(d) } }));
+    el.appendChild(h('img', { src: iconUrl(d.icon, 3), alt: d.name, draggable: false }));
+    if (item.qty > 1) el.appendChild(h('span.qty', String(item.qty)));
+    if (item.loaner) el.appendChild(h('span.qty', { style: { left: '3px', right: 'auto', color: '#8d899c' } }, 'L'));
+    attachTooltip(el, item);
+  }
+  if (opts.label) el.appendChild(h('span.label', opts.label));
+  return el;
+}
+
+let tooltipEl = null;
+export function attachTooltip(el, item) {
+  el.addEventListener('mouseenter', (e) => {
+    tooltipEl?.remove();
+    tooltipEl = h('div.tt', itemSummary(item));
+    ui().appendChild(tooltipEl);
+    positionTooltip(e);
+  });
+  el.addEventListener('mousemove', positionTooltip);
+  el.addEventListener('mouseleave', () => {
+    tooltipEl?.remove();
+    tooltipEl = null;
+  });
+}
+function positionTooltip(e) {
+  if (!tooltipEl) return;
+  const w = tooltipEl.offsetWidth;
+  const hgt = tooltipEl.offsetHeight;
+  let x = e.clientX + 14;
+  let y = e.clientY + 14;
+  if (x + w > window.innerWidth - 8) x = e.clientX - w - 10;
+  if (y + hgt > window.innerHeight - 8) y = e.clientY - hgt - 10;
+  tooltipEl.style.left = x + 'px';
+  tooltipEl.style.top = y + 'px';
+}
+export function killTooltip() {
+  tooltipEl?.remove();
+  tooltipEl = null;
+}
+
+export function itemSummary(item) {
+  const d = itemDef(item);
+  const lines = [h('div.name', { style: { color: tierColor(d) } }, itemName(item)), h('div.type', `${TIER_NAMES[d.tier] || ''} ${typeName(d)}`)];
+  for (const s of statLines(item)) lines.push(h('div.stat', h('span', s[0]), h('b', s[1])));
+  if (d.desc) lines.push(h('div.muted.small', { style: { marginTop: '4px' } }, d.desc));
+  return lines;
+}
+
+export function typeName(d) {
+  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'kit', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page' }[d.type] || d.type;
+}
+
+export function statLines(item) {
+  const d = itemDef(item);
+  const out = [];
+  const w = itemWeight(item);
+  if (d.type === 'gun') {
+    const s = gunStats(item);
+    out.push(['Damage', `${s.dmg}${s.pellets > 1 ? ' x' + s.pellets : ''}${s.explosive ? ' +' + s.explosive + ' blast' : ''}`]);
+    out.push(['Fire rate', `${s.rof.toFixed(1)}/s`]);
+    out.push(['Magazine', `${s.mag} (${s.ammo})`]);
+    out.push(['Reload', `${s.reload.toFixed(2)}s`]);
+    out.push(['Range', `${Math.round(s.range)}`]);
+    out.push(['Spread', `${s.spread.toFixed(1)}°`]);
+    if (s.ap) out.push(['Armor pierce', `${Math.round(s.ap * 100)}%`]);
+    out.push(['Noise', noiseWord(s.noise)]);
+  } else if (d.type === 'magic') {
+    const s = magicStats(item);
+    out.push(['Element', d.element]);
+    out.push(['Damage', `${Math.round(s.dmg)}`]);
+    out.push(['Mana', `${Math.round(s.mana)}`]);
+    out.push(['Cast', `${s.cast.toFixed(2)}s`]);
+    out.push(['Cooldown', `${s.cooldown.toFixed(2)}s`]);
+    out.push(['Range', `${Math.round(s.range)}`]);
+    out.push(['Noise', noiseWord(s.noise)]);
+  } else if (d.type === 'melee') {
+    out.push(['Damage', `${d.stats.dmg}`]);
+    out.push(['Swing', `${d.stats.swing}s`]);
+    out.push(['Breach power', `${d.stats.breach}x`]);
+  } else if (d.type === 'kit') {
+    out.push(['Slots', `${d.slots}`]);
+    out.push(['Weight cap', `${d.weightCap} kg`]);
+    out.push(['Max shield', d.maxShieldTier ? TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.maxShieldTier - 1]] : 'none']);
+  } else if (d.type === 'shield') {
+    out.push(['Capacity', `${d.capacity}`]);
+    out.push(['Requires kit', TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.shieldTier - 1]] + '+']);
+  } else if (d.type === 'mod' || d.type === 'rune') {
+    for (const [k, v] of Object.entries(d.eff)) out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 ? Math.round(v * 100) + '%' : v)]);
+    if (d.modType) out.push(['Fits', d.modType + ' slot']);
+  } else if (d.type === 'tool' && d.charges) out.push(['Charges', `${item.charges ?? d.charges}`]);
+  if (d.type === 'gun' && item.mods?.some(Boolean)) out.push(['Mods', item.mods.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
+  if (d.type === 'magic' && item.runes?.some(Boolean)) out.push(['Runes', item.runes.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
+  out.push(['Weight', `${w.toFixed(1)} kg`]);
+  out.push(['Value', `${CREDIT}${itemValue(item)}`]);
+  return out;
+}
+
+export function noiseWord(n) {
+  if (n < 70) return 'whisper';
+  if (n < 130) return 'quiet';
+  if (n < 190) return 'loud';
+  if (n < 240) return 'very loud';
+  return 'deafening';
+}
+
+export function overlayRoot(cls = '') {
+  const root = h('div.screen', { cls });
+  ui().appendChild(root);
+  return root;
+}
+
+export function closeAllUi() {
+  killTooltip();
+  clear(ui());
+}
+
+export function modal(title, bodyNodes, buttons) {
+  const root = h('div.screen.transparent', { style: { zIndex: 40 } });
+  const panel = h('div.panel', { style: { width: '440px' } }, h('h2', title), ...bodyNodes);
+  const actions = h('div.actions');
+  for (const [label, fn, cls] of buttons) actions.appendChild(btn(label, () => { root.remove(); fn?.(); }, cls));
+  panel.appendChild(actions);
+  root.appendChild(panel);
+  ui().appendChild(root);
+  return root;
+}

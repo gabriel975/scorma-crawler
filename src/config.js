@@ -1,0 +1,28 @@
+// Low internal resolution scaled up to the window keeps the pixel art chunky and crisp.
+export const GAME_WIDTH = 480;
+export const GAME_HEIGHT = 270;
+export const TILE = 16;
+export const PIXEL = 1;
+
+export const DEBUG = new URLSearchParams(location.search).has('debug');
+
+export const SAVE_KEY = 'scorma.save.v1';
+export const PROTOCOL_VERSION = 1;
+
+export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
+export const TIER_COLORS = { common: '#b8b8b0', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' };
+export const TIER_INDEX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
+
+export const CREDIT = '\u20A1';
+
+export const ELEMENTS = {
+  physical: { name: 'Physical', color: '#d8d8d0' },
+  fire: { name: 'Fire', color: '#ff7a2e' },
+  lightning: { name: 'Lightning', color: '#7fe3ff' },
+  ice: { name: 'Ice', color: '#a8e8ff' },
+  void: { name: 'Void', color: '#b06bff' },
+  earth: { name: 'Earth', color: '#c9a062' },
+  nature: { name: 'Nature', color: '#6bd96b' },
+  arcane: { name: 'Arcane', color: '#ff7ad9' },
+};

@@ -1,0 +1,19 @@
+{
+  "name": "scorma-crawler",
+  "version": "1.0.0",
+  "description": "Scorma Crawler: a top-down pixel-art extraction crawler for the browser, built with Phaser 3.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.4",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
+  }
+}
