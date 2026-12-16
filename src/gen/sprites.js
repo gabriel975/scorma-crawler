@@ -451,7 +451,7 @@ export const CONT_MAIN_BIG = [
 export const CONT_BREACH = [
   '................', '.00000000000000.', '.0tttt2ttttttt0.', '.0t2ttttttt2tt0.',
   '.0ttt2kk2ttttt0.', '.0tttt222ttttt0.', '.0ttt2ss2tt2tt0.', '.0tttttttttttt0.',
-  '.0tt2ttt2ttttt0.', '.0ttttt2ttt2tt0.', '.0t2tttttttttt0.', '.0tttttt2tttt0.',
+  '.0tt2ttt2ttttt0.', '.0ttttt2ttt2tt0.', '.0t2tttttttttt0.', '.0tttttt2ttttt0.',
   '.0tt2ttttttt2t0.', '.00000000000000.', '................', '................',
 ];
 export const CONT_VAULT = [
