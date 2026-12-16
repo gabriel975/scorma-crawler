@@ -46,3 +46,12 @@ npm run preview
 Vite `base` is `/scorma-crawler/` so GitHub Pages serves the game at `/scorma-crawler/`. Merging to `main` runs `.github/workflows/deploy.yml` (build + Pages deploy).
 
 Optional debug query: `?debug` enables autopilot helpers used by playtests (`debugGoto` / `debugWarp`).
+
+## Editor mode (desktop)
+
+Open with `?editor` on the URL (e.g. `/scorma-crawler/?editor`). Players without that query never see the editor.
+
+- Toggle the panel with **F1** or **`` ` ``**, or the floating **EDITOR** button.
+- Edits are a JSON **override layer** (path patches) in `localStorage`, not a full data copy. Export downloads JSON / copies base64; import from file or paste. Exports include `version` + `gameCommit` and self-describing paths like `enemies.zombie.hp`.
+- **Tabs:** Data (schema editor for `src/data`), Rules (gameplay constants), Spawner (solo raid cheats/spawn), Map (paint + hand-built maps), Pixel (texture overrides), UI (CSS vars / DOM), Gen (dungeon params + live preview).
+- Generation and rules defaults are unchanged unless you edit them; the same seed still produces the same map with empty overrides. Host gen overrides are sent in the multiplayer `start` message so clients stay in sync.

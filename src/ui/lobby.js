@@ -5,6 +5,7 @@ import { app } from '../app.js';
 import { createNet, clearNet } from '../net/net.js';
 import { BIOME_LIST, BIOMES } from '../data/biomes.js';
 import { randomSeed } from '../systems/rng.js';
+import { getGenOverrides } from '../editor/store.js';
 
 export const TEAM_COLORS = ['#ffd35a', '#4aa3ff', '#e03b3b', '#58c45e'];
 
@@ -100,8 +101,10 @@ export function showLobby(mode, code = '') {
     const seed = randomSeed();
     const hasBoss = Math.random() < 0.2;
     const roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: r.team, index: r.index }));
-    net.broadcast({ t: 'start', seed, biome, hasBoss, roster });
-    app.startRaid({ biome: BIOMES[biome], seed, hasBoss, net, roster, myId: net.myId });
+    // Host gen editor overrides travel with the start message so clients stay in sync.
+    const genOverrides = getGenOverrides();
+    net.broadcast({ t: 'start', seed, biome, hasBoss, roster, genOverrides });
+    app.startRaid({ biome: BIOMES[biome], seed, hasBoss, net, roster, myId: net.myId, genOverrides });
   };
 
   net.on('roster', () => { if (!started) render(); });
@@ -111,7 +114,7 @@ export function showLobby(mode, code = '') {
   net.on('start', (m) => {
     if (started || net.isHost) return;
     started = true;
-    app.startRaid({ biome: BIOMES[m.biome], seed: m.seed, hasBoss: m.hasBoss, net, roster: m.roster, myId: net.myId });
+    app.startRaid({ biome: BIOMES[m.biome], seed: m.seed, hasBoss: m.hasBoss, net, roster: m.roster, myId: net.myId, genOverrides: m.genOverrides || null });
   });
   net.on('hostLost', () => {
     if (started) return;

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import './ui/style.css';
-import { GAME_WIDTH, GAME_HEIGHT, DEBUG } from './config.js';
+import { GAME_WIDTH, GAME_HEIGHT, DEBUG, EDITOR } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import RaidScene from './scenes/RaidScene.js';
 import { sfx } from './systems/sfx.js';
@@ -30,9 +30,12 @@ const config = {
 
 const game = new Phaser.Game(config);
 app.init(game);
-if (DEBUG) {
+if (DEBUG || EDITOR) {
   window.__scorma = { game, app };
   import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });
+}
+if (EDITOR) {
+  import('./editor/index.js').then((m) => m.mountEditor()).catch((e) => console.error('Editor failed to load', e));
 }
 
 // Browsers only allow audio after a user gesture.

@@ -14,6 +14,9 @@ import { ITEMS, itemName, makeItem, magicStats } from '../data/items.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
+import { RULES } from '../data/rules.js';
+import { getGenOverrides } from '../editor/store.js';
+import { EDITOR } from '../config.js';
 import { Player } from '../entities/Player.js';
 import { RemotePlayer } from '../entities/RemotePlayer.js';
 import { Enemy } from '../entities/Enemy.js';
@@ -58,15 +61,20 @@ export default class RaidScene extends Phaser.Scene {
     this.hasBoss = cfg.hasBoss;
     this.bossTypes = BOSSES;
     const n = this.roster.length;
-    this.hpScale = 1 + (n - 1) * 0.3;
-    this.dmgScale = 1;
-    this.speedScale = 1;
+    this.hpScale = 1 + (n - 1) * RULES.scaling.enemyHpPerExtraPlayer;
+    this.dmgScale = RULES.scaling.enemyDmgScale;
+    this.speedScale = RULES.scaling.enemySpeedScale;
     this.time_ = 0;
     this.ended = false;
     this.finished = false;
     this.rng = new Rng(this.seed ^ 0x5bd1e995);
     this.hostRng = new Rng((this.seed + 77) >>> 0);
-    this.level = generateLevel({ seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n });
+    // Hand-built maps or gen overrides (solo / host-sent). Guests receive genOverrides on start.
+    if (cfg.handLevel) this.level = cfg.handLevel;
+    else {
+      const genOverrides = cfg.genOverrides || (this.solo || this.isAuthority ? getGenOverrides() : null);
+      this.level = generateLevel({ seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n, genOverrides });
+    }
     this.explored = null;
     this.enemies = new Map();
     this.projectiles = [];
@@ -88,8 +96,8 @@ export default class RaidScene extends Phaser.Scene {
     this.pickupCounter = 0;
     this.lastSnap = 0;
     this.lastPs = 0;
-    this.nextPortal = 150;
-    this.nextSpawn = 120;
+    this.nextPortal = RULES.raid.firstPortalAt;
+    this.nextSpawn = RULES.raid.firstSpawnAt;
     this.nextCavein = 0;
     this.bossVisible = false;
     this.boss = null;
@@ -1363,17 +1371,18 @@ export default class RaidScene extends Phaser.Scene {
     if (!e || e.active || e.used) return;
     if (e.type === 'lift' && !this.generatorOn) return;
     e.active = true;
-    e.timer = e.type === 'waypoint' ? (this.solo ? 22 : 30) : e.type === 'lift' ? 6 : 5;
+    const Ex = RULES.extract;
+    e.timer = e.type === 'waypoint' ? (this.solo ? Ex.waypointSolo : Ex.waypointMp) : e.type === 'lift' ? Ex.lift : Ex.hatch;
     e.waveT = 0;
     this.applyExtractState({ id, active: true, timer: e.timer });
     this.ev('extract', { id, active: true, timer: e.timer });
     if (e.type === 'waypoint') {
-      this.noise(e.x, e.y, 520);
+      this.noise(e.x, e.y, Ex.activateNoise.waypoint);
       const c = this.randomFloorFarFromPlayers(10, 22);
       if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 3);
       for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 400) en.hear(e.x, e.y, 999);
-    } else if (e.type === 'lift') this.noise(e.x, e.y, 160);
-    else this.noise(e.x, e.y, 50);
+    } else if (e.type === 'lift') this.noise(e.x, e.y, Ex.activateNoise.lift);
+    else this.noise(e.x, e.y, Ex.activateNoise.hatch);
   }
 
   applyExtractState(m) {
@@ -1456,7 +1465,7 @@ export default class RaidScene extends Phaser.Scene {
     this.miasmaGfx = this.add.graphics().setDepth(4900);
     this.waterSeeds = [];
     for (let i = 0; i < lvl.grid.length; i++) if (lvl.grid[i] === T.WATER) this.waterSeeds.push(i);
-    this.hazardStart = { mines: 300, roots: 270, tombs: 210 }[this.biome.id];
+    this.hazardStart = RULES.hazard.startByBiome[this.biome.id] ?? 300;
   }
 
   setHazard(level, fromNet = false) {
@@ -1875,8 +1884,8 @@ export default class RaidScene extends Phaser.Scene {
     for (const r of this.remote.values()) r.update(dt);
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
-      if (this.isAuthority) e.update(dt);
-      else e.netUpdate(dt);
+      if (this.isAuthority && !this.editor?.pauseAi) e.update(dt);
+      else if (!this.isAuthority) e.netUpdate(dt);
     }
     for (const b of this.burns) {
       b.t -= dt;
@@ -2016,8 +2025,8 @@ export default class RaidScene extends Phaser.Scene {
         }
       }
     }
-    if (t > 600 && t < 840) this.objectiveText = `The dark closes in: ${Math.ceil(840 - t)}s`;
-    if (t >= 840 && !this.darkEnded) {
+    if (t > RULES.raid.darkWarnFrom && t < RULES.raid.darkEndAt) this.objectiveText = `The dark closes in: ${Math.ceil(RULES.raid.darkEndAt - t)}s`;
+    if (t >= RULES.raid.darkEndAt && !this.darkEnded) {
       this.darkEnded = true;
       this.ev('end', {});
       this.onEvent({ k: 'end' });
@@ -2284,7 +2293,7 @@ export default class RaidScene extends Phaser.Scene {
     d.freeKit = false;
     d.stats.raids++;
     // XP
-    let gained = me.xp + (win ? 40 + Math.round(this.time_ / 10) : 10);
+    let gained = me.xp + (win ? RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond) : RULES.xp.deathFlat);
     d.xp += gained;
     let levels = 0;
     while (d.xp >= xpForLevel(d.level)) {

@@ -1,20 +1,22 @@
 import { sumStats } from '../data/attributes.js';
 import { ITEMS } from '../data/items.js';
+import { RULES } from '../data/rules.js';
 
 // Combines attribute nodes and kit bonuses into the numbers the raid uses.
 export function computeStats(saveData, inventory) {
   const a = sumStats(saveData.attrNodes || ['core']);
   const kit = inventory ? inventory.kitDef() : ITEMS.kit_basic;
   const kb = kit.bonus || {};
+  const R = RULES.player;
   const s = {
-    hp: 100 + (a.hp || 0),
-    speed: 92 * (1 + (a.speed || 0) + (kb.speed || 0)),
-    stamina: 100 + (a.stamina || 0),
-    staminaRegen: 22 * (1 + (a.staminaRegen || 0) + (kb.stamina || 0)),
-    dodgeCost: 28 * (1 + (a.dodgeCost || 0)),
-    dodgeDist: 1 + (a.dodgeDist || 0),
-    mana: 100 + (a.mana || 0) + (kb.mana || 0),
-    manaRegen: 6 * (1 + (a.manaRegen || 0) + (kb.manaRegen || 0)),
+    hp: R.baseHp + (a.hp || 0),
+    speed: R.baseSpeed * (1 + (a.speed || 0) + (kb.speed || 0)),
+    stamina: R.baseStamina + (a.stamina || 0),
+    staminaRegen: R.staminaRegen * (1 + (a.staminaRegen || 0) + (kb.stamina || 0)),
+    dodgeCost: R.dodgeCost * (1 + (a.dodgeCost || 0)),
+    dodgeDist: R.dodgeDistMul + (a.dodgeDist || 0),
+    mana: R.baseMana + (a.mana || 0) + (kb.mana || 0),
+    manaRegen: R.manaRegen * (1 + (a.manaRegen || 0) + (kb.manaRegen || 0)),
     noiseMul: 1 + (kb.noise || 0),
     sprintNoiseMul: 1 + (a.sprintNoise || 0),
     dmgMul: 1 + (a.dmg || 0),

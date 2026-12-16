@@ -1,10 +1,11 @@
 import { SAVE_KEY } from '../config.js';
+import { RULES } from '../data/rules.js';
 
 function defaults() {
   return {
     version: 1,
     name: 'Crawler',
-    credits: 300,
+    credits: RULES.economy.startingCredits,
     xp: 0,
     level: 1,
     attrPoints: 0,

@@ -1,6 +1,8 @@
 // Attribute tree: a loose web radiating from the core. Four pure branches on the cardinal
 // spokes, mixed nodes on the diagonals. A node can be bought when any connected neighbor is active.
 
+import { RULES } from './rules.js';
+
 export const BRANCHES = {
   agility: { name: 'Agility', color: '#6be0a0', angle: 270, blurb: 'Mobility: speed, stamina, dodging.' },
   tactics: { name: 'Tactics', color: '#ff8b5a', angle: 0, blurb: 'Combat: damage, reloads, toughness.' },
@@ -172,9 +174,9 @@ export function describeStats(stats) {
 }
 
 export function xpForLevel(level) {
-  return Math.round(90 * Math.pow(level, 1.35));
+  return Math.round(RULES.xp.curveBase * Math.pow(level, RULES.xp.curveExponent));
 }
 
 export function resetCost(active) {
-  return Math.max(0, active.length - 1) * 120;
+  return Math.max(0, active.length - 1) * RULES.xp.attrResetPerNode;
 }
