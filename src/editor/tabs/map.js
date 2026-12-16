@@ -2,10 +2,12 @@ import { el, clear, btn, fieldRow, textInput, numInput, drawLevel, TILE_COLORS }
 import { generateLevel, T } from '../../gen/cave.js';
 import { ROOM_EMPTY } from '../../gen/rooms.js';
 import { BIOMES, BIOME_LIST } from '../../data/biomes.js';
+import { ENEMIES } from '../../data/enemies.js';
 import {
   getEditorState, setHandMap, deleteHandMap, getGenOverrides, getPresetRoomList,
   setPresetRoom, deletePresetRoom,
 } from '../store.js';
+import { encodeGrid, decodeGrid } from '../gridCodec.js';
 import { app } from '../../app.js';
 import { save } from '../../systems/save.js';
 
@@ -15,18 +17,19 @@ const BRUSH = [
   ['erase', ROOM_EMPTY],
 ];
 
+const ENEMY_TYPES = Object.keys(ENEMIES);
+
 export function renderMapTab(root) {
   clear(root);
-  let mode = 'level'; // 'level' | 'room'
+  let mode = 'level';
   let biomeId = 'mines';
   let seed = 12345;
   let hasBoss = false;
   let brush = T.FLOOR;
   let level = null;
   let placeMode = null;
+  let enemyType = ENEMY_TYPES[0] || 'zombie';
   let room = blankRoom(12, 10);
-  let doorDir = 'n';
-
   const canvas = el('canvas', { class: 'ed-preview' });
   const nameIn = textInput('custom_map', () => {});
   const roomNameIn = textInput('armory', () => {});
@@ -67,11 +70,14 @@ export function renderMapTab(root) {
         level.extracts.push({ id: placeMode + level.extracts.length, type: placeMode, x: tx, y: ty });
       } else if (placeMode === 'generator') level.generator = { x: tx, y: ty };
       else if (placeMode === 'crate' || placeMode === 'chest') level.containers.push({ id: 'c' + level.containers.length, x: tx, y: ty, kind: placeMode });
-      else if (placeMode === 'enemy') level.enemies.push({ id: 'e' + level.enemies.length, type: 'zombie', x: tx, y: ty });
+      else if (placeMode === 'enemy') level.enemies.push({ id: 'e' + level.enemies.length, type: enemyType, x: tx, y: ty });
       else level.grid[ty * level.w + tx] = brush;
       drawLevel(canvas, level, 2);
     }
     bindPaint(canvas, paint);
+
+    const enemySel = el('select', { onChange: (e) => { enemyType = e.target.value; } },
+      ...ENEMY_TYPES.map((k) => el('option', { value: k }, k)));
 
     body.append(
       el('div', { class: 'ed-row' },
@@ -81,23 +87,30 @@ export function renderMapTab(root) {
         btn('Random seed', () => { seed = (Math.random() * 0xffffffff) >>> 0; regen(); }),
         el('label', {}, el('input', { type: 'checkbox', onChange: (e) => { hasBoss = e.target.checked; regen(); } }), ' boss'),
         btn('Generate', regen, 'primary'),
+        btn('New blank', () => {
+          const w = Math.max(16, Number(prompt('Width', '48')) || 48);
+          const h = Math.max(16, Number(prompt('Height', String(w)) || w));
+          level = blankLevel(w, h, biomeId, seed, hasBoss);
+          drawLevel(canvas, level, 2);
+        }),
       ),
       el('h3', {}, 'Brush'),
       el('div', { class: 'ed-row' }, ...BRUSH.filter(([n]) => n !== 'erase').map(([name, t]) => btn(name, () => { brush = t; placeMode = null; }))),
       el('h3', {}, 'Place'),
       el('div', { class: 'ed-row' },
         ...['spawn', 'hatch', 'lift', 'waypoint', 'generator', 'crate', 'chest', 'enemy'].map((m) => btn(m, () => { placeMode = m; })),
+        enemySel,
       ),
       canvas,
       el('h3', {}, 'Save / play level'),
       el('div', { class: 'ed-row' }, nameIn,
-        btn('Save map', () => { setHandMap(nameIn.value.trim() || 'map', serialize(level)); listMaps(); }, 'primary'),
+        btn('Save map', () => { setHandMap(nameIn.value.trim() || 'map', serialize(level, biomeId, hasBoss, seed)); listMaps(); }, 'primary'),
         btn('Play-test', () => {
           if (!level) return;
           app.startRaid({
             biome: BIOMES[biomeId], seed, hasBoss, net: null,
             roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
-            myId: 'me', handLevel: hydrate(serialize(level)),
+            myId: 'me', handLevel: hydrate(serialize(level, biomeId, hasBoss, seed)),
           });
         }),
       ),
@@ -116,7 +129,11 @@ export function renderMapTab(root) {
       const { tx, ty } = canvasTile(canvas, ev, 14);
       if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return;
       if (placeMode === 'door') {
-        const dir = edgeDir(tx, ty, room.w, room.h) || doorDir;
+        const dir = edgeDir(tx, ty, room.w, room.h);
+        if (!dir) {
+          // Doorways must sit on the room edge only
+          return;
+        }
         room.doors = room.doors.filter((d) => !(d.x === tx && d.y === ty));
         room.doors.push({ x: tx, y: ty, dir });
         room.grid[ty * room.w + tx] = T.FLOOR;
@@ -126,7 +143,7 @@ export function renderMapTab(root) {
         room.grid[ty * room.w + tx] = T.FLOOR;
       } else if (placeMode === 'enemy') {
         room.enemies = room.enemies.filter((e) => !(e.x === tx && e.y === ty));
-        room.enemies.push({ x: tx, y: ty, type: 'zombie' });
+        room.enemies.push({ x: tx, y: ty, type: enemyType });
         room.grid[ty * room.w + tx] = T.FLOOR;
       } else if (placeMode === 'prop') {
         room.props = room.props.filter((p) => !(p.x === tx && p.y === ty));
@@ -142,6 +159,9 @@ export function renderMapTab(root) {
       paintRoom();
     }
     bindPaint(canvas, onPaint);
+
+    const enemySel = el('select', { onChange: (e) => { enemyType = e.target.value; } },
+      ...ENEMY_TYPES.map((k) => el('option', { value: k }, k)));
 
     function refreshMeta() {
       clear(meta);
@@ -169,7 +189,7 @@ export function renderMapTab(root) {
     }
 
     body.append(
-      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Erase = outside). Mark doorway tiles on edges. Weights feed Rooms gen mode.'),
+      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Erase = outside). Doorways only on edges. Weights feed Rooms gen mode.'),
       el('div', { class: 'ed-row' },
         roomNameIn,
         fieldRow('W', numInput(room.w, (n) => { resizeRoom(Math.max(3, n | 0), room.h); paintRoom(); refreshMeta(); })),
@@ -185,6 +205,7 @@ export function renderMapTab(root) {
         btn('Crate', () => { placeMode = 'crate'; }),
         btn('Chest', () => { placeMode = 'chest'; }),
         btn('Enemy', () => { placeMode = 'enemy'; }),
+        enemySel,
         btn('Prop', () => { placeMode = 'prop'; }),
       ),
       canvas,
@@ -208,7 +229,7 @@ export function renderMapTab(root) {
     const next = blankRoom(w, h);
     for (let y = 0; y < Math.min(h, room.h); y++)
       for (let x = 0; x < Math.min(w, room.w); x++) next.grid[y * w + x] = room.grid[y * room.w + x];
-    next.doors = (room.doors || []).filter((d) => d.x < w && d.y < h);
+    next.doors = (room.doors || []).filter((d) => d.x < w && d.y < h && edgeDir(d.x, d.y, w, h));
     next.containers = (room.containers || []).filter((c) => c.x < w && c.y < h);
     next.props = (room.props || []).filter((p) => p.x < w && p.y < h);
     next.enemies = (room.enemies || []).filter((e) => e.x < w && e.y < h);
@@ -229,11 +250,18 @@ export function renderMapTab(root) {
     const maps = getEditorState().maps || {};
     for (const name of Object.keys(maps)) {
       box.appendChild(el('div', { class: 'ed-row' },
-        el('span', {}, name),
-        btn('Load', () => { level = hydrate(maps[name]); drawLevel(canvas, level, 2); }),
+        el('span', {}, `${name}${maps[name].biomeId ? ` [${maps[name].biomeId}]` : ''}`),
+        btn('Load', () => {
+          level = hydrate(maps[name]);
+          if (maps[name].biomeId) biomeId = maps[name].biomeId;
+          if (maps[name].seed != null) seed = maps[name].seed;
+          if (maps[name].hasBoss != null) hasBoss = !!maps[name].hasBoss;
+          drawLevel(canvas, level, 2);
+        }),
         btn('Play', () => {
+          const bid = maps[name].biomeId || biomeId;
           app.startRaid({
-            biome: BIOMES[maps[name].biomeId || biomeId], seed: maps[name].seed || seed, hasBoss: !!maps[name].hasBoss, net: null,
+            biome: BIOMES[bid], seed: maps[name].seed || seed, hasBoss: !!maps[name].hasBoss, net: null,
             roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }], myId: 'me',
             handLevel: hydrate(maps[name]),
           });
@@ -260,9 +288,25 @@ export function renderMapTab(root) {
   redraw();
 }
 
+function blankLevel(w, h, biomeId, seed, hasBoss) {
+  const grid = new Uint8Array(w * h);
+  grid.fill(T.WALL);
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) grid[y * w + x] = T.FLOOR;
+  const cx = Math.floor(w / 2);
+  const cy = Math.floor(h / 2);
+  return {
+    w, h, grid,
+    spawns: [[cx, cy], [cx + 2, cy], [cx - 2, cy], [cx, cy + 2]],
+    rooms: { vaults: [], breach: [], boss: null },
+    extracts: [], generator: null, portalSpots: [],
+    containers: [], props: [], enemies: [], lore: [],
+    miasmaOrigin: { x: 3, y: 3 },
+    seed, biomeId, hasBoss: !!hasBoss,
+  };
+}
+
 function blankRoom(w, h) {
   const grid = new Array(w * h).fill(ROOM_EMPTY);
-  // Start with a hollow rect of floor so authors see a shape
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) grid[y * w + x] = T.FLOOR;
   for (let x = 0; x < w; x++) { grid[x] = T.WALL; grid[(h - 1) * w + x] = T.WALL; }
   for (let y = 0; y < h; y++) { grid[y * w] = T.WALL; grid[y * w + w - 1] = T.WALL; }
@@ -278,7 +322,7 @@ function blankRoom(w, h) {
 function serializeRoom(room) {
   return {
     name: room.name, w: room.w, h: room.h,
-    grid: Array.from(room.grid),
+    grid: encodeGrid(room.grid),
     doors: room.doors || [],
     containers: room.containers || [],
     props: room.props || [],
@@ -293,22 +337,26 @@ function serializeRoom(room) {
 }
 
 function hydrateRoom(data) {
-  return { ...structuredClone(data), grid: Array.from(data.grid) };
+  return { ...structuredClone(data), grid: Array.from(decodeGrid(data.grid, data.w * data.h)) };
 }
 
-function serialize(level) {
+function serialize(level, biomeId, hasBoss, seed) {
   return {
     w: level.w, h: level.h,
-    grid: Array.from(level.grid),
+    grid: encodeGrid(level.grid),
     spawns: level.spawns, rooms: level.rooms, extracts: level.extracts,
     generator: level.generator, portalSpots: level.portalSpots,
     containers: level.containers, props: level.props, enemies: level.enemies, lore: level.lore,
-    miasmaOrigin: level.miasmaOrigin, seed: level.seed,
+    miasmaOrigin: level.miasmaOrigin,
+    seed: seed ?? level.seed,
+    biomeId: biomeId || level.biomeId || 'mines',
+    hasBoss: !!(hasBoss ?? level.hasBoss),
   };
 }
 
 function hydrate(data) {
-  return { ...structuredClone(data), grid: Uint8Array.from(data.grid) };
+  const grid = decodeGrid(data.grid, data.w * data.h);
+  return { ...structuredClone(data), grid: grid instanceof Uint8Array ? grid : Uint8Array.from(grid) };
 }
 
 function canvasTile(canvas, ev, scale) {
@@ -352,6 +400,10 @@ function drawRoom(canvas, room, scale) {
   for (const c of room.containers || []) {
     ctx.fillStyle = '#c9a062';
     ctx.fillRect(c.x * scale + 2, c.y * scale + 2, scale - 4, scale - 4);
+  }
+  for (const p of room.props || []) {
+    ctx.fillStyle = '#8a7a5a';
+    ctx.fillRect(p.x * scale + 3, p.y * scale + 3, scale - 6, scale - 6);
   }
   for (const e of room.enemies || []) {
     ctx.fillStyle = '#e03b3b';

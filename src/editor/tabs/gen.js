@@ -1,14 +1,14 @@
 import { el, clear, btn, numInput, drawLevel } from '../util.js';
 import { GEN_DEFAULTS, deepMerge } from '../../data/genParams.js';
 import { setGenPatch, resetGenSection, getGenOverrides, getEditorState, getPresetRoomList } from '../store.js';
-import { generateLevel } from '../../gen/cave.js';
+import { generateLevel, BIRTH_WALL_MIN, BIRTH_WALL_MAX } from '../../gen/cave.js';
 import { BIOMES, BIOME_LIST } from '../../data/biomes.js';
 
 const CAVE_SLIDERS = [
   ['map.borderInit', 1, 10, 1],
   ['map.borderSmooth', 1, 8, 1],
   ['map.ca.iterations', 1, 12, 1],
-  ['map.ca.birthWall', 3, 8, 1],
+  ['map.ca.birthWall', BIRTH_WALL_MIN, BIRTH_WALL_MAX, 1],
   ['map.ca.fillTinyMax', 0, 4, 1],
   ['map.ca.fillTinyIters', 0, 8, 1],
   ['regions.tinyFill', 10, 200, 1],
@@ -33,14 +33,14 @@ const CAVE_SLIDERS = [
 ];
 
 const ROOM_SLIDERS = [
-  ['roomMode.roomCount', 2, 24, 1],
-  ['roomMode.padding', 0, 8, 1],
-  ['roomMode.fillerWMin', 3, 16, 1],
-  ['roomMode.fillerWMax', 4, 20, 1],
-  ['roomMode.fillerHMin', 3, 16, 1],
-  ['roomMode.fillerHMax', 4, 20, 1],
-  ['roomMode.corridorWMin', 0, 4, 1],
-  ['roomMode.corridorWMax', 0, 5, 1],
+  ['roomMode.roomCount', 2, 14, 1],
+  ['roomMode.padding', 2, 10, 1],
+  ['roomMode.fillerWMin', 4, 12, 1],
+  ['roomMode.fillerWMax', 5, 14, 1],
+  ['roomMode.fillerHMin', 4, 12, 1],
+  ['roomMode.fillerHMax', 5, 14, 1],
+  ['roomMode.corridorWMin', 0, 3, 1],
+  ['roomMode.corridorWMax', 1, 4, 1],
   ['roomMode.wStraight', 0, 1, 0.05],
   ['roomMode.wL', 0, 1, 0.05],
   ['roomMode.wWinding', 0, 1, 0.05],
@@ -75,7 +75,9 @@ export function renderGenTab(root) {
   let biomeId = 'mines';
   let seed = 12345;
   let hasBoss = false;
+  let lastWarning = null;
   const canvas = el('canvas', { class: 'ed-preview' });
+  const warnEl = el('div', { class: 'ed-muted', style: { color: '#e03b3b' } });
   const note = el('div', { class: 'ed-muted' },
     'Caves (default) reproduces original maps. Rooms mode scatters preset + filler rooms and connects doorways. Host sends mode/params + preset rooms on multiplayer start.');
 
@@ -91,8 +93,11 @@ export function renderGenTab(root) {
         presetRooms: getPresetRoomList(),
       });
       drawLevel(canvas, level, Math.max(1, Math.floor(420 / level.w)));
+      lastWarning = level.genWarning || null;
+      warnEl.textContent = lastWarning || '';
     } catch (e) {
       console.warn(e);
+      warnEl.textContent = String(e.message || e);
     }
   }
 
@@ -111,6 +116,7 @@ export function renderGenTab(root) {
       el('label', {}, el('input', { type: 'checkbox', onChange: (e) => { hasBoss = e.target.checked; preview(); } }), ' boss'),
       btn('Reset gen', () => { resetGenSection(null); rebuildMode(); rebuildSliders(); preview(); }, 'danger'),
     ),
+    warnEl,
     canvas,
     el('h3', {}, 'Parameters'),
     slidersBox,
@@ -133,7 +139,7 @@ export function renderGenTab(root) {
         preview();
       }, mode === 'rooms' ? 'primary' : ''),
       el('span', { class: 'ed-muted' }, mode === 'rooms'
-        ? `Using ${getPresetRoomList().length} preset room(s) + fillers`
+        ? `Using ${getPresetRoomList().length} preset room(s) + fillers (min padding 2 solid rock)`
         : 'Unchanged CA cave generator'),
     );
   }
@@ -144,7 +150,9 @@ export function renderGenTab(root) {
     const mode = g.mode || 'caves';
     const list = mode === 'rooms' ? ROOM_SLIDERS : CAVE_SLIDERS;
     for (const [path, min, max, step] of list) {
-      const val = getPath(g, path);
+      let val = getPath(g, path);
+      if (path === 'map.ca.birthWall') val = Math.max(BIRTH_WALL_MIN, Math.min(BIRTH_WALL_MAX, val ?? BIRTH_WALL_MIN));
+      if (path === 'roomMode.padding') val = Math.max(2, val ?? 4);
       const row = el('div', { class: 'ed-row' });
       const lab = el('label', {}, path.replace(/^roomMode\./, ''));
       const range = el('input', {
@@ -152,7 +160,9 @@ export function renderGenTab(root) {
       });
       const out = el('span', { class: 'ed-muted' }, String(val ?? min));
       range.addEventListener('input', () => {
-        const n = step < 1 ? Number(range.value) : (Number.isInteger(step) ? Number(range.value) | 0 : Number(range.value));
+        let n = step < 1 ? Number(range.value) : (Number.isInteger(step) ? Number(range.value) | 0 : Number(range.value));
+        if (path === 'map.ca.birthWall') n = Math.max(BIRTH_WALL_MIN, Math.min(BIRTH_WALL_MAX, n));
+        if (path === 'roomMode.padding') n = Math.max(2, n);
         out.textContent = String(n);
         const patch = {};
         setPath(patch, path, n);

@@ -21,6 +21,7 @@ const CATS = {
   attributes_nodes: () => NODES,
   attributes_stats: () => STAT_INFO,
   attributes_branches: () => BRANCHES,
+  // Same object refs as LORE/RECIPES array entries (mutated in place by applyDataPatches).
   recipes: () => Object.fromEntries((RECIPES || []).map((r, i) => [r.id || `recipe_${i}`, r])),
   lore: () => Object.fromEntries((LORE || []).map((l) => [l.id, l])),
   elements: () => ELEMENTS,
@@ -44,19 +45,36 @@ function flatten(obj, prefix = '', out = []) {
   return out;
 }
 
+function regPaths(cat, selected) {
+  const regKey = cat === 'attributes_nodes' || cat === 'attributes_stats' || cat === 'attributes_branches'
+    ? 'attributes' : cat;
+  const subPath = cat === 'attributes_nodes' ? `NODES.${selected}`
+    : cat === 'attributes_stats' ? `STAT_INFO.${selected}`
+      : cat === 'attributes_branches' ? `BRANCHES.${selected}`
+        : selected;
+  return { regKey, subPath, fullEntry: `${regKey}.${subPath}` };
+}
+
 export function renderDataTab(root) {
   clear(root);
   let cat = 'enemies';
   let filter = '';
   let selected = null;
   const body = el('div');
+  const search = textInput('', (v) => { filter = v.toLowerCase(); redraw(); }, { live: true });
+  search.placeholder = 'Filter entries…';
+
   root.append(
-    el('div', { class: 'ed-muted' }, 'Schema-driven patches on live data. Paths like enemies.zombie.hp are exported.'),
+    el('div', { class: 'ed-muted' }, 'Schema-driven patches on live data. Paths like enemies.zombie.hp are exported. Search filters as you type.'),
     el('div', { class: 'ed-row' },
       el('select', { onChange: (e) => { cat = e.target.value; selected = null; redraw(); } },
         ...Object.keys(CATS).map((k) => el('option', { value: k, selected: k === cat ? 'selected' : null }, k))),
-      textInput('', (v) => { filter = v.toLowerCase(); redraw(); }),
-      btn('Reset category', () => { resetDataSection(cat === 'attributes_nodes' ? 'attributes' : cat.split('_')[0] === 'tierColors' ? 'tierColors' : cat); redraw(); }, 'danger'),
+      search,
+      btn('Reset category', () => {
+        const prefix = cat.startsWith('attributes_') ? 'attributes' : cat;
+        resetDataSection(prefix);
+        redraw();
+      }, 'danger'),
     ),
     body,
   );
@@ -74,13 +92,7 @@ export function renderDataTab(root) {
     }
     body.appendChild(list);
     if (!selected || !rootObj[selected]) return;
-    const pathRoot = cat.startsWith('attributes_') ? (cat === 'attributes_nodes' ? 'attributes.NODES' : cat === 'attributes_stats' ? 'attributes.STAT_INFO' : 'attributes.BRANCHES')
-      : cat === 'tierColors' ? 'tierColors' : cat === 'elements' ? 'elements' : cat === 'recipes' ? 'recipes' : cat === 'lore' ? 'lore' : cat;
-    // For recipes/lore registered differently — use path as cat.id
-    const basePath = ['recipes', 'lore'].includes(cat) ? `${cat}.${selected}` : `${cat === 'attributes_nodes' ? 'attributes' : cat === 'attributes_stats' ? 'attributes' : cat === 'attributes_branches' ? 'attributes' : cat}.${selected}`;
-    // Simpler: patch against registered roots using cat key
-    const regKey = cat === 'attributes_nodes' ? 'attributes' : cat === 'attributes_stats' ? 'attributes' : cat === 'attributes_branches' ? 'attributes' : cat;
-    const subPath = cat === 'attributes_nodes' ? `NODES.${selected}` : cat === 'attributes_stats' ? `STAT_INFO.${selected}` : cat === 'attributes_branches' ? `BRANCHES.${selected}` : selected;
+    const { regKey, subPath, fullEntry } = regPaths(cat, selected);
 
     const fields = el('div');
     const entry = rootObj[selected];
@@ -89,24 +101,25 @@ export function renderDataTab(root) {
       btn('Duplicate', () => {
         const nid = `${selected}_copy`;
         rootObj[nid] = structuredClone(entry);
-        setDataPatch(`${regKey}.${cat.startsWith('attributes_') ? subPath.replace(selected, nid) : nid}`, structuredClone(entry));
+        const np = regPaths(cat, nid);
+        setDataPatch(np.fullEntry, structuredClone(entry));
         selected = nid;
         redraw();
       }),
       btn('Delete', () => {
         delete rootObj[selected];
-        setDataPatch(`${regKey}.${subPath}`, undefined);
-        // store delete: set null sentinel
         const st = getEditorState();
-        delete st.data[`${regKey}.${subPath}`];
+        for (const k of Object.keys(st.data)) {
+          if (k === fullEntry || k.startsWith(fullEntry + '.')) delete st.data[k];
+        }
         selected = null;
         redraw();
       }, 'danger'),
-      btn('Reset entry', () => { resetDataPath(`${regKey}.${subPath}`); redraw(); }),
+      btn('Reset entry', () => { resetDataPath(fullEntry); redraw(); }, 'danger'),
     ));
 
     for (const [path, val] of flatten(entry)) {
-      const full = `${regKey}.${subPath}${path ? '.' + path : ''}`;
+      const full = `${fullEntry}${path ? '.' + path : ''}`;
       let input;
       if (typeof val === 'number') input = numInput(val, (n) => setDataPatch(full, n));
       else if (typeof val === 'boolean') {
@@ -123,9 +136,10 @@ export function renderDataTab(root) {
         const n = Number(s);
         setDataPatch(full, s === '' || Number.isNaN(n) || String(n) !== s ? s : n);
       });
-      fields.appendChild(fieldRow(path || '(value)', input));
+      const row = fieldRow(path || '(value)', input);
+      row.appendChild(btn('↺', () => { resetDataPath(full); redraw(); }, 'danger'));
+      fields.appendChild(row);
     }
-    // biome palette colors
     if (cat === 'biomes' && entry.palette) {
       fields.appendChild(el('h3', {}, 'Palette quick colors'));
       for (const [pk, pv] of Object.entries(entry.palette)) {

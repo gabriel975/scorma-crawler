@@ -1,5 +1,5 @@
 import { el, clear, btn, fieldRow, colorInput, raidScene } from '../util.js';
-import { setTextureOverride, applyTextureOverrides, getEditorState } from '../store.js';
+import { setTextureOverride, applyTextureOverrides, getEditorState, getTextureFrames } from '../store.js';
 
 const KEYS = [
   'player_down', 'player_up', 'player_side', 'player_downed',
@@ -15,23 +15,37 @@ export function renderPixelTab(root) {
   let color = '#ffffff';
   let zoom = 12;
   let undo = [];
-  let pixels = null; // {w,h,data:Uint8ClampedArray}
+  let redo = [];
+  let frames = null;
+  let pixels = null;
+  let painting = false;
   const canvas = el('canvas', { class: 'ed-preview', style: { width: '100%', maxHeight: '360px' } });
+  const colorEl = colorInput(color, (c) => { color = c; });
   const sel = el('select', { onChange: (e) => { key = e.target.value; load(); } },
     ...KEYS.map((k) => el('option', { value: k }, k)));
 
   root.append(
-    el('div', { class: 'ed-muted' }, 'Edit generated textures. Overrides stored as PNG data URLs in the export.'),
+    el('div', { class: 'ed-muted' }, 'Edit generated textures. Overrides stored as PNG data URLs (with spritesheet frames when present). Drag to paint; eyedropper updates the swatch.'),
     el('div', { class: 'ed-row' }, sel, btn('Reload', load), btn('Apply live', () => {
       commit();
-      const s = raidScene() || window.__scorma?.game?.scene?.getScene?.('Boot');
+      const s = raidScene() || window.__scorma?.game?.scene?.getScene?.('Boot') || window.__scorma?.game?.scene?.scenes?.[0];
       if (s) applyTextureOverrides(s);
-      else applyTextureOverrides(window.__scorma?.game?.scene?.scenes?.[0]);
     }, 'primary')),
     el('div', { class: 'ed-row' },
       ...['pencil', 'eraser', 'fill', 'eyedropper'].map((t) => btn(t, () => { tool = t; })),
-      colorInput(color, (c) => { color = c; }),
-      btn('Undo', () => { if (undo.length) { pixels = undo.pop(); paint(); } }),
+      colorEl,
+      btn('Undo', () => {
+        if (!undo.length) return;
+        redo.push(clonePixels(pixels));
+        pixels = undo.pop();
+        paint();
+      }),
+      btn('Redo', () => {
+        if (!redo.length) return;
+        undo.push(clonePixels(pixels));
+        pixels = redo.pop();
+        paint();
+      }),
     ),
     fieldRow('Zoom', (() => {
       const i = el('input', { type: 'range', min: '4', max: '24', value: String(zoom) });
@@ -42,17 +56,38 @@ export function renderPixelTab(root) {
     btn('Save override', () => { commit(); }, 'primary'),
   );
 
-  canvas.addEventListener('pointerdown', (ev) => {
+  function applyAt(ev) {
     if (!pixels) return;
     const { x, y } = pos(ev);
-    pushUndo();
     if (tool === 'eyedropper') {
       const i = (y * pixels.w + x) * 4;
       color = '#' + [0, 1, 2].map((o) => pixels.data[i + o].toString(16).padStart(2, '0')).join('');
-    } else if (tool === 'fill') flood(x, y, parseColor(color));
-    else stamp(x, y, tool === 'eraser' ? [0, 0, 0, 0] : parseColor(color));
+      colorEl.value = color;
+      return;
+    }
+    if (tool === 'fill') {
+      pushUndo();
+      flood(x, y, parseColor(color));
+      paint();
+      return;
+    }
+    stamp(x, y, tool === 'eraser' ? [0, 0, 0, 0] : parseColor(color));
     paint();
+  }
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!pixels) return;
+    canvas.setPointerCapture?.(ev.pointerId);
+    painting = tool !== 'eyedropper' && tool !== 'fill';
+    if (painting) pushUndo();
+    applyAt(ev);
   });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!painting || !pixels || ev.buttons !== 1) return;
+    applyAt(ev);
+  });
+  canvas.addEventListener('pointerup', () => { painting = false; });
+  canvas.addEventListener('pointercancel', () => { painting = false; });
 
   function pos(ev) {
     const rect = canvas.getBoundingClientRect();
@@ -94,9 +129,14 @@ export function renderPixelTab(root) {
     }
   }
 
+  function clonePixels(p) {
+    return { w: p.w, h: p.h, data: new Uint8ClampedArray(p.data) };
+  }
+
   function pushUndo() {
-    undo.push({ w: pixels.w, h: pixels.h, data: new Uint8ClampedArray(pixels.data) });
+    undo.push(clonePixels(pixels));
     if (undo.length > 30) undo.shift();
+    redo = [];
   }
 
   function paint() {
@@ -118,15 +158,22 @@ export function renderPixelTab(root) {
     const off = document.createElement('canvas');
     off.width = pixels.w; off.height = pixels.h;
     off.getContext('2d').putImageData(new ImageData(pixels.data, pixels.w, pixels.h), 0, 0);
-    setTextureOverride(key, off.toDataURL('image/png'));
+    const dataUrl = off.toDataURL('image/png');
+    const scene = window.__scorma?.game?.scene?.scenes?.find((sc) => sc.textures?.exists(key));
+    const liveFrames = scene ? getTextureFrames(scene, key) : null;
+    setTextureOverride(key, dataUrl, frames || liveFrames);
   }
 
   async function load() {
     undo = [];
+    redo = [];
+    frames = null;
     const existing = getEditorState().textures[key];
     if (existing) {
+      const dataUrl = typeof existing === 'string' ? existing : existing.dataUrl;
+      frames = typeof existing === 'object' ? (existing.frames || null) : null;
       const img = new Image();
-      await new Promise((res) => { img.onload = res; img.src = existing; });
+      await new Promise((res) => { img.onload = res; img.src = dataUrl; });
       const off = document.createElement('canvas');
       off.width = img.width; off.height = img.height;
       const ctx = off.getContext('2d');
@@ -138,6 +185,7 @@ export function renderPixelTab(root) {
     const scene = window.__scorma?.game?.scene?.scenes?.find((sc) => sc.textures?.exists(key));
     if (scene?.textures?.exists(key)) {
       const tex = scene.textures.get(key);
+      frames = getTextureFrames(scene, key);
       const src = tex.getSourceImage();
       const off = document.createElement('canvas');
       off.width = src.width; off.height = src.height;
@@ -147,7 +195,6 @@ export function renderPixelTab(root) {
       paint();
       return;
     }
-    // blank 16x16
     pixels = { w: 16, h: 16, data: new Uint8ClampedArray(16 * 16 * 4) };
     paint();
   }

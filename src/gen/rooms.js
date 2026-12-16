@@ -129,14 +129,36 @@ function makeFiller(rng, wMin, wMax, hMin, hMax) {
  * Room-based dungeon generation. Deterministic from seed.
  * Presets come from the editor override layer (sent to clients on start).
  */
+function normalizePresetGrid(preset) {
+  const grid = preset.grid;
+  if (Array.isArray(grid)) return preset;
+  if (grid instanceof Uint8Array) return { ...preset, grid: Array.from(grid) };
+  if (grid && grid.encoding === 'rle-b64') {
+    const bin = atob(grid.data);
+    const out = new Array(grid.length || (preset.w * preset.h));
+    let o = 0;
+    for (let i = 0; i + 1 < bin.length; i += 2) {
+      const v = bin.charCodeAt(i);
+      const n = bin.charCodeAt(i + 1);
+      for (let k = 0; k < n && o < out.length; k++) out[o++] = v;
+    }
+    return { ...preset, grid: out };
+  }
+  return preset;
+}
+
 export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, presets = [] }) {
+  presets = (presets || []).map(normalizePresetGrid);
   const rng = new Rng(seed);
   const W = biome.size;
   const H = biome.size;
   const R = G.roomMode || {};
-  const pad = R.padding ?? 2;
+  // Enforce a minimum solid-rock gap so rooms stay distinct even if the slider is low.
+  const pad = Math.max(2, R.padding ?? 4);
   const grid = new Uint8Array(W * H);
   grid.fill(T.WALL);
+  // 1 = stamped room tile (walls/floors/water/props) — corridors must not overwrite except doorways.
+  const roomMask = new Uint8Array(W * H);
   const idx = (x, y) => y * W + x;
   const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 
@@ -156,10 +178,17 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         if (t === ROOM_EMPTY) continue;
         const gx = x + lx;
         const gy = y + ly;
-        if (inb(gx, gy)) grid[idx(gx, gy)] = t;
+        if (!inb(gx, gy)) continue;
+        grid[idx(gx, gy)] = t;
+        roomMask[idx(gx, gy)] = 1;
       }
     const doors = (preset.doors || []).map((d) => ({ wx: x + d.x, wy: y + d.y, dir: d.dir || 'n' }));
-    for (const d of doors) if (inb(d.wx, d.wy)) grid[idx(d.wx, d.wy)] = T.FLOOR;
+    for (const d of doors) {
+      if (!inb(d.wx, d.wy)) continue;
+      grid[idx(d.wx, d.wy)] = T.FLOOR;
+      // Doorway is the only room tile corridors may touch / enter through.
+      roomMask[idx(d.wx, d.wy)] = 0;
+    }
     placed.push({
       x, y, w: preset.w, h: preset.h, doors, presetName: preset.name,
       containers: (preset.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
@@ -167,6 +196,14 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       enemies: (preset.enemies || []).map((e) => ({ ...e, x: x + e.x, y: y + e.y })),
       spawns: (preset.spawns || []).map((s) => [x + s[0], y + s[1]]),
     });
+  }
+
+  function carveCell(x, y) {
+    if (!inb(x, y) || x <= 1 || y <= 1 || x >= W - 2 || y >= H - 2) return;
+    if (roomMask[idx(x, y)]) return; // protect preset interiors / walls / water
+    const t = grid[idx(x, y)];
+    if (t === T.WATER || t === T.VAULT_FLOOR || t === T.VAULT_DOOR || t === T.CRACK) return;
+    grid[idx(x, y)] = T.FLOOR;
   }
 
   function tryPlace(preset) {
@@ -241,17 +278,10 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      let cx = Math.round(x0 + (x1 - x0) * t);
-      let cy = Math.round(y0 + (y1 - y0) * t);
-      if (R.corridorStyle === 'winding' || (typeof R.corridorStyle !== 'string' && false)) {
-        /* handled by style picker below */
-      }
+      const cx = Math.round(x0 + (x1 - x0) * t);
+      const cy = Math.round(y0 + (y1 - y0) * t);
       for (let dy = -radius; dy <= radius; dy++)
-        for (let dx = -radius; dx <= radius; dx++) {
-          const x = cx + dx;
-          const y = cy + dy;
-          if (x > 1 && y > 1 && x < W - 2 && y < H - 2) grid[idx(x, y)] = T.FLOOR;
-        }
+        for (let dx = -radius; dx <= radius; dx++) carveCell(cx + dx, cy + dy);
     }
   }
 
@@ -259,15 +289,11 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const wob = Math.sin(i * (R.wobbleFreq ?? 0.55) + seed) * (R.wobbleAmp ?? 1.4);
+      const wob = Math.sin(i * (R.wobbleFreq ?? 0.55) + seed) * (R.wobbleAmp ?? 1.2);
       const cx = Math.round(x0 + (x1 - x0) * t + (Math.abs(x1 - x0) < Math.abs(y1 - y0) ? wob : 0));
       const cy = Math.round(y0 + (y1 - y0) * t + (Math.abs(x1 - x0) >= Math.abs(y1 - y0) ? wob : 0));
       for (let dy = -radius; dy <= radius; dy++)
-        for (let dx = -radius; dx <= radius; dx++) {
-          const x = cx + dx;
-          const y = cy + dy;
-          if (x > 1 && y > 1 && x < W - 2 && y < H - 2) grid[idx(x, y)] = T.FLOOR;
-        }
+        for (let dx = -radius; dx <= radius; dx++) carveCell(cx + dx, cy + dy);
     }
   }
 
@@ -372,7 +398,17 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
   while (spawns.length < 4 && spawns.length) spawns.push(spawns[spawns.length - 1]);
   if (!spawns.length) spawns.push(rng.pick(floorCells) || [Math.floor(W / 2), Math.floor(H / 2)]);
-  for (const [sx, sy] of spawns) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (inb(sx + dx, sy + dy)) grid[idx(sx + dx, sy + dy)] = T.PAD;
+  for (const [sx, sy] of spawns) {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = sx + dx;
+        const y = sy + dy;
+        if (!inb(x, y)) continue;
+        const t = grid[idx(x, y)];
+        // Pad only walkable floor — never carve walls/water/vault tiles for spawn pads.
+        if (t === T.FLOOR || t === T.PAD || t === T.RUBBLE) grid[idx(x, y)] = T.PAD;
+      }
+  }
 
   // Special rooms (vault/breach/boss) — stamp into open floor like caves
   const reserved = placed.map((p) => [p.x, p.y, p.w, p.h]);
@@ -446,26 +482,38 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   floorCells.length = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!isSolid(grid[idx(x, y)]) || grid[idx(x, y)] === T.RUBBLE) floorCells.push([x, y]);
 
-  // Extracts
+  // Extracts — never inside vault/boss reserved boxes or on vault tiles
   const extracts = [];
   const taken = [...spawns];
-  const place = (type, minSpawn, minOther, open = 0.7) => {
-    const c = pickFloor((c) => farFrom(spawns, minSpawn)(c) && farFrom(taken, minOther)(c), 500)
-      || pickFloor((c) => farFrom(taken, 8)(c), 500)
+  const inReserved = ([x, y]) => reserved.some(([rx, ry, rw, rh]) => x >= rx - 1 && x < rx + rw + 1 && y >= ry - 1 && y < ry + rh + 1);
+  const notVaultTile = ([x, y]) => {
+    const t = grid[idx(x, y)];
+    return t !== T.VAULT_FLOOR && t !== T.VAULT_DOOR && t !== T.CRACK;
+  };
+  const okExtract = (c) => c && notVaultTile(c) && !inReserved(c) && !isSolid(grid[idx(c[0], c[1])]);
+  const place = (type, minSpawn, minOther) => {
+    const c = pickFloor((c) => okExtract(c) && farFrom(spawns, minSpawn)(c) && farFrom(taken, minOther)(c), 500)
+      || pickFloor((c) => okExtract(c) && farFrom(taken, 8)(c), 500)
+      || pickFloor((c) => okExtract(c), 500)
+      || floorCells.find((c) => okExtract(c))
       || rng.pick(floorCells);
+    if (!c) return;
     taken.push(c);
     extracts.push({ id: `${type}${extracts.length}`, type, x: c[0], y: c[1] });
   };
   place('waypoint', 34, 30);
   place('waypoint', 34, 30);
   place('lift', 30, 24);
-  const genCell = pickFloor((c) => farFrom(taken, 18)(c), 500) || rng.pick(floorCells);
-  taken.push(genCell);
-  const generator = { x: genCell[0], y: genCell[1] };
+  const genCell = pickFloor((c) => okExtract(c) && farFrom(taken, 18)(c), 500)
+    || pickFloor((c) => okExtract(c), 500)
+    || floorCells.find((c) => okExtract(c))
+    || rng.pick(floorCells);
+  if (genCell) taken.push(genCell);
+  const generator = { x: genCell?.[0] ?? 1, y: genCell?.[1] ?? 1 };
   place('hatch', 22, 16);
   const portalSpots = [];
   for (let i = 0; i < 14; i++) {
-    const c = pickFloor((c) => farFrom(taken, 10)(c), 200);
+    const c = pickFloor((c) => okExtract(c) && farFrom(taken, 10)(c), 200);
     if (c) portalSpots.push({ x: c[0], y: c[1] });
   }
 

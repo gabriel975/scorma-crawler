@@ -35,7 +35,8 @@ let open = false;
 let active = 0;
 
 export function mountEditor() {
-  loadEditorState();
+  // Register live data roots FIRST (shared object identity with LORE/RECIPES/NODES),
+  // then load + apply patches so reload restores edits into the real exports.
   registerDataRoots({
     enemies: ENEMIES,
     families: FAMILIES,
@@ -47,11 +48,13 @@ export function mountEditor() {
     kit_types: KIT_TYPES,
     biomes: BIOMES,
     attributes: { NODES, STAT_INFO, BRANCHES },
+    // Map by id but keep the same object references as the exported arrays.
     recipes: Object.fromEntries(RECIPES.map((r) => [r.id, r])),
     lore: Object.fromEntries(LORE.map((l) => [l.id, l])),
     elements: ELEMENTS,
     tierColors: TIER_COLORS,
   });
+  loadEditorState();
 
   const toggle = el('button', { id: 'scorma-editor-toggle', onClick: () => setOpen(!open) }, 'EDITOR');
   document.body.appendChild(toggle);
