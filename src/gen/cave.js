@@ -1,6 +1,7 @@
 import { Rng } from '../systems/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { resolveGen } from '../data/genParams.js';
+import { generateRoomsLevel } from './rooms.js';
 
 // Tile kinds stored in the level grid.
 export const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
@@ -14,8 +15,11 @@ const FAMILY_TYPES = {
   cultists: ['cult_gunner', 'cult_gunner', 'cult_caster'],
 };
 
-export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides = null }) {
+export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides = null, presetRooms = null }) {
   const G = resolveGen(genOverrides);
+  if ((G.mode || 'caves') === 'rooms') {
+    return generateRoomsLevel({ seed, biome, hasBoss, players, G, presets: presetRooms || [] });
+  }
   const rng = new Rng(seed);
   const W = biome.size;
   const H = biome.size;

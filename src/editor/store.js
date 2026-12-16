@@ -4,15 +4,16 @@ import { RULES_DEFAULTS, applyRulesOverrides, resetRulesLive } from '../data/rul
 
 export const EDITOR_SAVE_KEY = 'scorma.editor.v1';
 export const EDITOR_VERSION = 1;
-export const GAME_COMMIT = 'ca6e2e0+editor';
+export const GAME_COMMIT = '93b2820+preset-rooms';
 
 const EMPTY = () => ({
   version: EDITOR_VERSION,
   gameCommit: GAME_COMMIT,
   data: {}, // path -> value, e.g. "enemies.zombie.hp": 80
   rules: {}, // deep partial of RULES_DEFAULTS
-  gen: {}, // deep partial of GEN_DEFAULTS
+  gen: {}, // deep partial of GEN_DEFAULTS (includes mode / roomMode)
   maps: {}, // name -> hand-built level payload
+  presetRooms: {}, // name -> room template (grid, doors, weights, …)
   textures: {}, // textureKey -> PNG data URL
   ui: { cssVars: {}, styles: {} }, // styles: selector -> { css prop: value, text?: string }
 });
@@ -38,7 +39,12 @@ export function loadEditorState() {
     const raw = localStorage.getItem(EDITOR_SAVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      state = { ...EMPTY(), ...parsed, ui: { cssVars: {}, styles: {}, ...(parsed.ui || {}) } };
+      state = {
+        ...EMPTY(),
+        ...parsed,
+        presetRooms: parsed.presetRooms || {},
+        ui: { cssVars: {}, styles: {}, ...(parsed.ui || {}) },
+      };
     }
   } catch (e) {
     state = EMPTY();
@@ -112,6 +118,26 @@ export function deleteHandMap(name) {
   saveEditorState();
 }
 
+export function setPresetRoom(name, room) {
+  state.presetRooms[name] = room;
+  saveEditorState();
+}
+
+export function deletePresetRoom(name) {
+  delete state.presetRooms[name];
+  saveEditorState();
+}
+
+export function getPresetRooms() {
+  const rooms = state.presetRooms || {};
+  return Object.keys(rooms).length ? structuredClone(rooms) : null;
+}
+
+/** Array form for the generator. */
+export function getPresetRoomList() {
+  return Object.values(state.presetRooms || {});
+}
+
 export function setTextureOverride(key, dataUrl) {
   if (!dataUrl) delete state.textures[key];
   else state.textures[key] = dataUrl;
@@ -133,7 +159,15 @@ export function setUiStyle(selector, props) {
 }
 
 export function getGenOverrides() {
-  return state.gen && Object.keys(state.gen).length ? state.gen : null;
+  return state.gen && Object.keys(state.gen).length ? structuredClone(state.gen) : null;
+}
+
+/** Pack sent on multiplayer start so clients regenerate the same rooms-mode map. */
+export function getNetGenPayload() {
+  return {
+    genOverrides: getGenOverrides(),
+    presetRooms: getPresetRoomList(),
+  };
 }
 
 export function getRulesOverrides() {
@@ -268,7 +302,12 @@ export function importOverrides(payload) {
       obj = JSON.parse(decodeURIComponent(escape(atob(s))));
     }
   }
-  state = { ...EMPTY(), ...obj, ui: { cssVars: {}, styles: {}, ...(obj.ui || {}) } };
+  state = {
+    ...EMPTY(),
+    ...obj,
+    presetRooms: obj.presetRooms || {},
+    ui: { cssVars: {}, styles: {}, ...(obj.ui || {}) },
+  };
   saveEditorState();
   applyAllOverrides();
   return state;
