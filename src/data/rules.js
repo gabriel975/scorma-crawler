@@ -149,6 +149,20 @@ export const RULES_DEFAULTS = {
   specialRooms: {
     chanceEach: 1,
   },
+  // Tombs Offering Altar: sell value = item.value * quantity → quality band → reward tier odds.
+  offeringAltar: {
+    // Upper bounds (exclusive): Junk < junkMax, Low < lowMax, Mid < midMax, High < highMax, else Top.
+    junkMax: 50,
+    lowMax: 150,
+    midMax: 300,
+    highMax: 600,
+    // Percent weights for common / uncommon / rare / epic / legendary.
+    oddsJunk: [60, 30, 10, 0, 0],
+    oddsLow: [35, 40, 20, 5, 0],
+    oddsMid: [15, 35, 35, 13, 2],
+    oddsHigh: [5, 20, 40, 28, 7],
+    oddsTop: [0, 10, 35, 40, 15],
+  },
 };
 
 import { deepMerge } from './genParams.js';

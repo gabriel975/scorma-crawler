@@ -192,3 +192,73 @@ export function rollBossDrop(rng, biome, luck = 0) {
   items.push(makeItem('mat_void', rng.int(1, 2)));
   return { items, credits: rng.int(300, 600) };
 }
+
+/** Sell value of an offered stack (item.value × quantity). */
+export function offeringSellValue(item) {
+  if (!item) return 0;
+  const def = ITEMS[item.id];
+  const unit = def?.value ?? 0;
+  const qty = Math.max(1, item.qty | 0);
+  return unit * qty;
+}
+
+/** Quality band name from sell value using RULES.offeringAltar thresholds. */
+export function offeringQualityBand(sellValue) {
+  const A = RULES.offeringAltar || {};
+  const v = Math.max(0, sellValue | 0);
+  if (v < (A.junkMax ?? 50)) return 'Junk';
+  if (v < (A.lowMax ?? 150)) return 'Low';
+  if (v < (A.midMax ?? 300)) return 'Mid';
+  if (v < (A.highMax ?? 600)) return 'High';
+  return 'Top';
+}
+
+const OFFERING_ODDS_KEY = {
+  Junk: 'oddsJunk',
+  Low: 'oddsLow',
+  Mid: 'oddsMid',
+  High: 'oddsHigh',
+  Top: 'oddsTop',
+};
+
+const OFFERING_POOL_TYPES = [
+  'gun', 'magic', 'melee', 'mod', 'rune', 'kit', 'shield', 'tool',
+  'consumable', 'material', 'ammo', 'key',
+];
+
+/**
+ * Roll one reward item for the Tombs Offering Altar.
+ * Band from sell value → weighted item tier → random item of that tier (any category).
+ */
+export function rollOfferingReward(rng, sellValue) {
+  const band = offeringQualityBand(sellValue);
+  const A = RULES.offeringAltar || {};
+  const weights = A[OFFERING_ODDS_KEY[band]] || A.oddsJunk || [60, 30, 10, 0, 0];
+  const tier = rng.weighted(TIERS.map((t, i) => ({ v: t, w: Math.max(0, Number(weights[i]) || 0) })));
+  let cands = [];
+  for (const type of OFFERING_POOL_TYPES) {
+    cands = cands.concat(pool(type).filter((d) => d.tier === tier && d.id !== 'kit_basic'));
+  }
+  let ti = TIER_INDEX[tier] ?? 0;
+  while (!cands.length && ti > 0) {
+    ti--;
+    for (const type of OFFERING_POOL_TYPES) {
+      cands = cands.concat(pool(type).filter((d) => d.tier === TIERS[ti] && d.id !== 'kit_basic'));
+    }
+  }
+  while (!cands.length && ti < 4) {
+    ti++;
+    for (const type of OFFERING_POOL_TYPES) {
+      cands = cands.concat(pool(type).filter((d) => d.tier === TIERS[ti] && d.id !== 'kit_basic'));
+    }
+  }
+  if (!cands.length) return { item: gearItem(rng, 0, 0), band, tier };
+  const d = rng.pick(cands);
+  const item = makeItem(d.id, d.type === 'ammo' ? rng.int(8, 20) : 1);
+  if (d.type === 'gun' && rng.chance(0.2 + (TIER_INDEX[d.tier] || 0) * 0.1)) {
+    const mods = pool('mod').filter((m) => (d.slots || []).includes(m.modType));
+    if (mods.length) item.mods[0] = rng.pick(mods).id;
+  }
+  if (d.type === 'magic' && rng.chance(0.25)) item.runes[0] = rng.pick(pool('rune')).id;
+  return { item, band, tier };
+}
