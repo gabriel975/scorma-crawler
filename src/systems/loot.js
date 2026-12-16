@@ -1,6 +1,7 @@
 import { ITEMS, makeItem, allItemsOfType } from '../data/items.js';
 import { TIERS, TIER_INDEX } from '../config.js';
 import { enemyDef } from '../data/enemies.js';
+import { RULES } from '../data/rules.js';
 
 const byType = {};
 function pool(type) {
@@ -9,7 +10,7 @@ function pool(type) {
 }
 
 export function rollTier(rng, quality = 0, luck = 0) {
-  const q = quality + luck * 2;
+  const q = quality + luck * (RULES.loot?.luckQualityMul ?? 2);
   const w = [
     Math.max(2, 50 - q * 14),
     Math.max(4, 28 - q * 4),
@@ -51,6 +52,19 @@ function gearItem(rng, quality, luck) {
   return item;
 }
 
+function weaponPartItem(rng, quality, luck) {
+  const tier = rollTier(rng, quality, luck);
+  const kind = rng.weighted({ gun: 45, melee: 25, mod: 22, magic: 8 });
+  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic');
+  if (!d) d = pickOfTier(rng, 'gun', tier);
+  const item = makeItem(d.id);
+  if (d.type === 'gun' && rng.chance(0.2 + TIER_INDEX[d.tier] * 0.1)) {
+    const mods = pool('mod').filter((m) => d.slots.includes(m.modType));
+    if (mods.length) item.mods[0] = rng.pick(mods).id;
+  }
+  return item;
+}
+
 function ammoItem(rng, mul = 1) {
   const a = rng.weighted({ ammo_light: 30, ammo_rifle: 25, ammo_shell: 18, ammo_fuel: 14, ammo_grenade: 6 });
   const base = { ammo_light: 20, ammo_rifle: 16, ammo_shell: 8, ammo_fuel: 40, ammo_grenade: 2 }[a];
@@ -70,31 +84,88 @@ function consumableItem(rng, quality) {
   return makeItem(id, rng.int(1, 2));
 }
 
+function vaultKey(rng) {
+  return makeItem('key_vault', 1, { map: rng.pick(['mines', 'roots', 'tombs']) });
+}
+
+function hatchKey() {
+  return makeItem('key_hatch');
+}
+
+function normalizeKind(kind) {
+  if (kind === 'crate') return 'main_small';
+  if (kind === 'chest') return 'main_big';
+  if (kind === 'chest_locked') return 'vault';
+  return kind;
+}
+
 export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBonus = 0 }) {
   const q = quality + lootBonus;
   const items = [];
   let credits = 0;
-  if (kind === 'crate') {
-    const n = rng.int(1, 2);
+  const L = RULES.loot || {};
+  const C = RULES.containers || {};
+  const k = normalizeKind(kind);
+
+  if (k === 'ammo') {
+    const n = rng.int(2, 4);
+    for (let i = 0; i < n; i++) items.push(ammoItem(rng, 1.1));
+    credits = rng.chance(0.25) ? rng.int(5, 20) : 0;
+  } else if (k === 'main_small') {
+    const n = rng.int(C.mainSmallMin ?? 1, C.mainSmallMax ?? 2);
     for (let i = 0; i < n; i++) {
       const r = rng.next();
       items.push(r < 0.4 ? ammoItem(rng) : r < 0.75 ? materialItem(rng, biome) : consumableItem(rng, q));
     }
-    credits = rng.chance(0.5) ? rng.int(10, 45) : 0;
-    if (rng.chance(0.06 + luck * 0.1)) items.push(gearItem(rng, q, luck));
-  } else {
-    const locked = kind === 'chest_locked';
-    const n = locked ? rng.int(3, 4) : rng.int(2, 3);
-    items.push(gearItem(rng, q + (locked ? 0.6 : 0), luck));
+    credits = rng.chance(0.45) ? rng.int(10, 40) : 0;
+    if (rng.chance(L.hatchKeyMain ?? 0.08)) items.push(hatchKey());
+    if (rng.chance(L.vaultKeyCrate ?? 0.003)) items.push(vaultKey(rng));
+  } else if (k === 'main_big') {
+    const n = rng.int(C.mainBigMin ?? 2, C.mainBigMax ?? 4);
+    items.push(gearItem(rng, q, luck));
+    for (let i = 1; i < n; i++) {
+      const r = rng.next();
+      items.push(r < 0.3 ? ammoItem(rng, 1.3) : r < 0.55 ? materialItem(rng, biome, 1.4) : r < 0.8 ? consumableItem(rng, q) : gearItem(rng, q, luck));
+    }
+    credits = rng.int(25, 90) + Math.round(q * 30);
+    if (rng.chance(0.15)) items.push(makeItem('lore_page'));
+    if (rng.chance(L.hatchKeyMain ?? 0.08)) items.push(hatchKey());
+    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+  } else if (k === 'breach') {
+    const n = rng.int(2, 3);
+    items.push(gearItem(rng, q + 0.4, luck));
     for (let i = 1; i < n; i++) {
       const r = rng.next();
       items.push(r < 0.3 ? ammoItem(rng, 1.3) : r < 0.6 ? materialItem(rng, biome, 1.5) : r < 0.85 ? consumableItem(rng, q) : gearItem(rng, q, luck));
     }
     credits = rng.int(30, 110) + Math.round(q * 40);
     if (rng.chance(0.2)) items.push(makeItem('lore_page'));
+    if (rng.chance(L.hatchKeyBreach ?? 0.12)) items.push(hatchKey());
+    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+  } else if (k === 'vault') {
+    const n = rng.int(3, 4);
+    items.push(gearItem(rng, q + 0.6, luck));
+    for (let i = 1; i < n; i++) {
+      const r = rng.next();
+      items.push(r < 0.25 ? ammoItem(rng, 1.5) : r < 0.5 ? materialItem(rng, biome, 1.8) : r < 0.75 ? consumableItem(rng, q + 0.5) : gearItem(rng, q + 0.5, luck));
+    }
+    credits = rng.int(60, 160) + Math.round(q * 50);
+    if (rng.chance(0.35)) items.push(makeItem('lore_page'));
+    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+  } else if (k === 'weapon') {
+    const n = rng.int(C.weaponMin ?? 1, C.weaponMax ?? 2);
+    for (let i = 0; i < n; i++) items.push(weaponPartItem(rng, q + 0.3, luck));
+    credits = rng.chance(0.4) ? rng.int(20, 70) : 0;
+  } else {
+    // Unknown kind: modest hallway-style fill
+    const n = rng.int(1, 2);
+    for (let i = 0; i < n; i++) {
+      const r = rng.next();
+      items.push(r < 0.4 ? ammoItem(rng) : r < 0.75 ? materialItem(rng, biome) : consumableItem(rng, q));
+    }
+    credits = rng.chance(0.4) ? rng.int(10, 40) : 0;
   }
-  // Extremely rare vault key in normal loot; the map it belongs to is random.
-  if (rng.chance(kind === 'crate' ? 0.003 : 0.008)) items.push(makeItem('key_vault', 1, { map: rng.pick(['mines', 'roots', 'tombs']) }));
+
   return { items, credits };
 }
 
@@ -109,6 +180,7 @@ export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) 
   }
   if (rng.chance(0.05 + luck * 0.1)) out.items.push(consumableItem(rng, 0));
   if (rng.chance(0.02 + luck * 0.05)) out.items.push(gearItem(rng, 0, luck));
+  if (rng.chance(RULES.loot?.hatchKeyEnemy ?? 0.04)) out.items.push(hatchKey());
   return out;
 }
 
