@@ -283,7 +283,13 @@ export default class RaidScene extends Phaser.Scene {
     for (const r of this.roster) {
       if (r.id === this.myId) continue;
       const s = this.spawnFor(r.index, r.team);
-      const rp = new RemotePlayer(this, { id: r.id, name: r.name, team: r.team, x: s[0] * TILE + 8, y: s[1] * TILE + 8, color: TEAM_COLORS[r.team - 1] });
+      const rj = this.roster.filter((x) => x.team === r.team).indexOf(r);
+      const rp = new RemotePlayer(this, {
+        id: r.id, name: r.name, team: r.team,
+        x: s[0] * TILE + 8 + (rj % 2) * 14 - 7,
+        y: s[1] * TILE + 8 + Math.floor(rj / 2) * 14 - 7,
+        color: TEAM_COLORS[r.team - 1],
+      });
       this.remote.set(r.id, rp);
     }
   }
@@ -513,7 +519,20 @@ export default class RaidScene extends Phaser.Scene {
     const me = this.me;
     const path = findPath(this.level.w, this.level.h, this.passable, Math.floor(me.x / TILE), Math.floor(me.y / TILE), tx, ty, 50000);
     this.autoPath = path && path.length ? path : null;
+    this.autoStuck = 0;
+    this.autoGoal = [tx, ty];
+    this.autoLastPos = { x: me.x, y: me.y };
+    this.autoBlockExtra = this.autoBlockExtra || new Set();
     return path ? path.length : -1;
+  }
+
+  debugWarp(tx, ty) {
+    const x = tx * TILE + 8;
+    const y = ty * TILE + 8;
+    this.me.sprite.setPosition(x, y);
+    this.me.sprite.body.reset(x, y);
+    this.autoPath = null;
+    this.autoStuck = 0;
   }
 
   livePlayers() {
@@ -1579,12 +1598,23 @@ export default class RaidScene extends Phaser.Scene {
     if (DEBUG && this.autoPath) {
       // Debug autopilot: follow an A* path, used by automated playtests.
       const me = this.me;
-      while (this.autoPath.length && Math.hypot(this.autoPath[0][0] * TILE + 8 - me.x, this.autoPath[0][1] * TILE + 8 - me.y) < 5) this.autoPath.shift();
-      if (this.autoPath.length && me.sprite.body.speed < 5) this.autoStuck = (this.autoStuck || 0) + 1;
+      while (this.autoPath.length && Math.hypot(this.autoPath[0][0] * TILE + 8 - me.x, this.autoPath[0][1] * TILE + 8 - me.y) < 6) this.autoPath.shift();
+      const last = this.autoLastPos || { x: me.x, y: me.y };
+      const progressed = Math.hypot(me.x - last.x, me.y - last.y) > 0.6;
+      this.autoLastPos = { x: me.x, y: me.y };
+      if (this.autoPath.length && !progressed) this.autoStuck = (this.autoStuck || 0) + 1;
       else this.autoStuck = 0;
-      if (this.autoStuck > 90) {
-        this.autoPath = null;
+      if (this.autoStuck > 45 && this.autoPath.length) {
+        // Mark the blocked waypoint and repath around it (handles tight hall scrapes).
+        const [bx, by] = this.autoPath[0];
+        this.autoBlockExtra = this.autoBlockExtra || new Set();
+        this.autoBlockExtra.add(by * this.level.w + bx);
+        const goal = this.autoGoal || this.autoPath[this.autoPath.length - 1];
+        const pass = (tx, ty) => this.passable(tx, ty) && !this.autoBlockExtra.has(ty * this.level.w + tx);
+        const path = findPath(this.level.w, this.level.h, pass, Math.floor(me.x / TILE), Math.floor(me.y / TILE), goal[0], goal[1], 50000);
+        this.autoPath = path && path.length ? path : null;
         this.autoStuck = 0;
+        if (this.autoBlockExtra.size > 40) this.autoBlockExtra.clear();
       }
       if (this.autoPath && this.autoPath.length) {
         const [nx, ny] = this.autoPath[0];
@@ -1593,6 +1623,10 @@ export default class RaidScene extends Phaser.Scene {
         const l = Math.hypot(dx, dy) || 1;
         input.mx = dx / l;
         input.my = dy / l;
+        // Nudge off walls when scraping so the centered body can slip past corners.
+        const b = me.sprite.body.blocked;
+        if (b.left || b.right) input.my += b.up ? 0.35 : b.down ? -0.35 : (dy >= 0 ? 0.25 : -0.25);
+        if (b.up || b.down) input.mx += b.left ? 0.35 : b.right ? -0.35 : (dx >= 0 ? 0.25 : -0.25);
       } else this.autoPath = null;
     }
     if (DEBUG && this.autoAim) {

@@ -56,7 +56,9 @@ export class Player {
     this.lightRadius = 40;
     this.avatar = new Avatar(scene, x, y, { physics: true, label: null, color });
     this.sprite = this.avatar.body;
-    this.sprite.body.setCircle(5, 3, 7);
+    // Center the hit circle on the 16×16 sprite (origin 0.5). An offset of (3,7)
+    // sat the body 4px low and jammed crawlers against ceiling tiles in 1-wide halls.
+    this.sprite.body.setCircle(5, 3, 3);
     this.sprite.body.setMaxVelocity(400, 400);
     this.sprite.player = this;
     this.onEquipChanged();
