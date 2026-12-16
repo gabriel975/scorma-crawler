@@ -15,7 +15,7 @@ import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../dat
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
 import { RULES } from '../data/rules.js';
-import { getGenOverrides } from '../editor/store.js';
+import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import { EDITOR } from '../config.js';
 import { Player } from '../entities/Player.js';
 import { RemotePlayer } from '../entities/RemotePlayer.js';
@@ -72,8 +72,14 @@ export default class RaidScene extends Phaser.Scene {
     // Hand-built maps or gen overrides (solo / host-sent). Guests receive genOverrides on start.
     if (cfg.handLevel) this.level = cfg.handLevel;
     else {
-      const genOverrides = cfg.genOverrides || (this.solo || this.isAuthority ? getGenOverrides() : null);
-      this.level = generateLevel({ seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n, genOverrides });
+      const genOverrides = cfg.genOverrides || ((this.solo || this.isAuthority) ? getGenOverrides() : null);
+      const presetRooms = cfg.presetRooms
+        || ((this.solo || this.isAuthority) ? getPresetRoomList() : []);
+      this.level = generateLevel({
+        seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n,
+        genOverrides,
+        presetRooms: Array.isArray(presetRooms) ? presetRooms : Object.values(presetRooms || {}),
+      });
     }
     this.explored = null;
     this.enemies = new Map();

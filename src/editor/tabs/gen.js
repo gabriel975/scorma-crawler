@@ -1,12 +1,10 @@
 import { el, clear, btn, fieldRow, numInput, drawLevel } from '../util.js';
-import { GEN_DEFAULTS } from '../../data/genParams.js';
-import { setGenPatch, resetGenSection, getGenOverrides, getEditorState } from '../store.js';
+import { GEN_DEFAULTS, deepMerge } from '../../data/genParams.js';
+import { setGenPatch, resetGenSection, getGenOverrides, getEditorState, getPresetRoomList } from '../store.js';
 import { generateLevel } from '../../gen/cave.js';
 import { BIOMES, BIOME_LIST } from '../../data/biomes.js';
-import { deepMerge } from '../../data/genParams.js';
 
-// Sliders that allow much tighter caves than the shipped defaults.
-const SLIDERS = [
+const CAVE_SLIDERS = [
   ['map.borderInit', 1, 10, 1],
   ['map.borderSmooth', 1, 8, 1],
   ['map.ca.iterations', 1, 12, 1],
@@ -34,6 +32,30 @@ const SLIDERS = [
   ['spawns.minDist', 8, 60, 1],
 ];
 
+const ROOM_SLIDERS = [
+  ['roomMode.roomCount', 2, 24, 1],
+  ['roomMode.padding', 0, 8, 1],
+  ['roomMode.fillerWMin', 3, 16, 1],
+  ['roomMode.fillerWMax', 4, 20, 1],
+  ['roomMode.fillerHMin', 3, 16, 1],
+  ['roomMode.fillerHMax', 4, 20, 1],
+  ['roomMode.corridorWMin', 0, 4, 1],
+  ['roomMode.corridorWMax', 0, 5, 1],
+  ['roomMode.wStraight', 0, 1, 0.05],
+  ['roomMode.wL', 0, 1, 0.05],
+  ['roomMode.wWinding', 0, 1, 0.05],
+  ['roomMode.loopChance', 0, 1, 0.05],
+  ['roomMode.wobbleAmp', 0, 4, 0.1],
+  ['roomMode.wobbleFreq', 0.1, 2, 0.05],
+  ['rooms.vault.countMin', 0, 5, 1],
+  ['rooms.vault.countMax', 0, 6, 1],
+  ['rooms.breach.countMin', 0, 5, 1],
+  ['rooms.breach.countMax', 0, 6, 1],
+  ['rooms.boss.radius', 4, 20, 1],
+  ['containers.base', 0, 60, 1],
+  ['enemies.nestDivisor', 1.5, 8, 0.1],
+];
+
 function getPath(obj, path) {
   return path.split('.').reduce((o, k) => o?.[k], obj);
 }
@@ -55,7 +77,7 @@ export function renderGenTab(root) {
   let hasBoss = false;
   const canvas = el('canvas', { class: 'ed-preview' });
   const note = el('div', { class: 'ed-muted' },
-    'Generation params (defaults reproduce original maps for the same seed). Biome fill/size/enemyCount are under Data → biomes. Drag sliders toward higher birthWall / tinyFill / border for tighter caves.');
+    'Caves (default) reproduces original maps. Rooms mode scatters preset + filler rooms and connects doorways. Host sends mode/params + preset rooms on multiplayer start.');
 
   function currentGen() {
     return deepMerge(GEN_DEFAULTS, getEditorState().gen || {});
@@ -66,6 +88,7 @@ export function renderGenTab(root) {
       const level = generateLevel({
         seed, biome: BIOMES[biomeId], hasBoss, players: 1,
         genOverrides: getGenOverrides(),
+        presetRooms: getPresetRoomList(),
       });
       drawLevel(canvas, level, Math.max(1, Math.floor(420 / level.w)));
     } catch (e) {
@@ -73,31 +96,61 @@ export function renderGenTab(root) {
     }
   }
 
+  const modeRow = el('div', { class: 'ed-row', id: 'ed-gen-mode' });
+  const slidersBox = el('div', { id: 'ed-gen-sliders' });
+
   root.append(
     note,
+    el('h3', {}, 'Generation mode'),
+    modeRow,
     el('div', { class: 'ed-row' },
       el('select', { onChange: (e) => { biomeId = e.target.value; preview(); } },
         ...BIOME_LIST.map((b) => el('option', { value: b.id }, `${b.name} (fill ${b.fill})`))),
       numInput(seed, (n) => { seed = n | 0; preview(); }),
       btn('Random', () => { seed = (Math.random() * 0xffffffff) >>> 0; preview(); }),
       el('label', {}, el('input', { type: 'checkbox', onChange: (e) => { hasBoss = e.target.checked; preview(); } }), ' boss'),
-      btn('Reset gen', () => { resetGenSection(null); rebuildSliders(); preview(); }, 'danger'),
+      btn('Reset gen', () => { resetGenSection(null); rebuildMode(); rebuildSliders(); preview(); }, 'danger'),
     ),
     canvas,
     el('h3', {}, 'Parameters'),
-    el('div', { id: 'ed-gen-sliders' }),
+    slidersBox,
   );
 
+  function rebuildMode() {
+    clear(modeRow);
+    const mode = currentGen().mode || 'caves';
+    modeRow.append(
+      btn('Caves (current)', () => {
+        setGenPatch({ mode: 'caves' });
+        rebuildMode();
+        rebuildSliders();
+        preview();
+      }, mode === 'caves' ? 'primary' : ''),
+      btn('Rooms', () => {
+        setGenPatch({ mode: 'rooms' });
+        rebuildMode();
+        rebuildSliders();
+        preview();
+      }, mode === 'rooms' ? 'primary' : ''),
+      el('span', { class: 'ed-muted' }, mode === 'rooms'
+        ? `Using ${getPresetRoomList().length} preset room(s) + fillers`
+        : 'Unchanged CA cave generator'),
+    );
+  }
+
   function rebuildSliders() {
-    const box = root.querySelector('#ed-gen-sliders');
-    clear(box);
+    clear(slidersBox);
     const g = currentGen();
-    for (const [path, min, max, step] of SLIDERS) {
+    const mode = g.mode || 'caves';
+    const list = mode === 'rooms' ? ROOM_SLIDERS : CAVE_SLIDERS;
+    for (const [path, min, max, step] of list) {
       const val = getPath(g, path);
       const row = el('div', { class: 'ed-row' });
-      const lab = el('label', {}, path);
-      const range = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(val) });
-      const out = el('span', { class: 'ed-muted' }, String(val));
+      const lab = el('label', {}, path.replace(/^roomMode\./, ''));
+      const range = el('input', {
+        type: 'range', min: String(min), max: String(max), step: String(step), value: String(val ?? min),
+      });
+      const out = el('span', { class: 'ed-muted' }, String(val ?? min));
       range.addEventListener('input', () => {
         const n = step < 1 ? Number(range.value) : (Number.isInteger(step) ? Number(range.value) | 0 : Number(range.value));
         out.textContent = String(n);
@@ -107,10 +160,11 @@ export function renderGenTab(root) {
         preview();
       });
       row.append(lab, range, out);
-      box.appendChild(row);
+      slidersBox.appendChild(row);
     }
   }
 
+  rebuildMode();
   rebuildSliders();
   preview();
 }

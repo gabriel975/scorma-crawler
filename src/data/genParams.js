@@ -3,6 +3,25 @@
 // The editor deep-merges overrides onto a copy; never mutate GEN_DEFAULTS in place.
 
 export const GEN_DEFAULTS = {
+  // 'caves' reproduces the original CA generator. 'rooms' uses preset + filler rooms.
+  mode: 'caves',
+  roomMode: {
+    roomCount: 8,
+    padding: 2,
+    placeTries: 200,
+    fillerWMin: 5,
+    fillerWMax: 11,
+    fillerHMin: 5,
+    fillerHMax: 10,
+    corridorWMin: 1,
+    corridorWMax: 2,
+    wStraight: 0.35,
+    wL: 0.4,
+    wWinding: 0.25,
+    loopChance: 0.25,
+    wobbleFreq: 0.55,
+    wobbleAmp: 1.4,
+  },
   map: {
     borderInit: 3,
     borderSmooth: 2,
