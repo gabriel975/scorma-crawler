@@ -586,22 +586,88 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const originRoom = spawnRoom || placed[0];
   let originX = originRoom.x + Math.floor(originRoom.w / 2);
   let originY = originRoom.y + Math.floor(originRoom.h / 2);
-  let seen = floodFrom(originX, originY);
-  for (let i = 0; i < placed.length; i++) {
-    const p = placed[i];
-    const cx = p.x + Math.floor(p.w / 2);
-    const cy = p.y + Math.floor(p.h / 2);
-    if (seen[idx(cx, cy)]) continue;
-    const pair = doorPair(originRoom, p);
-    connectDoors(pair.da, pair.db);
-    // Ensure doorway cells are open for flood (except vault doors)
-    for (const d of [pair.da, pair.db]) {
-      if (inb(d.wx, d.wy) && grid[idx(d.wx, d.wy)] !== T.VAULT_DOOR) {
-        if (grid[idx(d.wx, d.wy)] !== T.CRACK) grid[idx(d.wx, d.wy)] = T.FLOOR;
-        doorOpen[idx(d.wx, d.wy)] = grid[idx(d.wx, d.wy)] === T.FLOOR ? 1 : 0;
+
+  /** Carve a short tunnel from a room door out through solid rock until it hits the reachable flood. */
+  function tunnelDoorToReachable(door, reachSeen) {
+    if (!door || !inb(door.wx, door.wy)) return false;
+    if (grid[idx(door.wx, door.wy)] !== T.VAULT_DOOR) {
+      grid[idx(door.wx, door.wy)] = T.FLOOR;
+      doorOpen[idx(door.wx, door.wy)] = 1;
+    }
+    const dir = door.dir || 's';
+    const ox = dir === 'e' ? 1 : dir === 'w' ? -1 : 0;
+    const oy = dir === 's' ? 1 : dir === 'n' ? -1 : 0;
+    // Walk outward from the door; carve rock that isn't another room's wall.
+    let x = door.wx;
+    let y = door.wy;
+    for (let step = 0; step < 80; step++) {
+      // Prefer stepping outward; if blocked by a foreign room, search sideways
+      let nx = x + ox;
+      let ny = y + oy;
+      const tryStep = (tx, ty) => {
+        if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) return false;
+        if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) return false;
+        carveCell(tx, ty);
+        // width-2 nudge
+        if (ox !== 0) { carveCell(tx, ty - 1); carveCell(tx, ty + 1); }
+        else { carveCell(tx - 1, ty); carveCell(tx + 1, ty); }
+        return true;
+      };
+      if (!tryStep(nx, ny)) {
+        // side search
+        let found = false;
+        for (const [sx, sy] of (ox !== 0 ? [[nx, ny - 1], [nx, ny + 1], [nx, ny - 2], [nx, ny + 2]] : [[nx - 1, ny], [nx + 1, ny], [nx - 2, ny], [nx + 2, ny]])) {
+          if (tryStep(sx, sy)) { nx = sx; ny = sy; found = true; break; }
+        }
+        if (!found) {
+          // Fall back to any adjacent carvable cell
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            if (tryStep(x + dx, y + dy)) { nx = x + dx; ny = y + dy; found = true; break; }
+          }
+        }
+        if (!found) break;
+      }
+      x = nx; y = ny;
+      if (reachSeen[idx(x, y)]) return true;
+      // Also succeed if a neighbor is already reachable
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (inb(x + dx, y + dy) && reachSeen[idx(x + dx, y + dy)]) return true;
       }
     }
-    seen = floodFrom(originX, originY);
+    return false;
+  }
+
+  function forceConnectRoom(p, reachSeen) {
+    // Prefer connecting via this room's own doors out to the main reachable component
+    const doors = (p.doors && p.doors.length) ? p.doors : [{
+      wx: p.x + Math.floor(p.w / 2), wy: p.y + p.h - 1, dir: 's',
+    }];
+    for (const d of doors) {
+      if (tunnelDoorToReachable(d, reachSeen)) return true;
+    }
+    // Fallback: classic door-to-door carve toward spawn
+    const pair = doorPair(originRoom, p);
+    connectDoors(pair.da, pair.db);
+    return false;
+  }
+
+  let seen = floodFrom(originX, originY);
+  for (let pass = 0; pass < 6; pass++) {
+    let orphan = false;
+    for (const p of placed) {
+      const cx = p.x + Math.floor(p.w / 2);
+      const cy = p.y + Math.floor(p.h / 2);
+      // Vault interiors sit behind vault doors — only require a doorway approach reachable
+      if (p.roomType === 'vault') {
+        const d = p.doors[0];
+        const doorReach = d && [...[[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]]].some(([dx, dy]) => inb(d.wx + dx, d.wy + dy) && seen[idx(d.wx + dx, d.wy + dy)]);
+        if (doorReach) continue;
+      } else if (seen[idx(cx, cy)]) continue;
+      orphan = true;
+      forceConnectRoom(p, seen);
+      seen = floodFrom(originX, originY);
+    }
+    if (!orphan) break;
   }
 
   // --- Spawns in spawn room ---
@@ -663,8 +729,11 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     const qx = hatchRoom.spots.quest?.[0];
     hatchCell = qx ? [qx.x, qx.y] : [hatchRoom.x + Math.floor(hatchRoom.w / 2), hatchRoom.y + Math.floor(hatchRoom.h / 2)];
   } else {
-    const normals = placed.filter((p) => p.roomType === 'normal');
-    const host = normals.length ? rng.pick(normals) : placed[placed.length - 1];
+    const normals = placed.filter((p) => p.roomType === 'normal' || p.roomType === 'hatch');
+    const safe = placed.filter((p) => !['vault', 'breach', 'boss', 'reliquary'].includes(p.roomType));
+    const host = (normals.length ? rng.pick(normals) : null)
+      || (safe.length ? rng.pick(safe) : null)
+      || placed[0];
     hatchCell = [host.x + Math.floor(host.w / 2), host.y + Math.floor(host.h / 2)];
   }
   if (hatchCell) {
@@ -678,36 +747,32 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     extracts.push({ id: 'hatch0', type: 'hatch', x: hatchCell[0], y: hatchCell[1] });
   }
 
-  // Final reachability pass for all extracts + quest spots
+  // Final reachability pass: reconnect rooms that own extracts/quest spots via doorways
   seen = floodFrom(spawns[0][0], spawns[0][1]);
   const mustReach = [
     ...extracts.map((e) => [e.x, e.y]),
     ...placed.flatMap((p) => (p.spots.quest || []).map((q) => [q.x, q.y])),
   ];
-  for (const [x, y] of mustReach) {
-    if (reachable(x, y)) continue;
-    // Carve a protected path from nearest reachable floor to target via door-safe carve
-    let nearest = null;
-    let best = Infinity;
-    for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
-      if (!seen[idx(xx, yy)]) continue;
-      const d = (xx - x) ** 2 + (yy - y) ** 2;
-      if (d < best) { best = d; nearest = [xx, yy]; }
-    }
-    if (nearest) {
-      carveWidth(nearest[0], nearest[1], x, y, 2);
-      // Re-protect: never leave room walls carved — restore non-door room walls
-      for (let yy = Math.min(nearest[1], y) - 2; yy <= Math.max(nearest[1], y) + 2; yy++)
-        for (let xx = Math.min(nearest[0], x) - 2; xx <= Math.max(nearest[0], x) + 2; xx++) {
-          if (!inb(xx, yy)) continue;
-          if (roomMask[idx(xx, yy)] && !doorOpen[idx(xx, yy)] && grid[idx(xx, yy)] === T.FLOOR) {
-            // Only restore if this was supposed to be a wall cell of the stamp — skip interiors
-            // Interiors are FLOOR in roomMask; walls are WALL. If we carved a wall, restore:
-            // Heuristic: if majority of 4-neighbors outside roomMask are wall/out, restore.
-          }
+  for (let pass = 0; pass < 4; pass++) {
+    let missed = false;
+    for (const [x, y] of mustReach) {
+      if (reachable(x, y)) continue;
+      missed = true;
+      const host = placed.find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h);
+      if (host) forceConnectRoom(host, seen);
+      else {
+        // Spot in hallway/rock: carve toward nearest reachable
+        let nearest = null; let best = Infinity;
+        for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+          if (!seen[idx(xx, yy)]) continue;
+          const d = (xx - x) ** 2 + (yy - y) ** 2;
+          if (d < best) { best = d; nearest = [xx, yy]; }
         }
+        if (nearest) carveWidth(nearest[0], nearest[1], x, y, 2);
+      }
       seen = floodFrom(spawns[0][0], spawns[0][1]);
     }
+    if (!missed) break;
   }
 
   // Floor harvest
@@ -777,7 +842,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   // Ammo containers
   const ammoTarget = C.ammoPerMap ?? 3;
   for (let i = containers.filter((c) => c.kind === 'ammo').length; i < ammoTarget; i++) {
-    const room = rng.pick(placed.filter((p) => p.roomType === 'normal' || p.roomType === 'ammo_depot') || placed);
+    const ammoRooms = placed.filter((p) => p.roomType === 'normal' || p.roomType === 'ammo_depot');
+    const room = (ammoRooms.length ? rng.pick(ammoRooms) : rng.pick(placed));
+    if (!room) break;
     const c = pickFloor((c) => farFrom(containerCells, C.minDist ?? 5)(c) && c[0] > room.x && c[0] < room.x + room.w && c[1] > room.y && c[1] < room.y + room.h, 80);
     if (c) addContainer(c[0], c[1], 'ammo');
   }
@@ -894,14 +961,13 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   // --- Quest placement data ---
   const quests = buildQuestData(biome.id, placed, rng);
 
-  // Validate quest spots reachable; reconnect if needed
+  // Validate quest spots reachable; reconnect via door tunnels if needed
   seen = floodFrom(spawns[0][0], spawns[0][1]);
   for (const spot of questReachSpots(quests)) {
-    if (reachable(spot[0], spot[1])) continue;
+    if (seen[idx(spot[0], spot[1])]) continue;
     const host = placed.find((p) => p.x <= spot[0] && spot[0] < p.x + p.w && p.y <= spot[1] && spot[1] < p.y + p.h);
     if (host) {
-      const pair = doorPair(originRoom, host);
-      connectDoors(pair.da, pair.db);
+      forceConnectRoom(host, seen);
       seen = floodFrom(spawns[0][0], spawns[0][1]);
     }
   }
