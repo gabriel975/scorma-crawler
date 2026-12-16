@@ -59,8 +59,8 @@ export function showSettings(onClose) {
     h('div.settings-row', h('span', 'Crawler name'), nameInput),
     h('div.settings-row', h('span', 'Sound'), sound),
     h('div.settings-row', h('span', 'Screen shake'), shake),
-    h('h3.mt', 'Optional TURN relay (multiplayer behind strict NAT)'),
-    h('div.small.muted', 'Leave empty to use public STUN only. Free TURN services exist (e.g. Open Relay).'),
+    h('h3.mt', 'Optional custom TURN relay'),
+    h('div.small.muted', 'A free relay is built in for multiplayer. These fields are optional if you want to use your own TURN server instead.'),
     turnUrl, turnUser, turnPass,
     h('div.mt', btn('Reset all progress', () => {
       modal('Reset progress?', [h('p', 'This wipes your stash, credits, levels and journal.')], [['Cancel'], ['Wipe it', () => { save.reset(); closeAllUi(); app.menu(); }, 'danger']]);

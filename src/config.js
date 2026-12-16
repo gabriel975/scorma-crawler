@@ -9,6 +9,13 @@ export const DEBUG = new URLSearchParams(location.search).has('debug');
 export const SAVE_KEY = 'scorma.save.v1';
 export const PROTOCOL_VERSION = 1;
 
+// Temporary public ExpressTURN free-tier relay (meant to ship in the client). Swap later if needed.
+export const DEFAULT_TURN = {
+  urls: ['turn:free.expressturn.com:3478', 'turn:free.expressturn.com:3478?transport=tcp'],
+  username: '000000002112872598',
+  credential: 'KkMGHD76a51RmqnacWBSDpruThI=',
+};
+
 export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
 export const TIER_COLORS = { common: '#b8b8b0', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' };
