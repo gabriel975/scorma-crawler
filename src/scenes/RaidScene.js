@@ -9,7 +9,7 @@ import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { Inventory } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
-import { rollContainer, rollEnemyDrop, rollBossDrop } from '../systems/loot.js';
+import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
 import { ITEMS, itemName, makeItem, magicStats } from '../data/items.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
@@ -118,6 +118,7 @@ export default class RaidScene extends Phaser.Scene {
     this.lastPs = 0;
     this.nextPortal = Infinity;
     this.hatchOpenUntil = 0;
+    this.altarUsed = false;
     this.quest = createQuestState(this.level, this.biome);
     this.nextSpawn = RULES.raid.firstSpawnAt;
     this.nextCavein = 0;
@@ -501,7 +502,7 @@ export default class RaidScene extends Phaser.Scene {
       else if (m.kind === 'breach') this.breachTick(m.id, m.amount, m.x, m.y);
       else if (m.kind === 'quest') this.runQuestEvent(m.event, from);
       else if (m.kind === 'cutVines') this.cutContainerVines(m.id, true);
-      else if (m.kind === 'altar') this.offerAtAltar(from);
+      else if (m.kind === 'altar') this.offerAtAltar(from, m.sellValue | 0);
       else if (m.kind === 'wall') this.raiseWall(m.cells, m.ttl);
       else if (m.kind === 'zone') this.addZone(m.zone);
       else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
@@ -575,6 +576,7 @@ export default class RaidScene extends Phaser.Scene {
       case 'hatchClose': this.closeHatch(m.id, true); break;
       case 'quest': applyQuestSnapshot(this.quest, m.snap); this.onQuestVisualsFromSnap(); break;
       case 'questCont': this.spawnQuestContainer(m.c, true); break;
+      case 'altarUsed': this.altarUsed = true; break;
       case 'vinesCut': this.cutContainerVines(m.id, true); break;
       case 'breach': { const b = this.breaches.get(m.id); if (b) { b.progress = m.progress; } if (m.x != null) this.breachFeedback(m.x, m.y); break; }
       case 'breached': this.breachRoom(m.id, true); break;
@@ -1935,23 +1937,33 @@ export default class RaidScene extends Phaser.Scene {
         holdTime = qPrompt.holdTime || 0;
       }
     }
-    // offering altar
+    // offering altar (one offering per raid; reward scales with stack sell value)
     if (!action) {
       const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
       if (altar) {
         const ax = (altar.x + altar.w / 2) * TILE;
         const ay = (altar.y + altar.h / 2) * TILE;
         if (near(ax, ay, 28)) {
-          const offer = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
-          prompt = offer ? `Press <b>E</b> to offer ${itemName(offer)}` : 'Empty altar · bring an offering';
-          if (offer) {
-            action = () => {
-              const it = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
-              if (!it) return;
-              me.inv.removeUid(it.uid, 1);
-              if (this.raidInv.open) this.raidInv.render();
-              this.req('altar', {}, () => this.offerAtAltar(this.myId, true));
-            };
+          if (this.altarUsed) {
+            prompt = '<b>Offering Altar</b> · already accepted an offering this raid';
+          } else {
+            const offer = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
+            if (!offer) prompt = 'Empty altar · bring an offering';
+            else {
+              const sell = offeringSellValue(offer);
+              const band = offeringQualityBand(sell);
+              const qty = Math.max(1, offer.qty | 0);
+              prompt = `Press <b>E</b> to offer ${itemName(offer)}${qty > 1 ? ` ×${qty}` : ''} · <b>${band}</b> (${sell}₡)`;
+              action = () => {
+                const it = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
+                if (!it || this.altarUsed) return;
+                const sellValue = offeringSellValue(it);
+                const q = Math.max(1, it.qty | 0);
+                me.inv.removeUid(it.uid, q);
+                if (this.raidInv.open) this.raidInv.render();
+                this.req('altar', { sellValue }, () => this.offerAtAltar(this.myId, sellValue));
+              };
+            }
           }
         }
       }
@@ -2224,26 +2236,24 @@ export default class RaidScene extends Phaser.Scene {
     if (!fromNet && this.isAuthority) this.ev('questCont', { c: { id, x: rc.x, y: rc.y, kind, quality: entry.quality, items: rc.items, bonusItems: rc.bonusItems } });
   }
 
-  offerAtAltar(by = this.myId, itemAlreadySpent = false) {
-    if (!this.isAuthority) return;
+  offerAtAltar(by = this.myId, sellValue = 0) {
+    if (!this.isAuthority || this.altarUsed) return;
     const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
     if (!altar) return;
     const ax = (altar.x + altar.w / 2) * TILE;
     const ay = (altar.y + altar.h / 2) * TILE;
-    if (by === this.myId && !itemAlreadySpent) {
-      const offer = this.me.inv.bag[0] || this.me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
-      if (!offer) return;
-      this.me.inv.removeUid(offer.uid, 1);
-      if (this.raidInv.open) this.raidInv.render();
-    }
-    const luck = by === this.myId ? this.me.stats.luck : 0;
-    const { items, credits } = rollContainer(this.hostRng, { kind: 'main_small', biome: this.biome, quality: 0.5, luck, lootBonus: 0 });
-    for (const it of items.slice(0, 1)) this.spawnPickup({ x: ax + (Math.random() - 0.5) * 12, y: ay + 12, item: it });
-    if (credits) this.spawnPickup({ x: ax, y: ay + 16, credits: Math.min(credits, 50) });
-    this.fx.particles(ax, ay, { count: 8, color: 0xffd35a, speed: 35, life: 350 });
+    this.altarUsed = true;
+    const { item, band, tier } = rollOfferingReward(this.hostRng, sellValue | 0);
+    const px = ax + (this.hostRng.next() - 0.5) * 12;
+    const py = ay + 12;
+    this.spawnPickup({ x: px, y: py, item });
+    this.fx.particles(ax, ay, { count: 10, color: 0xffd35a, speed: 40, life: 400 });
     this.noise(ax, ay, 160, true);
-    if (by === this.myId) this.hud.message('The altar accepts your offering', 'codex');
-    else this.ev('msg', { text: 'An offering was accepted', cls: 'codex' });
+    const msg = `Offering accepted (${band}) · ${tier} reward`;
+    this.hud.message(msg, 'codex');
+    this.ev('altarUsed', {});
+    this.ev('msg', { text: msg, cls: 'codex' });
+    void by;
   }
 
   reviveLocal() {
