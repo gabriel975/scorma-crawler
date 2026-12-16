@@ -132,8 +132,16 @@ export function showLobby(mode, code = '') {
   const name = save.data.name;
   const p = mode === 'host' ? net.host(name) : net.join(code, name);
   p.then(() => render()).catch((err) => {
+    // net.js already includes actionable copy (timeout / unavailable). Don't append the same advice twice.
     const detail = String(err?.message || err || 'unknown error').replace(/[.!?\s]+$/u, '');
-    status = `Could not connect: ${detail}. ${mode === 'join' ? 'Check the code and that the host is still in the lobby, then try again.' : 'The PeerJS broker may be unreachable — try again in a moment.'}`;
+    if (/^could not connect/i.test(detail)) status = `${detail}.`;
+    else if (/timed out|check the code|no room|version mismatch|room is full|raid already/i.test(detail)) {
+      status = `Could not connect: ${detail}.`;
+    } else if (mode === 'join') {
+      status = `Could not connect: ${detail}. Check the code and that the host is still in the lobby, then try again.`;
+    } else {
+      status = `Could not connect: ${detail}. The PeerJS broker may be unreachable — try again in a moment.`;
+    }
     render();
   });
 }
