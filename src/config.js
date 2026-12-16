@@ -5,6 +5,7 @@ export const TILE = 16;
 export const PIXEL = 1;
 
 export const DEBUG = new URLSearchParams(location.search).has('debug');
+export const EDITOR = new URLSearchParams(location.search).has('editor');
 
 export const SAVE_KEY = 'scorma.save.v1';
 export const PROTOCOL_VERSION = 1;

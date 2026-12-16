@@ -1,0 +1,49 @@
+#scorma-editor-toggle {
+  position: fixed; left: 12px; bottom: 12px; z-index: 10050;
+  background: #6b4a00; color: #ffd35a; border: 0; padding: 8px 12px;
+  font: 12px/1 'Courier New', monospace; letter-spacing: 1px; cursor: pointer;
+  box-shadow: 0 0 0 2px #0b0a0e, 0 0 0 3px #a87a1a;
+}
+#scorma-editor {
+  position: fixed; top: 8px; right: 8px; bottom: 8px; width: min(460px, 42vw);
+  z-index: 10040; display: none; flex-direction: column;
+  background: #16141c; color: #e6e4dc; border: 2px solid #3a3546;
+  font: 12px/1.35 'Courier New', monospace; box-shadow: 0 8px 40px rgba(0,0,0,.6);
+}
+#scorma-editor.open { display: flex; }
+#scorma-editor * { box-sizing: border-box; }
+#scorma-editor .ed-head {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 8px; border-bottom: 1px solid #3a3546; background: #1f1c27;
+}
+#scorma-editor .ed-head h1 { margin: 0; font-size: 13px; color: #ffd35a; letter-spacing: 2px; flex: 1; }
+#scorma-editor .ed-tabs {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px; border-bottom: 1px solid #3a3546;
+}
+#scorma-editor .ed-tabs button {
+  background: #2a2634; color: #8d899c; border: 0; padding: 5px 8px; cursor: pointer; font: inherit;
+}
+#scorma-editor .ed-tabs button.on { background: #6b4a00; color: #ffd35a; }
+#scorma-editor .ed-body { flex: 1; overflow: auto; padding: 10px; }
+#scorma-editor .ed-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+#scorma-editor label { color: #8d899c; min-width: 110px; }
+#scorma-editor input[type=text], #scorma-editor input[type=number], #scorma-editor select, #scorma-editor textarea {
+  background: #0b0a0e; color: #e6e4dc; border: 1px solid #3a3546; padding: 4px 6px; font: inherit; flex: 1; min-width: 80px;
+}
+#scorma-editor input[type=color] { width: 36px; height: 26px; padding: 0; border: 0; background: transparent; }
+#scorma-editor input[type=range] { flex: 1; }
+#scorma-editor button.ed-btn {
+  background: #2a2634; color: #e6e4dc; border: 0; padding: 5px 8px; cursor: pointer; font: inherit;
+  box-shadow: 0 0 0 1px #3a3546;
+}
+#scorma-editor button.ed-btn:hover { background: #3a3448; }
+#scorma-editor button.ed-btn.primary { background: #6b4a00; color: #ffd35a; }
+#scorma-editor button.ed-btn.danger { background: #5a1818; color: #ffb3b3; }
+#scorma-editor .ed-muted { color: #8d899c; font-size: 11px; }
+#scorma-editor .ed-list { max-height: 180px; overflow: auto; border: 1px solid #3a3546; background: #0b0a0e; }
+#scorma-editor .ed-list div { padding: 3px 6px; cursor: pointer; }
+#scorma-editor .ed-list div:hover, #scorma-editor .ed-list div.on { background: #2a2634; color: #ffd35a; }
+#scorma-editor canvas.ed-preview { width: 100%; image-rendering: pixelated; background: #0b0a0e; border: 1px solid #3a3546; cursor: crosshair; }
+#scorma-editor h3 { margin: 10px 0 6px; color: #ffd35a; font-size: 12px; letter-spacing: 1px; }
+#scorma-editor .ed-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#scorma-editor-pick { outline: 2px solid #ffd35a !important; }
