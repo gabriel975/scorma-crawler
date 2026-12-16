@@ -1,0 +1,2297 @@
+import Phaser from 'phaser';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, CREDIT } from '../config.js';
+import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
+import { TILE_IDX } from '../gen/textures.js';
+import { Vision } from '../systems/vision.js';
+import { Effects } from '../systems/effects.js';
+import { Rng, hashString } from '../systems/rng.js';
+import { save } from '../systems/save.js';
+import { sfx } from '../systems/sfx.js';
+import { Inventory } from '../systems/inventory.js';
+import { computeStats } from '../systems/stats.js';
+import { rollContainer, rollEnemyDrop, rollBossDrop } from '../systems/loot.js';
+import { ITEMS, itemName, makeItem, magicStats } from '../data/items.js';
+import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
+import { LORE } from '../data/lore.js';
+import { xpForLevel } from '../data/attributes.js';
+import { Player } from '../entities/Player.js';
+import { RemotePlayer } from '../entities/RemotePlayer.js';
+import { Enemy } from '../entities/Enemy.js';
+import { Projectile } from '../entities/Projectile.js';
+import { Hud } from '../ui/hud.js';
+import { Wheel } from '../ui/wheel.js';
+import { RaidInventory } from '../ui/raidInventory.js';
+import { TEAM_COLORS } from '../ui/lobby.js';
+import { h, btn, ui, modal } from '../ui/dom.js';
+import { app } from '../app.js';
+import { findPath } from '../systems/pathfind.js';
+import { DEBUG } from '../config.js';
+
+const PROP_SOLID = new Set(['crate', 'barrel', 'pillar', 'sarcophagus', 'minecart', 'urn', 'lamp_post', 'generator']);
+const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
+const FAMILY_TYPES = {
+  undead: ['zombie', 'zombie', 'skeleton_archer', 'wraith'],
+  machines: ['drone', 'drone', 'golem'],
+  beasts: ['crawler', 'crawler', 'hound', 'swarm'],
+  cultists: ['cult_gunner', 'cult_gunner', 'cult_caster'],
+};
+
+export default class RaidScene extends Phaser.Scene {
+  constructor() {
+    super('Raid');
+  }
+
+  init(cfg) {
+    this.cfg = cfg;
+  }
+
+  create() {
+    const cfg = this.cfg;
+    this.net = cfg.net || null;
+    this.isAuthority = !this.net || this.net.isHost;
+    this.myId = cfg.myId;
+    this.roster = cfg.roster;
+    this.solo = !this.net;
+    this.pvp = new Set(this.roster.map((r) => r.team)).size > 1;
+    this.biome = cfg.biome;
+    this.seed = cfg.seed;
+    this.hasBoss = cfg.hasBoss;
+    this.bossTypes = BOSSES;
+    const n = this.roster.length;
+    this.hpScale = 1 + (n - 1) * 0.3;
+    this.dmgScale = 1;
+    this.speedScale = 1;
+    this.time_ = 0;
+    this.ended = false;
+    this.finished = false;
+    this.rng = new Rng(this.seed ^ 0x5bd1e995);
+    this.hostRng = new Rng((this.seed + 77) >>> 0);
+    this.level = generateLevel({ seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n });
+    this.explored = null;
+    this.enemies = new Map();
+    this.projectiles = [];
+    this.pickups = new Map();
+    this.containers = new Map();
+    this.remote = new Map();
+    this.portals = [];
+    this.zones = [];
+    this.burns = [];
+    this.traps = [];
+    this.lights = [];
+    this.tempSolid = new Map();
+    this.tempSight = new Map();
+    this.hazardLevel = 0;
+    this.hazardText = '';
+    this.objectiveText = '';
+    this.generatorOn = false;
+    this.spawnCounter = 0;
+    this.pickupCounter = 0;
+    this.lastSnap = 0;
+    this.lastPs = 0;
+    this.nextPortal = 150;
+    this.nextSpawn = 120;
+    this.nextCavein = 0;
+    this.bossVisible = false;
+    this.boss = null;
+    this.breaching = false;
+    this.breachTarget = null;
+    this.interactHold = 0;
+    this.interactTarget = null;
+    this.netHandlers = [];
+    this.pendingTake = new Set();
+    this.cameras.main.setBackgroundColor(this.biome.palette.bg);
+    this.fx = new Effects(this);
+
+    this.buildMap();
+    this.buildProps();
+    this.buildVision();
+    this.buildPlayers();
+    this.buildEnemies();
+    this.buildExtraction();
+    this.buildHud();
+    this.buildInput();
+    this.buildNet();
+    this.computeMiasmaDistances();
+
+    document.activeElement?.blur?.();
+    this.hud.message(`${this.biome.name}`, 'big');
+    this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
+    sfx.play('descend');
+  }
+
+  // ================================================================ world
+  buildMap() {
+    const lvl = this.level;
+    const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: lvl.w, height: lvl.h });
+    const tiles = map.addTilesetImage(`tiles_${this.biome.id}`, `tiles_${this.biome.id}`, TILE, TILE, 0, 0);
+    const ground = map.createBlankLayer('ground', tiles).setDepth(0);
+    const fog = map.createBlankLayer('fog', tiles).setDepth(5000);
+    const rng = new Rng(this.seed + 1);
+    for (let y = 0; y < lvl.h; y++)
+      for (let x = 0; x < lvl.w; x++) {
+        ground.putTileAt(this.tileIndexFor(x, y, rng), x, y, false);
+        fog.putTileAt(TILE_IDX.FOG, x, y, false);
+      }
+    ground.setCollision([TILE_IDX.WALL, TILE_IDX.WALL_FACE, TILE_IDX.WALL_L, TILE_IDX.WALL_R, TILE_IDX.CRACKED]);
+    this.map = map;
+    this.ground = ground;
+    this.fogLayer = fog;
+    this.physics.world.setBounds(0, 0, lvl.w * TILE, lvl.h * TILE);
+    this.cameras.main.setBounds(0, 0, lvl.w * TILE, lvl.h * TILE);
+    this.blockedTiles = new Set(); // tiles occupied by solid props; walkable for vision but not for pathing
+    this.passable = (tx, ty) => tx >= 0 && ty >= 0 && tx < lvl.w && ty < lvl.h && !this.solidAt(tx, ty) && !this.blockedTiles.has(ty * lvl.w + tx);
+  }
+
+  tileIndexFor(x, y, rng) {
+    const lvl = this.level;
+    const t = lvl.grid[y * lvl.w + x];
+    const below = y + 1 < lvl.h ? lvl.grid[(y + 1) * lvl.w + x] : T.WALL;
+    switch (t) {
+      case T.WALL:
+      case T.VAULT_DOOR: {
+        if (!isSolid(below)) return TILE_IDX.WALL_FACE;
+        const left = x > 0 ? lvl.grid[y * lvl.w + x - 1] : T.WALL;
+        const right = x + 1 < lvl.w ? lvl.grid[y * lvl.w + x + 1] : T.WALL;
+        if (!isSolid(right)) return TILE_IDX.WALL_L;
+        if (!isSolid(left)) return TILE_IDX.WALL_R;
+        return TILE_IDX.WALL;
+      }
+      case T.CRACK:
+        return TILE_IDX.CRACKED;
+      case T.WATER:
+        return TILE_IDX.WATER;
+      case T.RUBBLE:
+        return TILE_IDX.RUBBLE;
+      case T.VAULT_FLOOR:
+        return TILE_IDX.VAULT_FLOOR;
+      case T.PAD:
+        return TILE_IDX.PAD;
+      default: {
+        const r = rng.next();
+        if (r < 0.06) return TILE_IDX.DETAIL_A;
+        if (r < 0.1) return TILE_IDX.DETAIL_B;
+        return rng.int(0, 3);
+      }
+    }
+  }
+
+  tileAt(tx, ty) {
+    const lvl = this.level;
+    if (tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h) return T.WALL;
+    return lvl.grid[ty * lvl.w + tx];
+  }
+
+  solidAt(tx, ty) {
+    if (isSolid(this.tileAt(tx, ty))) return true;
+    return this.tempSolid.has(ty * this.level.w + tx);
+  }
+
+  setTile(tx, ty, kind) {
+    const lvl = this.level;
+    lvl.grid[ty * lvl.w + tx] = kind;
+    const idx = this.tileIndexFor(tx, ty, this.rng);
+    this.ground.putTileAt(idx, tx, ty, true);
+    // refresh neighbors' faces
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const nx = tx + dx;
+      const ny = ty + dy;
+      if (nx < 0 || ny < 0 || nx >= lvl.w || ny >= lvl.h) continue;
+      if (isSolid(lvl.grid[ny * lvl.w + nx])) this.ground.putTileAt(this.tileIndexFor(nx, ny, this.rng), nx, ny, true);
+    }
+  }
+
+  buildProps() {
+    const lvl = this.level;
+    this.propGroup = this.physics.add.staticGroup();
+    this.staticLights = [];
+    for (const p of lvl.props) {
+      const wx = p.x * TILE + 8;
+      const wy = p.y * TILE + 8;
+      if (PROP_SOLID.has(p.kind)) {
+        const s = this.propGroup.create(wx, wy, p.kind).setDepth(wy);
+        s.body.setCircle(5, 3, 3);
+        s.refreshBody();
+        this.blockedTiles.add(p.y * lvl.w + p.x);
+      } else this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
+      if (PROP_LIGHT[p.kind]) this.staticLights.push({ x: wx, y: wy, r: PROP_LIGHT[p.kind], color: p.kind === 'glowshroom' ? 0x7fe3d8 : 0xffd35a });
+    }
+    for (const c of lvl.containers) {
+      const wx = c.x * TILE + 8;
+      const wy = c.y * TILE + 8;
+      const tex = c.kind === 'crate' ? 'crate' : 'chest';
+      const sprite = this.propGroup.create(wx, wy, tex, c.kind === 'chest_locked' ? 2 : 0).setDepth(wy);
+      sprite.body.setSize(14, 12).setOffset(1, 4);
+      sprite.refreshBody();
+      this.blockedTiles.add(c.y * lvl.w + c.x);
+      this.containers.set(c.id, { ...c, wx, wy, sprite, opened: false });
+    }
+    this.doors = new Map();
+    for (const v of lvl.rooms.vaults) {
+      const [dx, dy] = v.door;
+      const sprite = this.add.image(dx * TILE + 8, dy * TILE + 8, 'vault_door').setDepth(dy * TILE + 16);
+      this.doors.set(v.id, { room: v, tx: dx, ty: dy, sprite, open: false });
+    }
+    this.breaches = new Map();
+    for (const b of lvl.rooms.breach) this.breaches.set(b.id, { room: b, progress: 0, broken: false, lastNoise: 0 });
+    this.lorePickups = [];
+    for (const l of lvl.lore) {
+      const wx = l.x * TILE + 8;
+      const wy = l.y * TILE + 8;
+      const sprite = this.add.image(wx, wy, 'lorepage').setDepth(wy);
+      this.lorePickups.push({ id: l.id, x: wx, y: wy, sprite, taken: false });
+    }
+    this.gen = { tx: lvl.generator.x, ty: lvl.generator.y, x: lvl.generator.x * TILE + 8, y: lvl.generator.y * TILE + 8 };
+    this.gen.sprite = this.propGroup.create(this.gen.x, this.gen.y, 'generator').setDepth(this.gen.y);
+    this.gen.sprite.body.setSize(20, 16).setOffset(2, 4);
+    this.gen.sprite.refreshBody();
+    this.blockedTiles.add(this.gen.ty * lvl.w + this.gen.tx);
+    this.generator = this.gen;
+    this.barsGfx = this.add.graphics().setDepth(3200);
+  }
+
+  buildVision() {
+    const lvl = this.level;
+    this.vision = new Vision(lvl.w, lvl.h, (tx, ty) => blocksSight(this.tileAt(tx, ty)) || this.tempSolid.has(ty * lvl.w + tx) || this.tempSight.has(ty * lvl.w + tx));
+    this.explored = this.vision.explored;
+    this.coneGfx = this.make.graphics({ add: false });
+    this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(5001);
+    this.lightImg = this.make.image({ key: 'light', add: false });
+  }
+
+  spawnFor(index, team) {
+    const sp = this.level.spawns;
+    const byTeam = sp[(team - 1) % sp.length];
+    return byTeam;
+  }
+
+  buildPlayers() {
+    const d = save.data;
+    const me = this.roster.find((r) => r.id === this.myId) || this.roster[0];
+    const stats0 = computeStats(d, null);
+    const inv = new Inventory(d.loadout, { slots: stats0.slots, weight: stats0.weight });
+    const stats = computeStats(d, inv);
+    const sp = this.spawnFor(me.index, me.team);
+    const jitter = this.roster.filter((r) => r.team === me.team).indexOf(me);
+    const x = sp[0] * TILE + 8 + (jitter % 2) * 14 - 7;
+    const y = sp[1] * TILE + 8 + Math.floor(jitter / 2) * 14 - 7;
+    this.me = new Player(this, { id: me.id, name: me.name, team: me.team, x, y, inv, stats, noSafePocket: inv.allItems().some((i) => i.loaner), color: TEAM_COLORS[me.team - 1] });
+    this.physics.add.collider(this.me.sprite, this.ground);
+    this.physics.add.collider(this.me.sprite, this.propGroup);
+    const cam = this.cameras.main;
+    cam.startFollow(this.me.sprite, true, 0.12, 0.12);
+    cam.setRoundPixels(true);
+    for (const r of this.roster) {
+      if (r.id === this.myId) continue;
+      const s = this.spawnFor(r.index, r.team);
+      const rp = new RemotePlayer(this, { id: r.id, name: r.name, team: r.team, x: s[0] * TILE + 8, y: s[1] * TILE + 8, color: TEAM_COLORS[r.team - 1] });
+      this.remote.set(r.id, rp);
+    }
+  }
+
+  buildEnemies() {
+    this.enemyGroup = this.physics.add.group();
+    for (const e of this.level.enemies) this.addEnemy({ id: e.id, type: e.type, x: e.x * TILE + 8, y: e.y * TILE + 8 });
+    this.physics.add.collider(this.enemyGroup, this.ground);
+    this.physics.add.collider(this.enemyGroup, this.propGroup);
+    this.physics.add.collider(this.enemyGroup, this.enemyGroup);
+  }
+
+  addEnemy(data) {
+    const e = new Enemy(this, { ...data, remote: !this.isAuthority });
+    this.enemies.set(e.id, e);
+    if (!e.def.phase) this.enemyGroup.add(e.sprite);
+    e.sprite.body.setCircle(Math.max(5, e.def.size / 2 - 2), e.sprite.width / 2 - Math.max(5, e.def.size / 2 - 2), e.sprite.height / 2 - Math.max(5, e.def.size / 2 - 2));
+    if (data.boss || e.isBoss) this.boss = e;
+    return e;
+  }
+
+  // Authority spawn with broadcast.
+  spawnEnemy(type, x, y) {
+    if (!this.isAuthority) return null;
+    const id = 'h' + this.spawnCounter++;
+    const e = this.addEnemy({ id, type, x, y });
+    this.fx.particles(x, y, { count: 6, color: 0x6b6a78, speed: 30, life: 300 });
+    this.net?.broadcast({ t: 'ev', k: 'spawn', id, type, x, y });
+    return e;
+  }
+
+  buildExtraction() {
+    this.extractPoints = [];
+    for (const e of this.level.extracts) {
+      if (e.type === 'hatch' && !this.solo) continue;
+      const x = e.x * TILE + 8;
+      const y = e.y * TILE + 8;
+      const tex = e.type === 'waypoint' ? 'lift' : e.type === 'lift' ? 'gate' : 'hatch';
+      const sprite = this.add.image(x, y, tex).setDepth(2);
+      const ep = { id: e.id, type: e.type, tx: e.x, ty: e.y, x, y, sprite, active: false, timer: 0, used: false, waveT: 0 };
+      if (e.type === 'lift') sprite.setTint(0x8a8a9a);
+      this.extractPoints.push(ep);
+    }
+  }
+
+  buildHud() {
+    this.hud = new Hud(this);
+    this.wheel = new Wheel();
+    this.raidInv = new RaidInventory(this.me, {
+      drop: (item, qty) => this.dropItem(item, qty),
+      use: (item) => this.me.useConsumable(item),
+      changed: () => {},
+    });
+  }
+
+  buildInput() {
+    const kb = this.input.keyboard;
+    this.keys = kb.addKeys({ W: 'W', A: 'A', S: 'S', D: 'D', UP: 'UP', DOWN: 'DOWN', LEFT: 'LEFT', RIGHT: 'RIGHT', SHIFT: 'SHIFT', SPACE: 'SPACE', E: 'E', Q: 'Q', TAB: 'TAB', F: 'F', R: 'R', M: 'M', ESC: 'ESC', ONE: 'ONE', TWO: 'TWO' });
+    kb.addCapture(['TAB', 'SPACE', 'SHIFT', 'Q', 'E', 'F', 'R', 'M']);
+    this.prevLeft = false;
+    this.prevRight = false;
+    this.input.mouse?.disableContextMenu();
+    this.input.on('wheel', (p, objs, dx, dy) => {
+      if (dy !== 0 && !this.wheel.open) this.me.swap();
+    });
+  }
+
+  // ================================================================ networking
+  buildNet() {
+    const net = this.net;
+    if (!net) return;
+    const on = (t, fn) => this.netHandlers.push(net.on(t, fn));
+    on('ps', (m, from) => {
+      const rp = this.remote.get(from);
+      if (!rp) return;
+      rp.apply(m);
+      if (this.isAuthority) net.broadcast({ ...m, from }, from);
+    });
+    on('fire', (m, from) => {
+      this.visualFire(m);
+      if (this.isAuthority) net.broadcast({ ...m, from }, from);
+    });
+    on('noise', (m, from) => {
+      if (this.isAuthority) {
+        this.noise(m.x, m.y, m.r, m.q, true);
+        net.broadcast({ ...m, from }, from);
+      } else this.noiseVisual(m.x, m.y, m.r, 0xffffff, m.q ? 250 : 500);
+    });
+    on('hit', (m, from) => {
+      if (!this.isAuthority) return;
+      const e = this.enemies.get(m.id);
+      if (e && !e.dead) this.damageEnemy(e, { ...m, from });
+    });
+    on('pvp', (m, from) => {
+      if (m.to === this.myId) this.me.takeDamage(m.dmg, { element: m.el, kx: m.kx, ky: m.ky, source: 'rival' });
+      else if (this.isAuthority) net.sendTo(m.to, { ...m, from });
+    });
+    on('dmg', (m) => {
+      this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source, root: m.root });
+    });
+    on('kill', (m) => this.creditKill(m.type, m.xp, true));
+    on('open', (m, from) => {
+      if (!this.isAuthority) return;
+      const rp = this.remote.get(from);
+      this.openContainer(m.id, from, rp?.luck || 0);
+    });
+    on('take', (m, from) => {
+      if (!this.isAuthority) return;
+      this.grantPickup(m.id, from);
+    });
+    on('drop', (m, from) => {
+      if (!this.isAuthority) return;
+      this.spawnPickup({ x: m.x, y: m.y, item: m.item });
+    });
+    on('interact', (m, from) => {
+      if (!this.isAuthority) return;
+      if (m.kind === 'door') this.openDoor(m.id, from);
+      else if (m.kind === 'generator') this.startGenerator();
+      else if (m.kind === 'extract') this.activateExtract(m.id);
+      else if (m.kind === 'breach') this.breachTick(m.id, m.amount, m.x, m.y);
+      else if (m.kind === 'wall') this.raiseWall(m.cells, m.ttl);
+      else if (m.kind === 'zone') this.addZone(m.zone);
+      else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
+      else if (m.kind === 'trap') this.addTrap(m.x, m.y, m.owner);
+      else if (m.kind === 'revive') this.net.sendTo(m.to, { t: 'revived', by: from });
+      else if (m.kind === 'explode') {
+        this.explode(m.x, m.y, m.r, m.dmg, from, m.el, true);
+        this.noise(m.x, m.y, 340, false, true);
+        this.bc({ t: 'ev', k: 'explode', x: m.x, y: m.y, r: m.r, dmg: m.dmg, from, el: m.el }, from);
+      } else if (m.kind === 'lightning') {
+        this.fx.lightning(m.pts);
+        this.bc({ t: 'ev', k: 'lightning', pts: m.pts }, from);
+      } else if (m.kind === 'smoke') this.smoke(m.x, m.y, m.ttl);
+      else if (m.kind === 'light') this.addLight(m.x, m.y, m.r, m.ttl);
+      else if (m.kind === 'alert') this.noise(m.x, m.y, m.r);
+    });
+    on('revived', (m) => this.reviveLocal());
+    on('died', (m, from) => {
+      if (!this.isAuthority) return;
+      for (const it of m.items) this.spawnPickup({ x: m.x + (Math.random() - 0.5) * 24, y: m.y + (Math.random() - 0.5) * 24, item: it });
+      if (m.credits > 0) this.spawnPickup({ x: m.x, y: m.y, credits: m.credits });
+      this.hud.log(`${this.remote.get(from)?.name || 'A crawler'} died`);
+      net.broadcast({ t: 'ev', k: 'log', text: `${this.remote.get(from)?.name || 'A crawler'} died` }, from);
+    });
+    on('projHit', (m) => {
+      const p = this.projectiles.find((x) => x.netId === m.id);
+      if (p) p.kill();
+    });
+    on('snap', (m) => {
+      if (this.isAuthority) return;
+      for (const s of m.e) {
+        const e = this.enemies.get(s[0]);
+        if (e && !e.dead) e.netApply(s[1], s[2], s[3], s[4], s[5] ? 'attack' : 'idle', s[6], s[7], s[8]);
+      }
+      this.time_ = m.time;
+    });
+    on('ev', (m) => this.onEvent(m));
+    on('left', (m) => {
+      const rp = this.remote.get(m.id);
+      if (rp) {
+        this.hud.log(`${rp.name || 'A crawler'} disconnected`);
+        rp.dead = true;
+        rp.setVisible(false);
+      }
+    });
+    on('hostLost', () => {
+      if (this.finished) return;
+      this.hud.message('Host left: raid closed', 'red');
+      this.time.delayedCall(800, () => this.finishRaid('extracted', 'host closed the room'));
+    });
+  }
+
+  onEvent(m) {
+    switch (m.k) {
+      case 'spawn': if (!this.enemies.has(m.id)) this.addEnemy({ id: m.id, type: m.type, x: m.x, y: m.y }); break;
+      case 'eproj': {
+        const target = m.o.targetId === this.myId ? this.me : this.remote.get(m.o.targetId);
+        this.spawnProjectile({ ...m.o, enemyOwned: true, owner: 'enemy', isBullet: true, targetPlayer: target, netId: m.id });
+        break;
+      }
+      case 'smoke': this.smoke(m.x, m.y, m.ttl); break;
+      case 'die': { const e = this.enemies.get(m.id); if (e && !e.dead) this.killEnemyVisual(e, m.from, m.el); break; }
+      case 'ehit': { const e = this.enemies.get(m.id); if (e && !e.dead) this.enemyHitVisual(e, m.amount, m.mult, m.crit, m.angle, m.el, m.imm); break; }
+      case 'opened': this.markOpened(m.id); break;
+      case 'pickup': this.spawnPickup(m.p, true); break;
+      case 'taken': this.applyTaken(m.id, m.by); break;
+      case 'door': this.openDoor(m.id, m.by, true); break;
+      case 'generator': this.startGenerator(true); break;
+      case 'extract': this.applyExtractState(m); break;
+      case 'extractDone': this.extractDone(m.id, true); break;
+      case 'breach': { const b = this.breaches.get(m.id); if (b) { b.progress = m.progress; } if (m.x != null) this.breachFeedback(m.x, m.y); break; }
+      case 'breached': this.breachRoom(m.id, true); break;
+      case 'portal': this.openPortal(m.id, m.tx, m.ty, m.ttl, true); break;
+      case 'portalGone': this.closePortal(m.id, true); break;
+      case 'hazard': this.setHazard(m.level, true); break;
+      case 'cavein': this.cavein(m.x, m.y, true); break;
+      case 'wall': this.raiseWall(m.cells, m.ttl, true); break;
+      case 'zone': this.addZone(m.zone, true); break;
+      case 'burn': this.addBurn(m.x, m.y, m.owner, true); break;
+      case 'trap': this.addTrap(m.x, m.y, m.owner, true); break;
+      case 'trapGone': { const t = this.traps.find((x) => x.id === m.id); if (t) { t.sprite.destroy(); this.traps.splice(this.traps.indexOf(t), 1); } break; }
+      case 'light': this.addLight(m.x, m.y, m.r, m.ttl, true); break;
+      case 'telegraph': if (m.line) this.telegraphLine(m.x, m.y, m.a, m.len, m.t, true); else this.telegraphCircle(m.x, m.y, m.r, m.t, true); break;
+      case 'explode': this.explode(m.x, m.y, m.r, m.dmg, m.from, m.el, true); break;
+      case 'lightning': this.fx.lightning(m.pts); break;
+      case 'log': this.hud.log(m.text); break;
+      case 'msg': this.hud.message(m.text, m.cls || ''); break;
+      case 'end': this.hud.message('THE DARK CLOSES IN', 'big red'); if (!this.me.dead && !this.me.extracted) this.onLocalDeath('lost to the dark'); break;
+      default: break;
+    }
+  }
+
+  bc(msg, except = null) {
+    if (this.net && this.isAuthority) this.net.broadcast(msg, except);
+  }
+  ev(k, data) {
+    this.bc({ t: 'ev', k, ...data });
+  }
+  // Client -> host request (or run directly when we are the authority).
+  req(kind, data, direct) {
+    if (this.isAuthority) direct();
+    else this.net.send({ t: 'interact', kind, ...data });
+  }
+
+  // ================================================================ helpers
+  debugGoto(tx, ty) {
+    const me = this.me;
+    const path = findPath(this.level.w, this.level.h, this.passable, Math.floor(me.x / TILE), Math.floor(me.y / TILE), tx, ty, 50000);
+    this.autoPath = path && path.length ? path : null;
+    return path ? path.length : -1;
+  }
+
+  livePlayers() {
+    const out = [];
+    if (!this.me.dead && !this.me.extracted && !this.me.downed) out.push(this.me);
+    for (const r of this.remote.values()) if (!r.dead && !r.extracted && !r.downed && !r.lostConn) out.push(r);
+    return out;
+  }
+  remotePlayers() {
+    return [...this.remote.values()];
+  }
+  allPlayers() {
+    return [this.me, ...this.remote.values()];
+  }
+
+  los(x0, y0, x1, y1) {
+    return this.vision.los(x0, y0, x1, y1);
+  }
+
+  randomNearbyFloor(x, y, r) {
+    const tx = Math.floor(x / TILE);
+    const ty = Math.floor(y / TILE);
+    for (let i = 0; i < 12; i++) {
+      const nx = tx + this.hostRng.int(-r, r);
+      const ny = ty + this.hostRng.int(-r, r);
+      if (this.passable(nx, ny)) return [nx, ny];
+    }
+    return null;
+  }
+
+  randomFloorFarFromPlayers(minTiles, maxTiles = Infinity) {
+    const lvl = this.level;
+    const players = this.livePlayers();
+    for (let i = 0; i < 200; i++) {
+      const tx = this.hostRng.int(2, lvl.w - 3);
+      const ty = this.hostRng.int(2, lvl.h - 3);
+      if (!this.passable(tx, ty)) continue;
+      if (lvl.rooms.vaults.some((v) => tx >= v.x && tx < v.x + v.w && ty >= v.y && ty < v.y + v.h)) continue;
+      if (lvl.rooms.breach.some((v) => tx >= v.x && tx < v.x + v.w && ty >= v.y && ty < v.y + v.h)) continue;
+      let ok = true;
+      let minD = Infinity;
+      for (const p of players) {
+        const d = Math.hypot(p.x / TILE - tx, p.y / TILE - ty);
+        minD = Math.min(minD, d);
+        if (d < minTiles) ok = false;
+      }
+      if (ok && minD <= maxTiles) return [tx, ty];
+    }
+    return null;
+  }
+
+  // ================================================================ noise
+  noise(x, y, radius, quiet = false, fromNet = false) {
+    if (!fromNet) this.noiseVisual(x, y, radius, 0xffffff, quiet ? 250 : 500);
+    if (this.isAuthority) {
+      for (const e of this.enemies.values()) e.hear(x, y, radius);
+    } else if (!fromNet) this.net.send({ t: 'noise', x: Math.round(x), y: Math.round(y), r: Math.round(radius), q: quiet ? 1 : 0 });
+  }
+
+  noiseVisual(x, y, radius, color = 0xffffff, duration = 500) {
+    if (radius < 36 || !this.cameras.main.worldView.contains(x, y)) return;
+    this.fx.ring(x, y, radius, color, duration, radius > 200 ? 0.35 : 0.2);
+  }
+
+  alertEnemies(x, y, radius, target, onlyType = null) {
+    for (const e of this.enemies.values()) {
+      if (e.dead || e.target) continue;
+      if (onlyType && e.type !== onlyType) continue;
+      if (Math.hypot(e.x - x, e.y - y) < radius) e.alertTo(target);
+    }
+  }
+
+  // ================================================================ combat
+  spawnProjectile(o) {
+    const p = new Projectile(this, o);
+    this.projectiles.push(p);
+    if (o.light) p.lightR = 22;
+    return p;
+  }
+
+  spawnEnemyProjectile(o) {
+    if (!this.isAuthority) return;
+    const id = 'ep' + this.spawnCounter++;
+    const target = o.targetId === this.myId ? this.me : this.remote.get(o.targetId);
+    const p = this.spawnProjectile({ ...o, enemyOwned: true, owner: 'enemy', isBullet: true, targetPlayer: target, netId: id });
+    this.bc({ t: 'ev', k: 'eproj', id, o: { x: o.x, y: o.y, angle: o.angle, speed: o.speed, range: o.range, dmg: o.dmg, element: o.element, texture: o.texture, homing: o.homing, targetId: o.targetId, tint: o.tint } });
+    return p;
+  }
+
+  // Visual replication of another player's shot.
+  visualFire(m) {
+    if (m.tex === 'melee') {
+      const rp = this.remote.get(m.from);
+      if (rp) rp.avatar.swing = 1;
+      sfx.play('melee', { vol: 0.4 });
+      return;
+    }
+    if (!this.cameras.main.worldView.contains(m.x, m.y)) return;
+    this.fx.muzzle(m.x + Math.cos(m.angle) * 4, m.y + Math.sin(m.angle) * 4, m.angle, m.big);
+    sfx.play({ pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol', { vol: 0.5 });
+    const rp = this.remote.get(m.from);
+    if (rp) rp.avatar.kick = 2;
+  }
+
+  netFire(m) {
+    if (this.net) this.net.send({ t: 'fire', ...m });
+  }
+
+  damageEnemy(e, info) {
+    if (e.dead) return;
+    if (!this.isAuthority) {
+      // Predict visuals locally; the host resolves the hit.
+      const mult = damageMultiplier(e.type, info.element, info.isBullet);
+      this.enemyHitVisual(e, Math.round(info.amount * mult), mult, info.crit, info.angle, info.element, mult === 0);
+      this.net.send({ t: 'hit', id: e.id, amount: info.amount, element: info.element, isBullet: !!info.isBullet, ap: info.ap || 0, knock: info.knock || 0, angle: info.angle || 0, crit: !!info.crit, burn: info.burn || 0, slow: info.slow || 0, stun: info.stun || 0 });
+      return;
+    }
+    const mult = damageMultiplier(e.type, info.element, info.isBullet);
+    if (mult === 0) {
+      this.enemyHitVisual(e, 0, 0, false, info.angle, info.element, true);
+      this.ev('ehit', { id: e.id, amount: 0, mult: 0, crit: false, angle: info.angle, el: info.element, imm: true });
+      return;
+    }
+    let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0);
+    if (info.status) amount = info.amount * mult;
+    let shatter = false;
+    if (e.frozen > 0 && amount >= 8 && !info.status) {
+      amount += (magicStatsShatter(e) || 45);
+      e.frozen = 0;
+      e.freezeStacks = 0;
+      e.sprite.clearTint();
+      shatter = true;
+    }
+    if (e.shield > 0 && !info.status) {
+      const absorbed = Math.min(e.shield, amount);
+      e.shield -= absorbed;
+      amount -= absorbed;
+    }
+    e.hp -= amount;
+    e.lastHit = this.time_;
+    if (info.knock) {
+      const k = info.knock * (1 - (e.def.knockResist || 0));
+      e.knockVx = Math.cos(info.angle) * k;
+      e.knockVy = Math.sin(info.angle) * k;
+      e.sprite.body.velocity.x += e.knockVx;
+      e.sprite.body.velocity.y += e.knockVy;
+    }
+    if (info.burn) {
+      e.burn = Math.max(e.burn, info.burn);
+      e.burnDps = 5;
+      e.burnFrom = info.from;
+    }
+    if (info.slow) {
+      e.slow = Math.max(e.slow, 1.6);
+      if (e.frozen <= 0) {
+        e.freezeStacks++;
+        const need = enemyDefFreeze(e);
+        if (e.freezeStacks >= need) {
+          e.frozen = e.isBoss ? 1.2 : 2.5;
+          e.sprite.setTint(0xa8e8ff);
+        }
+      }
+    }
+    if (info.stun && !e.isBoss) e.stun = Math.max(e.stun, info.stun);
+    else if (info.stun && e.isBoss) e.stun = Math.max(e.stun, info.stun * 0.3);
+    // Wake up
+    const attacker = info.from === this.myId ? this.me : this.remote.get(info.from);
+    if (attacker && !e.target && !attacker.dead) e.alertTo(attacker);
+    this.enemyHitVisual(e, Math.round(amount), mult, info.crit, info.angle, info.element, false, shatter, info.status);
+    if (!info.status || Math.random() < 0.3) this.ev('ehit', { id: e.id, amount: Math.round(amount), mult, crit: !!info.crit, angle: info.angle, el: info.element, imm: false });
+    if (e.hp <= 0) this.killEnemy(e, info.from, info.element);
+  }
+
+  enemyHitVisual(e, amount, mult, crit, angle, element, immune, shatter = false, status = false) {
+    if (!e.visible && !status) {
+      e.seenOnce = true;
+    }
+    if (immune) {
+      this.fx.number(e.x, e.y, 'IMMUNE', '#8d899c');
+      sfx.play('hit_armor');
+      return;
+    }
+    if (status) {
+      if (e.visible && Math.random() < 0.5) this.fx.number(e.x + (Math.random() - 0.5) * 8, e.y, amount, '#ff8c5a');
+      return;
+    }
+    this.fx.flash(e.sprite, 0xffffff, 60);
+    const col = mult > 1.2 ? '#ffd35a' : mult < 0.8 ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
+    this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, mult > 1.2 ? `${amount}!` : amount, col, crit || mult > 1.2);
+    const fam = e.def.family;
+    this.fx.blood(e.x, e.y, fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8, angle || 0);
+    sfx.play(mult < 0.8 ? 'hit_armor' : 'hit');
+    if (shatter) {
+      sfx.play('shatter');
+      this.fx.particles(e.x, e.y, { count: 14, color: 0xa8e8ff, speed: 110, life: 400, size: 2 });
+    }
+    if (amount >= 25 || crit) this.fx.hitStop(crit ? 50 : 30);
+  }
+
+  killEnemy(e, from, element) {
+    if (!this.isAuthority) return;
+    this.ev('die', { id: e.id, from, el: element });
+    const def = e.def;
+    if (from === this.myId) this.creditKill(e.type, def.xp);
+    else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp: def.xp });
+    // drops
+    const killer = from === this.myId ? this.me : this.remote.get(from);
+    const luck = killer?.stats?.luck ?? killer?.luck ?? 0;
+    if (e.isBoss) {
+      const drop = rollBossDrop(this.hostRng, this.biome, luck);
+      drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + Math.cos(i) * 16, y: e.y + Math.sin(i) * 16, item: it }));
+      this.spawnPickup({ x: e.x, y: e.y + 10, credits: drop.credits });
+      this.hud.message('BOSS DEFEATED', 'big');
+      this.ev('msg', { text: 'BOSS DEFEATED', cls: 'big' });
+      save.data.stats.bossKills++;
+      this.boss = null;
+    } else {
+      const drop = rollEnemyDrop(this.hostRng, e.type, { luck, biome: this.biome, materialsMul: killer?.stats?.materialsMul || 1 });
+      drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
+      if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
+    }
+    this.killEnemyVisual(e, from, element);
+  }
+
+  killEnemyVisual(e, from, element) {
+    e.dead = true;
+    if (e.visible || e.isBoss) {
+      sfx.play(e.isBoss ? 'roar' : 'death', { vol: e.isBoss ? 1 : 0.6 });
+      const fam = e.def.family;
+      this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e, speed: 90, life: 500, size: 2 });
+      this.fx.shake(e.isBoss ? 0.02 : 0.004, e.isBoss ? 500 : 80);
+    }
+    e.sprite.body.enable = false;
+    this.tweens.add({ targets: e.sprite, alpha: 0, scaleX: 0.6, scaleY: 0.6, angle: e.type === 'turret' ? 0 : 90, duration: 350, onComplete: () => { e.sprite.destroy(); this.enemies.delete(e.id); } });
+    if (e.isBoss) this.boss = null;
+  }
+
+  creditKill(type, xp, fromNet = false) {
+    const me = this.me;
+    me.kills++;
+    me.xp += Math.round(xp * me.stats.xpMul);
+    const d = save.data;
+    const first = !d.codex[type];
+    d.codex[type] = (d.codex[type] || 0) + 1;
+    d.stats.kills++;
+    save.commit();
+    if (first) {
+      this.hud.message(`Added to Codex: ${enemyDef(type).name}`, 'codex');
+      sfx.play('codex');
+      (this.codexNew ||= []).push(enemyDef(type).name);
+    }
+  }
+
+  hurtPlayer(p, amount, opts = {}) {
+    if (!this.isAuthority) return;
+    if (p.local) p.takeDamage(amount, opts);
+    else this.net.sendTo(p.id, { t: 'dmg', amount, element: opts.element || 'physical', kx: opts.kx || 0, ky: opts.ky || 0, source: opts.source || 'enemy', root: opts.root || 0 });
+  }
+
+  hitRival(o, dmg, element, vx, vy) {
+    const l = Math.hypot(vx, vy) || 1;
+    const msg = { t: 'pvp', to: o.id, dmg: Math.round(dmg * 0.7), el: element, kx: (vx / l) * 80, ky: (vy / l) * 80 };
+    if (this.isAuthority) this.net.sendTo(o.id, { ...msg, from: this.myId });
+    else this.net.send(msg);
+    this.fx.number(o.x, o.y - 6, Math.round(dmg * 0.7), '#ff8b8b');
+    this.fx.blood(o.x, o.y, 0x8c1f2e, Math.atan2(vy, vx));
+    sfx.play('hit');
+  }
+
+  meleeHit(p, range, arc, dmg, knock, element) {
+    let hit = false;
+    for (const e of this.enemies.values()) {
+      if (e.dead) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d > range + e.def.size / 2) continue;
+      let da = Math.atan2(dy, dx) - p.aim;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) > arc / 2) continue;
+      hit = true;
+      this.damageEnemy(e, { amount: dmg, element, isBullet: false, ap: 0.5, knock, angle: Math.atan2(dy, dx), from: p.id, crit: Math.random() < p.stats.crit });
+    }
+    // crates can be smashed open
+    for (const c of this.containers.values()) {
+      if (c.opened || c.kind !== 'crate') continue;
+      if (Math.hypot(c.wx - p.x, c.wy - p.y) > range + 8) continue;
+      this.requestOpen(c);
+      hit = true;
+    }
+    if (this.pvp) {
+      for (const o of this.remotePlayers()) {
+        if (o.dead || o.extracted || o.team === p.team) continue;
+        const dx = o.x - p.x;
+        const dy = o.y - p.y;
+        if (Math.hypot(dx, dy) > range + 6) continue;
+        let da = Math.atan2(dy, dx) - p.aim;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        if (Math.abs(da) > arc / 2) continue;
+        this.hitRival(o, o.downed ? 999 : dmg, element, dx, dy);
+        hit = true;
+      }
+    }
+    if (hit) {
+      sfx.play('melee_hit');
+      this.fx.hitStop(35);
+      this.fx.shake(0.004, 60);
+    }
+  }
+
+  remoteMelee() {}
+
+  explode(x, y, radius, dmg, from, element = 'physical', replicated = false) {
+    this.fx.explosion(x, y, radius);
+    sfx.play('explode');
+    this.lights.push({ x, y, r: radius * 1.5, until: this.time_ + 0.3 });
+    const me = this.me;
+    const d = Math.hypot(me.x - x, me.y - y);
+    if (d < radius + 6 && !me.dead) {
+      const fall = 1 - Math.max(0, d - 10) / (radius + 10);
+      const a = Math.atan2(me.y - y, me.x - x);
+      me.takeDamage(Math.round(dmg * 0.4 * fall), { element, kx: Math.cos(a) * 180 * fall, ky: Math.sin(a) * 180 * fall, source: 'explosion' });
+    }
+    if (replicated) return;
+    for (const e of this.enemies.values()) {
+      if (e.dead) continue;
+      const de = Math.hypot(e.x - x, e.y - y);
+      if (de > radius + e.def.size / 2) continue;
+      const fall = 1 - Math.max(0, de - 10) / (radius + 10);
+      this.damageEnemy(e, { amount: Math.round(dmg * (0.5 + 0.5 * fall)), element, isBullet: false, ap: 0.6, knock: 200 * fall, angle: Math.atan2(e.y - y, e.x - x), from });
+    }
+    this.noise(x, y, 340);
+    if (this.isAuthority) this.ev('explode', { x, y, r: radius, dmg, from, el: element });
+    else this.net.send({ t: 'interact', kind: 'explode', x, y, r: radius, dmg, el: element });
+  }
+
+  // ================================================================ spells
+  castSpell(p, w, d, ms, aimX, aimY) {
+    const stats = p.stats;
+    const dmg = Math.round(ms.dmg * stats.spellMul);
+    const aim = p.aim;
+    switch (d.school) {
+      case 'storm': {
+        sfx.play('lightning');
+        const chainN = Math.round(ms.chain + ms.echo);
+        const pts = [[p.x, p.y]];
+        const hitList = [];
+        let cur = { x: p.x, y: p.y };
+        let first = true;
+        for (let i = 0; i < chainN; i++) {
+          let best = null;
+          let bestD = Infinity;
+          for (const e of this.enemies.values()) {
+            if (e.dead || hitList.includes(e)) continue;
+            const dx = e.x - cur.x;
+            const dy = e.y - cur.y;
+            const dist = Math.hypot(dx, dy);
+            const maxD = first ? ms.range : 80;
+            if (dist > maxD) continue;
+            if (first) {
+              let da = Math.atan2(dy, dx) - aim;
+              while (da > Math.PI) da -= Math.PI * 2;
+              while (da < -Math.PI) da += Math.PI * 2;
+              if (Math.abs(da) > 0.45) continue;
+            }
+            if (!this.los(cur.x, cur.y, e.x, e.y)) continue;
+            if (dist < bestD) {
+              bestD = dist;
+              best = e;
+            }
+          }
+          if (!best) break;
+          hitList.push(best);
+          pts.push([best.x, best.y]);
+          cur = best;
+          first = false;
+        }
+        if (!hitList.length) pts.push([p.x + Math.cos(aim) * ms.range * 0.6, p.y + Math.sin(aim) * ms.range * 0.6]);
+        this.fx.lightning(pts);
+        this.bc({ t: 'ev', k: 'lightning', pts });
+        if (!this.isAuthority && this.net) this.net.send({ t: 'interact', kind: 'lightning', pts });
+        hitList.forEach((e, i) => this.damageEnemy(e, { amount: Math.round(dmg * [1, 0.75, 0.55, 0.45][Math.min(3, i)]), element: 'lightning', isBullet: false, ap: 1, knock: 40, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id, stun: ms.stun }));
+        this.addLight(p.x, p.y, 70, 0.15);
+        break;
+      }
+      case 'ember': {
+        sfx.play('fire');
+        for (let i = 0; i < 6; i++) {
+          const a = aim + ((Math.random() - 0.5) * ms.cone * Math.PI) / 180;
+          const pr = this.spawnProjectile({ x: p.x + Math.cos(aim) * 8, y: p.y + 3 + Math.sin(aim) * 8, angle: a, speed: 150 + Math.random() * 60, range: ms.range * (0.6 + Math.random() * 0.5), dmg, element: 'fire', isBullet: false, ap: 0.3, knock: 15, owner: p.id, team: p.team, texture: 'fireball', burn: ms.burn, pierce: 1, radius: 5, light: true });
+          pr.leaveBurn = i < 2;
+        }
+        this.addLight(p.x + Math.cos(aim) * 30, p.y + Math.sin(aim) * 30, 60, 0.4);
+        break;
+      }
+      case 'rime': {
+        sfx.play('ice');
+        for (let i = -1; i <= 1; i++) this.spawnProjectile({ x: p.x, y: p.y + 3, angle: aim + i * 0.12, speed: 300, range: ms.range, dmg, element: 'ice', isBullet: false, ap: 0.2, knock: 30, owner: p.id, team: p.team, texture: 'iceshard', slow: ms.slow, radius: 3 });
+        break;
+      }
+      case 'void': {
+        sfx.play('void');
+        this.spawnProjectile({ x: p.x, y: p.y + 3, angle: aim, speed: 260, range: ms.range, dmg, element: 'void', isBullet: false, ap: 1, knock: 90, owner: p.id, team: p.team, texture: 'voidbolt', pierceWalls: true, pierce: 3, radius: 5, scale: 1.3 });
+        this.fx.shake(0.005, 120);
+        break;
+      }
+      case 'tremor': {
+        sfx.play('earth');
+        this.fx.shake(0.01, 200);
+        const cx = p.x + Math.cos(aim) * 30;
+        const cy = p.y + Math.sin(aim) * 30;
+        const px = -Math.sin(aim);
+        const py = Math.cos(aim);
+        const cells = [];
+        for (let i = -1; i <= 1; i++) {
+          const tx = Math.floor((cx + px * i * TILE) / TILE);
+          const ty = Math.floor((cy + py * i * TILE) / TILE);
+          if (this.passable(tx, ty) && Math.hypot(tx * TILE + 8 - p.x, ty * TILE + 8 - p.y) > 12) cells.push([tx, ty]);
+        }
+        this.req('wall', { cells, ttl: ms.wallTime }, () => this.raiseWall(cells, ms.wallTime));
+        for (const e of this.enemies.values()) {
+          if (e.dead) continue;
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d > ms.range) continue;
+          let da = Math.atan2(e.y - p.y, e.x - p.x) - aim;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          if (Math.abs(da) > 1.1) continue;
+          this.damageEnemy(e, { amount: dmg, element: 'earth', isBullet: false, ap: 0.5, knock: ms.knock, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id });
+        }
+        break;
+      }
+      case 'thorn': {
+        sfx.play('nature');
+        let zx = aimX;
+        let zy = aimY;
+        const d = Math.hypot(aimX - p.x, aimY - p.y);
+        if (d > ms.range) {
+          zx = p.x + ((aimX - p.x) / d) * ms.range;
+          zy = p.y + ((aimY - p.y) / d) * ms.range;
+        }
+        if (!this.los(p.x, p.y, zx, zy)) {
+          zx = p.x;
+          zy = p.y;
+        }
+        const zone = { id: 'z' + Math.random().toString(36).slice(2, 8), x: zx, y: zy, r: ms.radius, t: ms.zoneTime + ms.echo * 2, heal: ms.heal * stats.spellMul, root: ms.root, team: p.team, owner: p.id, dmg: Math.round(dmg * 0.5) };
+        this.req('zone', { zone }, () => this.addZone(zone));
+        break;
+      }
+      case 'phase': {
+        sfx.play('blink');
+        const dx = Math.cos(aim);
+        const dy = Math.sin(aim);
+        let lastGood = null;
+        let solidRun = 0;
+        for (let d = 4; d <= ms.range; d += 4) {
+          const x = p.x + dx * d;
+          const y = p.y + dy * d;
+          const tx = Math.floor(x / TILE);
+          const ty = Math.floor(y / TILE);
+          if (this.solidAt(tx, ty)) {
+            solidRun += 4;
+            if (solidRun > TILE * 2 + 4) break;
+          } else {
+            solidRun = 0;
+            lastGood = { x, y };
+          }
+        }
+        if (lastGood) {
+          this.fx.particles(p.x, p.y, { count: 10, color: 0xff7ad9, speed: 60, life: 300 });
+          p.sprite.setPosition(lastGood.x, lastGood.y);
+          p.invuln = Math.max(p.invuln, 0.25);
+          this.fx.particles(lastGood.x, lastGood.y, { count: 10, color: 0xff7ad9, speed: 60, life: 300 });
+          for (const e of this.enemies.values()) {
+            if (e.dead) continue;
+            if (Math.hypot(e.x - lastGood.x, e.y - lastGood.y) < 24) this.damageEnemy(e, { amount: dmg, element: 'arcane', isBullet: false, ap: 1, knock: 120, angle: Math.atan2(e.y - lastGood.y, e.x - lastGood.x), from: p.id });
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  raiseWall(cells, ttl, fromNet = false) {
+    for (const [tx, ty] of cells) {
+      const key = ty * this.level.w + tx;
+      if (this.tempSolid.has(key)) continue;
+      const sprite = this.physics.add.staticImage(tx * TILE + 8, ty * TILE + 8, 'stone_wall').setDepth(ty * TILE + 8);
+      sprite.body.setSize(16, 14).setOffset(0, 1);
+      this.tempSolid.set(key, { until: this.time_ + ttl, sprite, collider: null });
+      this.fx.particles(tx * TILE + 8, ty * TILE + 8, { count: 6, color: 0xc9a062, speed: 40, life: 300 });
+    }
+    this.refreshWallColliders();
+    if (!fromNet && this.isAuthority) this.ev('wall', { cells, ttl });
+  }
+
+  refreshWallColliders() {
+    if (this.wallGroup) this.wallGroup.clear(false, false);
+    else {
+      this.wallGroup = this.physics.add.staticGroup();
+      this.physics.add.collider(this.me.sprite, this.wallGroup);
+      this.physics.add.collider(this.enemyGroup, this.wallGroup);
+    }
+    for (const w of this.tempSolid.values()) this.wallGroup.add(w.sprite);
+  }
+
+  addZone(zone, fromNet = false) {
+    const sprite = this.add.image(zone.x, zone.y, 'thorn_zone').setDepth(2).setScale((zone.r * 2) / 24).setAlpha(0.8);
+    this.zones.push({ ...zone, sprite, tick: 0 });
+    if (!fromNet && this.isAuthority) this.ev('zone', { zone });
+  }
+
+  addBurn(x, y, owner, fromNet = false) {
+    const sprite = this.add.sprite(x, y, 'burn').setDepth(2).play('burn_anim');
+    this.burns.push({ x, y, owner, t: 3, sprite, tick: 0 });
+    if (!fromNet && this.isAuthority) this.ev('burn', { x, y, owner });
+  }
+
+  addTrap(x, y, owner, fromNet = false) {
+    const id = 'tr' + this.spawnCounter++;
+    const sprite = this.add.image(x, y, 'trap').setDepth(2);
+    this.traps.push({ id, x, y, owner, sprite });
+    if (!fromNet && this.isAuthority) this.ev('trap', { x, y, owner });
+  }
+
+  placeTrap(p, item) {
+    this.req('trap', { x: p.x, y: p.y, owner: p.id }, () => this.addTrap(p.x, p.y, p.id));
+    item.charges = (item.charges ?? 3) - 1;
+    if (item.charges <= 0) p.inv.removeUid(item.uid);
+    sfx.play('lock');
+  }
+
+  addLight(x, y, r, ttl, fromNet = false) {
+    this.lights.push({ x, y, r, until: this.time_ + ttl });
+    if (!fromNet && this.isAuthority && ttl > 1) this.ev('light', { x, y, r, ttl });
+  }
+
+  throwItem(p, kind) {
+    const dist = Math.min(120, Math.hypot(p.aimPointX - p.x, p.aimPointY - p.y) || 80);
+    const tx = p.x + Math.cos(p.aim) * dist;
+    const ty = p.y + Math.sin(p.aim) * dist;
+    const tex = kind === 'frag' ? 'grenade' : kind === 'flare' ? 'flare' : 'c_smoke';
+    const img = this.add.image(p.x, p.y, kind === 'smoke' ? 'grenade' : tex).setDepth(3000);
+    if (kind === 'smoke') img.setTint(0xa4a3ae);
+    sfx.play('launcher', { vol: 0.4 });
+    this.tweens.add({
+      targets: img, x: tx, y: ty, duration: 450, ease: 'Quad.easeOut',
+      onUpdate: (tw) => { img.setScale(1 + Math.sin(tw.progress * Math.PI) * 0.8); },
+      onComplete: () => {
+        img.destroy();
+        if (kind === 'frag') this.explode(tx, ty, 46, 90, p.id, 'physical');
+        else if (kind === 'flare') {
+          const fl = this.add.image(tx, ty, 'flare').setDepth(ty);
+          this.time.delayedCall(20000, () => fl.destroy());
+          this.req('light', { x: tx, y: ty, r: 90, ttl: 20 }, () => this.addLight(tx, ty, 90, 20));
+          this.noise(tx, ty, 220);
+        } else if (kind === 'smoke') {
+          this.req('smoke', { x: tx, y: ty, ttl: 10 }, () => { this.smoke(tx, ty, 10); this.ev('smoke', { x: tx, y: ty, ttl: 10 }); });
+        }
+      },
+    });
+  }
+
+  smoke(x, y, ttl) {
+    const tx = Math.floor(x / TILE);
+    const ty = Math.floor(y / TILE);
+    const until = this.time_ + ttl;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) this.tempSight.set((ty + dy) * this.level.w + tx + dx, until);
+    for (let i = 0; i < 9; i++) {
+      const s = this.add.image(x + (Math.random() - 0.5) * 36, y + (Math.random() - 0.5) * 36, 'light_soft').setDepth(3000).setTint(0x9fa7b3).setAlpha(0.8).setScale(0.6);
+      this.tweens.add({ targets: s, alpha: 0, scale: 1.1, duration: ttl * 1000, onComplete: () => s.destroy() });
+    }
+  }
+
+  telegraphLine(x, y, a, len, t, fromNet = false) {
+    const g = this.add.graphics().setDepth(1);
+    g.lineStyle(14, 0xff4040, 0.25);
+    g.lineBetween(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len);
+    this.tweens.add({ targets: g, alpha: 0, duration: t * 1000, onComplete: () => g.destroy() });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { line: 1, x, y, a, len, t });
+  }
+
+  telegraphCircle(x, y, r, t, fromNet = false) {
+    const g = this.add.graphics().setDepth(1);
+    g.fillStyle(0xff4040, 0.25);
+    g.fillCircle(x, y, r);
+    g.lineStyle(1, 0xff6060, 0.8);
+    g.strokeCircle(x, y, r);
+    this.tweens.add({ targets: g, alpha: 0.2, duration: t * 1000, onComplete: () => g.destroy() });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { line: 0, x, y, r, t });
+  }
+
+  // ================================================================ loot & pickups
+  requestOpen(c) {
+    if (c.opened || c.opening) return;
+    c.opening = true;
+    if (this.isAuthority) this.openContainer(c.id, this.myId, this.me.stats.luck);
+    else this.net.send({ t: 'open', id: c.id });
+  }
+
+  openContainer(id, by, luck) {
+    const c = this.containers.get(id);
+    if (!c || c.opened) return;
+    this.markOpened(id);
+    this.ev('opened', { id });
+    const rng = new Rng((this.seed ^ hashString(id)) >>> 0);
+    const quality = (c.quality || 0) + (c.kind === 'chest_locked' ? 0.6 : 0);
+    const { items, credits } = rollContainer(rng, { kind: c.kind === 'chest_locked' ? 'chest_locked' : c.kind, biome: this.biome, quality, luck, lootBonus: this.biome.lootBonus });
+    items.forEach((it, i) => {
+      const a = (i / Math.max(1, items.length)) * Math.PI * 2;
+      this.spawnPickup({ x: c.wx + Math.cos(a) * 10, y: c.wy + 10 + Math.sin(a) * 6, item: it });
+    });
+    if (credits) this.spawnPickup({ x: c.wx, y: c.wy + 12, credits });
+  }
+
+  markOpened(id) {
+    const c = this.containers.get(id);
+    if (!c || c.opened) return;
+    c.opened = true;
+    if (c.kind === 'crate') {
+      this.fx.particles(c.wx, c.wy, { count: 8, color: 0xc9a26a, speed: 50, life: 350 });
+      c.sprite.setFrame(0);
+      c.sprite.setAlpha(0.35);
+      c.sprite.body.enable = false;
+      this.blockedTiles.delete(c.y * this.level.w + c.x);
+    } else c.sprite.setFrame(1);
+    if (this.cameras.main.worldView.contains(c.wx, c.wy)) sfx.play(c.kind === 'crate' ? 'door' : 'chest');
+  }
+
+  spawnPickup(data, fromNet = false) {
+    if (!fromNet && !this.isAuthority) {
+      this.net.send({ t: 'drop', x: data.x, y: data.y, item: data.item });
+      return;
+    }
+    const id = data.id || 'pk' + this.pickupCounter++;
+    const lvl = this.level;
+    // keep pickups out of walls
+    let x = data.x;
+    let y = data.y;
+    if (this.solidAt(Math.floor(x / TILE), Math.floor(y / TILE))) {
+      const c = this.randomNearbyFloor(x, y, 1);
+      if (c) {
+        x = c[0] * TILE + 8;
+        y = c[1] * TILE + 8;
+      }
+    }
+    let sprite;
+    if (data.credits) sprite = this.add.image(x, y, 'credit_icon').setDepth(y);
+    else {
+      const d = ITEMS[data.item.id];
+      const idx = this.registry.get('iconIndex')[d.icon] ?? 0;
+      sprite = this.add.image(x, y, 'icons', idx).setDepth(y);
+      if (d.type === 'key') sprite.setTexture('key_item');
+    }
+    sprite.setScale(0.8).setVisible(false);
+    this.tweens.add({ targets: sprite, y: y - 3, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.pickups.set(id, { id, x, y, item: data.item, credits: data.credits, sprite, seen: false, born: this.time_ });
+    if (!fromNet) this.ev('pickup', { p: { id, x, y, item: data.item, credits: data.credits } });
+    void lvl;
+  }
+
+  tryTake(pk) {
+    if (pk.taken || this.pendingTake.has(pk.id)) return;
+    if (pk.item && !this.me.inv.canFit(pk.item)) {
+      if (!this.fullMsgT || this.time_ - this.fullMsgT > 2) {
+        this.fullMsgT = this.time_;
+        this.hud.message('Bag full', 'red');
+      }
+      return;
+    }
+    if (this.isAuthority) this.grantPickup(pk.id, this.myId);
+    else {
+      this.pendingTake.add(pk.id);
+      this.net.send({ t: 'take', id: pk.id });
+      this.time.delayedCall(1500, () => this.pendingTake.delete(pk.id));
+    }
+  }
+
+  grantPickup(id, by) {
+    const pk = this.pickups.get(id);
+    if (!pk || pk.taken) return;
+    pk.taken = true;
+    this.ev('taken', { id, by });
+    this.applyTaken(id, by);
+  }
+
+  applyTaken(id, by) {
+    const pk = this.pickups.get(id);
+    if (!pk) return;
+    pk.taken = true;
+    this.pickups.delete(id);
+    this.pendingTake.delete(id);
+    this.tweens.killTweensOf(pk.sprite);
+    if (by === this.myId) {
+      const me = this.me;
+      if (pk.credits) {
+        const n = Math.round(pk.credits * me.stats.creditsMul);
+        me.credits += n;
+        sfx.play('coin');
+        this.fx.number(pk.x, pk.y, `${CREDIT}${n}`, '#ffd35a');
+      } else {
+        const left = me.inv.add(pk.item);
+        if (left > 0) {
+          // couldn't fit after all: put it back
+          pk.taken = false;
+          this.spawnPickup({ x: pk.x, y: pk.y, item: { ...pk.item, qty: left } });
+        }
+        const d = ITEMS[pk.item.id];
+        sfx.play(d.type === 'gun' || d.type === 'magic' || d.type === 'key' ? 'item' : 'pickup', { vol: 0.7 });
+        this.hud.log(`+ ${itemName(pk.item)}${pk.item.qty > 1 ? ' x' + pk.item.qty : ''}`);
+        if (d.type === 'key') this.hud.message(`Vault key: ${itemName(pk.item)}`, 'codex');
+        if (this.raidInv.open) this.raidInv.render();
+      }
+      this.tweens.add({ targets: pk.sprite, y: pk.sprite.y - 10, alpha: 0, duration: 200, onComplete: () => pk.sprite.destroy() });
+    } else pk.sprite.destroy();
+  }
+
+  dropItem(item, qty) {
+    const it = this.me.inv.removeUid(item.uid, qty);
+    if (!it) return;
+    this.me.onEquipChanged();
+    const a = this.me.aim;
+    this.spawnPickup({ x: this.me.x + Math.cos(a) * 14, y: this.me.y + Math.sin(a) * 14, item: it });
+    sfx.play('door', { vol: 0.4 });
+  }
+
+  readLore(item) {
+    this.me.inv.removeUid(item.uid, 1);
+    this.unlockLore();
+  }
+
+  unlockLore() {
+    const d = save.data;
+    const pool = LORE.filter((l) => !d.lore.includes(l.id));
+    const biomeFirst = pool.filter((l) => l.map === this.biome.id);
+    const pick = (biomeFirst.length ? biomeFirst : pool)[0];
+    if (!pick) {
+      this.hud.message('A page you already know', '');
+      return;
+    }
+    d.lore.push(pick.id);
+    save.commit();
+    this.loreFound = (this.loreFound || 0) + 1;
+    this.hud.message(`Journal page: ${pick.title}`, 'codex');
+    sfx.play('codex');
+  }
+
+  // ================================================================ doors, breach, generator, extraction
+  openDoor(id, by, fromNet = false) {
+    const door = this.doors.get(id);
+    if (!door || door.open) return;
+    if (this.isAuthority && !fromNet) {
+      // validate: the opener must have told us they have a key (trust); host-side we just open
+    }
+    door.open = true;
+    this.setTile(door.tx, door.ty, T.VAULT_FLOOR);
+    this.tweens.add({ targets: door.sprite, alpha: 0, y: door.sprite.y - 6, duration: 600, onComplete: () => door.sprite.destroy() });
+    sfx.play('unlock');
+    this.fx.shake(0.004, 200);
+    if (!fromNet && this.isAuthority) this.ev('door', { id, by });
+    if (by === this.myId) this.hud.message('Vault unlocked', 'codex');
+  }
+
+  tryOpenDoor(door) {
+    const key = this.me.inv.allItems().find((i) => i.id === 'key_vault' && i.map === this.biome.id);
+    if (!key) {
+      sfx.play('deny');
+      this.hud.message(`Sealed. Needs a ${this.biome.name} vault key.`, 'red');
+      return;
+    }
+    this.me.inv.removeUid(key.uid, 1);
+    if (this.isAuthority) this.openDoor(door.room.id, this.myId);
+    else {
+      this.net.send({ t: 'interact', kind: 'door', id: door.room.id });
+    }
+  }
+
+  breachTick(id, amount, x, y) {
+    const b = this.breaches.get(id);
+    if (!b || b.broken) return;
+    b.progress = Math.min(1, b.progress + amount);
+    this.ev('breach', { id, progress: b.progress, x, y });
+    if (b.progress >= 1) this.breachRoom(id);
+  }
+
+  breachFeedback(x, y) {
+    if (!this.cameras.main.worldView.contains(x, y)) return;
+    sfx.play('breach');
+    this.fx.particles(x, y, { count: 5, color: 0x6b6a78, speed: 40, life: 250 });
+  }
+
+  breachRoom(id, fromNet = false) {
+    const b = this.breaches.get(id);
+    if (!b || b.broken) return;
+    b.broken = true;
+    for (const [tx, ty] of b.room.cracks) {
+      this.setTile(tx, ty, T.RUBBLE);
+      this.fx.particles(tx * TILE + 8, ty * TILE + 8, { count: 14, color: 0x6b6a78, speed: 70, life: 500, size: 2 });
+    }
+    sfx.play('collapse');
+    this.fx.shake(0.012, 300);
+    this.hud.message('Breached!', 'codex');
+    if (this.isAuthority) this.noise(b.room.cracks[0][0] * TILE, b.room.cracks[0][1] * TILE, 400, false, fromNet);
+    if (!fromNet && this.isAuthority) this.ev('breached', { id });
+  }
+
+  startGenerator(fromNet = false) {
+    if (this.generatorOn) return;
+    this.generatorOn = true;
+    this.gen.sprite.setTint(0xb8ff7a);
+    for (const e of this.extractPoints) if (e.type === 'lift') e.sprite.clearTint();
+    sfx.play('generator');
+    this.hud.message('Generator running: the powered lift is live', 'codex');
+    this.staticLights.push({ x: this.gen.x, y: this.gen.y, r: 70, color: 0xffd35a });
+    if (this.isAuthority) {
+      this.noise(this.gen.x, this.gen.y, 420);
+      if (!fromNet) this.ev('generator', {});
+    }
+  }
+
+  activateExtract(id) {
+    const e = this.extractPoints.find((x) => x.id === id);
+    if (!e || e.active || e.used) return;
+    if (e.type === 'lift' && !this.generatorOn) return;
+    e.active = true;
+    e.timer = e.type === 'waypoint' ? (this.solo ? 22 : 30) : e.type === 'lift' ? 6 : 5;
+    e.waveT = 0;
+    this.applyExtractState({ id, active: true, timer: e.timer });
+    this.ev('extract', { id, active: true, timer: e.timer });
+    if (e.type === 'waypoint') {
+      this.noise(e.x, e.y, 520);
+      const c = this.randomFloorFarFromPlayers(10, 22);
+      if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 3);
+      for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 400) en.hear(e.x, e.y, 999);
+    } else if (e.type === 'lift') this.noise(e.x, e.y, 160);
+    else this.noise(e.x, e.y, 50);
+  }
+
+  applyExtractState(m) {
+    const e = this.extractPoints.find((x) => x.id === m.id);
+    if (!e) return;
+    e.active = m.active;
+    e.timer = m.timer;
+    e.startT = this.time_;
+    if (m.active) {
+      sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
+      this.hud.message(e.type === 'waypoint' ? 'WAYPOINT ACTIVATED: hold the zone' : e.type === 'lift' ? 'Lift descending' : 'Hatch opening', e.type === 'waypoint' ? 'big red' : '');
+      e.sprite.setTint(0xffd35a);
+    }
+  }
+
+  extractDone(id, fromNet = false) {
+    const e = this.extractPoints.find((x) => x.id === id);
+    if (!e) return;
+    e.active = false;
+    e.used = true;
+    e.sprite.setTint(0x444444);
+    if (!fromNet && this.isAuthority) this.ev('extractDone', { id });
+    const me = this.me;
+    if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < (e.type === 'waypoint' ? 26 : 20)) this.extractLocal(e.type === 'waypoint' ? 'waypoint lift' : e.type === 'lift' ? 'powered lift' : 'escape hatch');
+  }
+
+  openPortal(id, tx, ty, ttl, fromNet = false) {
+    const x = tx * TILE + 8;
+    const y = ty * TILE + 8;
+    const sprite = this.add.sprite(x, y, 'portal').setDepth(2).play('portal_spin');
+    this.portals.push({ id, tx, ty, x, y, sprite, until: this.time_ + ttl, standT: 0 });
+    const d = Math.hypot(x - this.me.x, y - this.me.y);
+    sfx.play('portal', { vol: d < 300 ? 1 : 0.4 });
+    this.hud.message(d < 300 ? 'A portal tears open nearby!' : 'A portal opened somewhere in the dark', 'codex');
+    if (!fromNet && this.isAuthority) this.ev('portal', { id, tx, ty, ttl });
+  }
+
+  closePortal(id, fromNet = false) {
+    const i = this.portals.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    const p = this.portals[i];
+    this.fx.particles(p.x, p.y, { count: 12, color: 0xc98cff, speed: 60, life: 400 });
+    p.sprite.destroy();
+    this.portals.splice(i, 1);
+    if (!fromNet && this.isAuthority) this.ev('portalGone', { id });
+  }
+
+  spawnPack(x, y, count) {
+    const fam = this.hostRng.weighted(this.biome.families);
+    for (let i = 0; i < count; i++) {
+      const type = this.hostRng.pick(FAMILY_TYPES[fam]);
+      const c = this.randomNearbyFloor(x, y, 2);
+      if (!c) continue;
+      if (type === 'swarm') for (let s = 0; s < 3; s++) this.spawnEnemy(type, c[0] * TILE + 8 + s * 4, c[1] * TILE + 8);
+      else this.spawnEnemy(type, c[0] * TILE + 8, c[1] * TILE + 8);
+    }
+  }
+
+  // ================================================================ hazards
+  computeMiasmaDistances() {
+    const lvl = this.level;
+    const dist = new Int32Array(lvl.w * lvl.h).fill(-1);
+    const q = [[lvl.miasmaOrigin.x, lvl.miasmaOrigin.y]];
+    dist[lvl.miasmaOrigin.y * lvl.w + lvl.miasmaOrigin.x] = 0;
+    while (q.length) {
+      const [x, y] = q.shift();
+      const d = dist[y * lvl.w + x];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= lvl.w || ny >= lvl.h) continue;
+        const i = ny * lvl.w + nx;
+        if (dist[i] >= 0 || isSolid(lvl.grid[i])) continue;
+        dist[i] = d + 1;
+        q.push([nx, ny]);
+      }
+    }
+    this.miasmaDist = dist;
+    this.miasma = new Uint8Array(lvl.w * lvl.h);
+    this.miasmaGfx = this.add.graphics().setDepth(4900);
+    this.waterSeeds = [];
+    for (let i = 0; i < lvl.grid.length; i++) if (lvl.grid[i] === T.WATER) this.waterSeeds.push(i);
+    this.hazardStart = { mines: 300, roots: 270, tombs: 210 }[this.biome.id];
+  }
+
+  setHazard(level, fromNet = false) {
+    if (level <= this.hazardLevel && fromNet) return;
+    this.hazardLevel = level;
+    const lvl = this.level;
+    const radius = level * 3;
+    let any = false;
+    for (let i = 0; i < this.miasma.length; i++) {
+      const on = this.miasmaDist[i] >= 0 && this.miasmaDist[i] <= radius;
+      this.miasma[i] = on ? 1 : 0;
+      any = any || on;
+    }
+    this.drawMiasma();
+    if (this.biome.hazard === 'flood' && level >= 2) {
+      // flood: water patches grow one ring per level
+      const next = [];
+      for (const i of this.waterSeeds) {
+        const x = i % lvl.w;
+        const y = Math.floor(i / lvl.w);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const j = ny * lvl.w + nx;
+          if (nx < 1 || ny < 1 || nx >= lvl.w - 1 || ny >= lvl.h - 1) continue;
+          if (lvl.grid[j] === T.FLOOR) {
+            lvl.grid[j] = T.WATER;
+            this.ground.putTileAt(TILE_IDX.WATER, nx, ny, false);
+            next.push(j);
+          }
+        }
+      }
+      this.waterSeeds.push(...next);
+      if (next.length) this.hud.message('The water is rising', 'red');
+    }
+    if (level === 1) {
+      this.hud.message('MIASMA RISING: the deep is filling with violet air', 'big red');
+      sfx.play('siren');
+    }
+    this.hazardText = `Miasma level ${level}`;
+    if (!fromNet) this.ev('hazard', { level });
+  }
+
+  drawMiasma() {
+    const g = this.miasmaGfx;
+    g.clear();
+    const lvl = this.level;
+    g.fillStyle(0x7a4ac0, 0.35);
+    const view = this.cameras.main.worldView;
+    const x0 = Math.max(0, Math.floor(view.x / TILE) - 1);
+    const y0 = Math.max(0, Math.floor(view.y / TILE) - 1);
+    const x1 = Math.min(lvl.w - 1, Math.ceil((view.x + view.width) / TILE) + 1);
+    const y1 = Math.min(lvl.h - 1, Math.ceil((view.y + view.height) / TILE) + 1);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.miasma[y * lvl.w + x]) g.fillRect(x * TILE, y * TILE, TILE, TILE);
+  }
+
+  cavein(x, y, fromNet = false) {
+    this.telegraphCircle(x, y, 20, 1.0, true);
+    if (!fromNet && this.isAuthority) this.ev('cavein', { x, y });
+    this.time.delayedCall(1000, () => {
+      if (this.finished) return;
+      this.fx.particles(x, y, { count: 12, color: 0x6b6a78, speed: 60, life: 400, size: 2 });
+      this.fx.shake(0.006, 200);
+      sfx.play('collapse', { vol: 0.6 });
+      const me = this.me;
+      if (!me.dead && Math.hypot(me.x - x, me.y - y) < 20) me.takeDamage(25, { source: 'cave-in' });
+      const tx = Math.floor(x / TILE);
+      const ty = Math.floor(y / TILE);
+      if (this.tileAt(tx, ty) === T.FLOOR) {
+        this.level.grid[ty * this.level.w + tx] = T.RUBBLE;
+        this.ground.putTileAt(TILE_IDX.RUBBLE, tx, ty, false);
+      }
+    });
+  }
+
+  // ================================================================ update loop
+  update(time, delta) {
+    if (this.finished && !this.hostSpectating) return;
+    let dt = Math.min(0.05, delta / 1000);
+    if (this.paused) dt = 0;
+    this.fx.update();
+    if (this.fx.hitStopUntil) dt *= 0.05;
+    this.time_ += dt;
+    const me = this.me;
+    if (this.finished) {
+      // Host keeps simulating for the remaining crawlers behind the result screen.
+      this.updateEntities(dt);
+      this.authorityTick(dt);
+      this.updateZones(dt);
+      this.netTick();
+      this.cleanupTemp();
+      return;
+    }
+    this.wheelInput();
+    const input = this.gatherInput();
+    if (!this.paused) me.update(dt, input);
+    this.handleInteraction(dt, input);
+    this.updateEntities(dt);
+    if (this.isAuthority) this.authorityTick(dt);
+    this.updateZones(dt);
+    this.updatePickups(dt);
+    this.updateVision();
+    this.updateVisibility();
+    this.drawBars();
+    this.updateCamera(dt);
+    this.hud.update(me, this);
+    this.netTick();
+    if (this.hazardLevel && this.time_ - (this.lastMiasmaDraw || 0) > 0.3) {
+      this.lastMiasmaDraw = this.time_;
+      this.drawMiasma();
+    }
+    this.cleanupTemp();
+  }
+
+  gatherInput() {
+    const k = this.keys;
+    const p = this.input.activePointer;
+    const cam = this.cameras.main;
+    const world = p.positionToCamera(cam);
+    const left = p.leftButtonDown() && !this.wheel.open;
+    const right = p.rightButtonDown();
+    const input = {
+      mx: (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0),
+      my: (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0),
+      aimX: world.x,
+      aimY: world.y,
+      fire: left,
+      fireJust: left && !this.prevLeft,
+      melee: right || k.F.isDown,
+      meleeJust: (right && !this.prevRight) || Phaser.Input.Keyboard.JustDown(k.F),
+      sprint: k.SHIFT.isDown,
+      dodgeJust: Phaser.Input.Keyboard.JustDown(k.SPACE),
+      reloadJust: Phaser.Input.Keyboard.JustDown(k.R),
+      swapJust: Phaser.Input.Keyboard.JustDown(k.ONE) || Phaser.Input.Keyboard.JustDown(k.TWO),
+      interact: k.E.isDown,
+      interactJust: Phaser.Input.Keyboard.JustDown(k.E),
+      uiBlock: this.paused,
+    };
+    if (DEBUG && this.autoPath) {
+      // Debug autopilot: follow an A* path, used by automated playtests.
+      const me = this.me;
+      while (this.autoPath.length && Math.hypot(this.autoPath[0][0] * TILE + 8 - me.x, this.autoPath[0][1] * TILE + 8 - me.y) < 5) this.autoPath.shift();
+      if (this.autoPath.length && me.sprite.body.speed < 5) this.autoStuck = (this.autoStuck || 0) + 1;
+      else this.autoStuck = 0;
+      if (this.autoStuck > 90) {
+        this.autoPath = null;
+        this.autoStuck = 0;
+      }
+      if (this.autoPath && this.autoPath.length) {
+        const [nx, ny] = this.autoPath[0];
+        const dx = nx * TILE + 8 - me.x;
+        const dy = ny * TILE + 8 - me.y;
+        const l = Math.hypot(dx, dy) || 1;
+        input.mx = dx / l;
+        input.my = dy / l;
+      } else this.autoPath = null;
+    }
+    if (DEBUG && this.autoAim) {
+      input.aimX = this.autoAim.x;
+      input.aimY = this.autoAim.y;
+      world.x = this.autoAim.x;
+      world.y = this.autoAim.y;
+    }
+    if (DEBUG && this.autoFire) input.fire = true;
+    this.me.aimPointX = world.x;
+    this.me.aimPointY = world.y;
+    this.prevLeft = left;
+    this.prevRight = right;
+    if (Phaser.Input.Keyboard.JustDown(k.TAB) && this.time_ - (this.lastTab || -1) > 0.2) {
+      this.lastTab = this.time_;
+      this.raidInv.toggle();
+    }
+    if (Phaser.Input.Keyboard.JustDown(k.M) && this.time_ - (this.lastMap || -1) > 0.2) {
+      this.lastMap = this.time_;
+      this.hud.toggleBigMap();
+    }
+    if (Phaser.Input.Keyboard.JustDown(k.ESC)) this.togglePause();
+    if (this.raidInv.open && this.time_ - (this.lastInvRender || 0) > 0.5) {
+      this.lastInvRender = this.time_;
+    }
+    return input;
+  }
+
+  wheelInput() {
+    const k = this.keys;
+    if (k.Q.isDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
+      const items = this.me.inv.consumables();
+      for (const s of ['tool1', 'tool2']) {
+        const t = this.me.inv.eq[s];
+        if (t && ITEMS[t.id].toolType === 'trap') items.push(t);
+      }
+      this.wheel.show(items);
+    }
+    if (this.wheel.open) {
+      const p = this.input.activePointer;
+      const scale = this.scale.displaySize.width / GAME_WIDTH;
+      this.wheel.update((p.x - GAME_WIDTH / 2) * scale, (p.y - GAME_HEIGHT / 2) * scale);
+      if (!k.Q.isDown) {
+        const sel = this.wheel.hide();
+        if (sel) {
+          this.me.useConsumable(sel);
+          if (this.raidInv.open) this.raidInv.render();
+        }
+      }
+    }
+  }
+
+  togglePause() {
+    if (this.paused) {
+      this.paused = false;
+      this.pauseEl?.remove();
+      this.pauseEl = null;
+      if (this.solo) this.physics.world.resume();
+      return;
+    }
+    this.paused = true;
+    if (this.solo) this.physics.world.pause();
+    const el = h('div.pause',
+      h('h1.title', { style: { fontSize: '28px' } }, this.solo ? 'PAUSED' : 'MENU'),
+      this.solo ? null : h('div.muted.small', 'The raid keeps running in multiplayer.'),
+      btn('Resume', () => this.togglePause(), 'primary big'),
+      btn('Abandon raid (counts as death)', () => {
+        modal('Abandon the raid?', [h('p', 'You lose everything you carry except the Safe Pocket.')], [['Stay'], ['Abandon', () => { this.togglePause(); this.onLocalDeath('abandoned the raid'); }, 'danger']]);
+      }, 'danger'),
+    );
+    ui().appendChild(el);
+    this.pauseEl = el;
+  }
+
+  // ------------------------------------------------------------ interaction (E / F)
+  handleInteraction(dt, input) {
+    const me = this.me;
+    this.breachTarget = null;
+    if (me.dead || me.extracted) {
+      this.hud.prompt(null);
+      return;
+    }
+    if (me.downed) {
+      this.hud.prompt(`<b>DOWNED</b> · bleeding out in ${Math.ceil(me.bleed)}s · a squadmate can revive you`);
+      return;
+    }
+    const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
+    let prompt = null;
+    let action = null;
+    let holdTime = 0;
+    let key = 'E';
+    // containers
+    for (const c of this.containers.values()) {
+      if (c.opened || !near(c.wx, c.wy, 26)) continue;
+      if (c.kind === 'chest_locked') {
+        const lp = me.inv.hasTool('lockpick');
+        if (!lp) {
+          prompt = 'Locked chest · needs <b>lockpicks</b> (or wait for a better day)';
+          continue;
+        }
+        const fast = ITEMS[lp.id].tier === 'rare' ? 0.5 : 1;
+        holdTime = (2.6 * fast) / (me.stats.toolSpeed * (lp.toolMod ? 1.4 : 1));
+        prompt = 'Hold <b>E</b> to pick the lock';
+        action = () => this.requestOpen(c);
+      } else {
+        holdTime = c.kind === 'chest' ? 0.7 : 0;
+        prompt = c.kind === 'chest' ? 'Hold <b>E</b> to open chest' : 'Press <b>E</b> to open crate';
+        action = () => this.requestOpen(c);
+      }
+      break;
+    }
+    // vault doors
+    if (!action) for (const d of this.doors.values()) {
+      if (d.open || !near(d.tx * TILE + 8, d.ty * TILE + 8, 26)) continue;
+      const hasKey = me.inv.allItems().some((i) => i.id === 'key_vault' && i.map === this.biome.id);
+      prompt = hasKey ? 'Press <b>E</b> to unlock the vault' : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
+      if (hasKey) action = () => this.tryOpenDoor(d);
+      break;
+    }
+    // generator
+    if (!action && !this.generatorOn && near(this.gen.x, this.gen.y, 26)) {
+      prompt = 'Hold <b>E</b> to start the generator (powers the lift, very loud)';
+      holdTime = 2;
+      action = () => this.req('generator', {}, () => this.startGenerator());
+    }
+    // extraction
+    if (!action) for (const e of this.extractPoints) {
+      if (!near(e.x, e.y, e.type === 'waypoint' ? 26 : 20)) continue;
+      if (e.used) { prompt = 'This exit is spent'; break; }
+      if (e.active) {
+        const left = Math.max(0, e.timer - (this.time_ - e.startT));
+        prompt = `<b>${e.type === 'waypoint' ? 'Waypoint lift' : e.type === 'lift' ? 'Powered lift' : 'Escape hatch'}</b> · stay in the zone · ${left.toFixed(1)}s`;
+        break;
+      }
+      if (e.type === 'lift' && !this.generatorOn) { prompt = '<b>Powered lift</b> · no power · find and start the generator'; break; }
+      prompt = e.type === 'waypoint' ? 'Press <b>E</b> to call the waypoint lift (long, loud)' : e.type === 'lift' ? 'Press <b>E</b> to take the powered lift' : 'Press <b>E</b> to open your escape hatch (quiet)';
+      action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
+      break;
+    }
+    // revive
+    if (!action && !this.solo) for (const o of this.remote.values()) {
+      if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, 22)) continue;
+      prompt = `Hold <b>E</b> to revive ${o.name}`;
+      holdTime = 4;
+      action = () => this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
+      break;
+    }
+    // lore pages
+    for (const l of this.lorePickups) {
+      if (l.taken || !near(l.x, l.y, 14)) continue;
+      l.taken = true;
+      l.sprite.destroy();
+      this.unlockLore();
+    }
+    // breach target
+    const m = me.inv.eq.melee;
+    if (m) {
+      let best = null;
+      for (const b of this.breaches.values()) {
+        if (b.broken) continue;
+        for (const [tx, ty] of b.room.cracks) {
+          const cx = tx * TILE + 8;
+          const cy = ty * TILE + 8;
+          if (!near(cx, cy, 30)) continue;
+          best = { b, cx, cy };
+        }
+      }
+      if (best) {
+        this.breachTarget = best;
+        if (!action) prompt = `Hold <b>F</b> to breach the cracked wall (${Math.round(best.b.progress * 100)}%) · very loud`;
+        key = 'F';
+      }
+    }
+    // breaching
+    if (this.breachTarget && input.melee && !me.casting) {
+      const b = this.breachTarget.b;
+      const rate = (ITEMS[m.id].stats.breach * me.stats.breachMul) / 4.5;
+      const amt = rate * dt;
+      this.breaching = true;
+      me.avatar.swing = Math.max(me.avatar.swing, 0.4);
+      if (this.isAuthority) this.breachTick(b.room.id, amt, this.breachTarget.cx, this.breachTarget.cy);
+      else {
+        this.breachAcc = (this.breachAcc || 0) + amt;
+        b.progress = Math.min(1, b.progress + amt);
+        if (this.breachAcc > 0.05) {
+          this.net.send({ t: 'interact', kind: 'breach', id: b.room.id, amount: this.breachAcc, x: this.breachTarget.cx, y: this.breachTarget.cy });
+          this.breachAcc = 0;
+        }
+      }
+      if (this.time_ - b.lastNoise > 0.6) {
+        b.lastNoise = this.time_;
+        this.breachFeedback(this.breachTarget.cx, this.breachTarget.cy);
+        this.fx.shake(0.005, 100);
+        this.noise(me.x, me.y, 320 * me.stats.noiseMul);
+      }
+      this.hud.prompt(`<b>BREACHING</b> ${Math.round(b.progress * 100)}%`, b.progress);
+      return;
+    }
+    this.breaching = false;
+    // hold logic
+    if (action) {
+      if (holdTime > 0) {
+        if (input.interact) {
+          if (this.interactTarget !== prompt) {
+            this.interactTarget = prompt;
+            this.interactHold = 0;
+          }
+          this.interactHold += dt;
+          this.hud.prompt(prompt, Math.min(1, this.interactHold / holdTime));
+          if (this.interactHold >= holdTime) {
+            this.interactHold = -1;
+            this.interactTarget = null;
+            action();
+          }
+          return;
+        }
+        this.interactHold = 0;
+        this.interactTarget = null;
+      } else if (input.interactJust) action();
+    }
+    this.hud.prompt(prompt, null);
+    void key;
+  }
+
+  reviveLocal() {
+    const me = this.me;
+    if (!me.downed || me.dead) return;
+    me.downed = false;
+    me.hp = Math.round(me.stats.hp * 0.4);
+    me.invuln = 1.5;
+    sfx.play('revive');
+    this.hud.message('Revived!', 'codex');
+  }
+
+  // ------------------------------------------------------------ entities
+  updateEntities(dt) {
+    for (const p of this.projectiles) {
+      p.update(dt);
+      if (p.lightR && !p.dead) this.lights.push({ x: p.x, y: p.y, r: p.lightR, until: this.time_ + 0.01 });
+      if (p.dead && p.leaveBurn && !p.burnLeft) {
+        p.burnLeft = true;
+        if (!this.solidAt(Math.floor(p.x / TILE), Math.floor(p.y / TILE))) this.req('burn', { x: p.x, y: p.y, owner: p.owner }, () => this.addBurn(p.x, p.y, p.owner));
+      }
+    }
+    this.projectiles = this.projectiles.filter((p) => !p.dead);
+    for (const r of this.remote.values()) r.update(dt);
+    for (const e of this.enemies.values()) {
+      if (e.dead) continue;
+      if (this.isAuthority) e.update(dt);
+      else e.netUpdate(dt);
+    }
+    for (const b of this.burns) {
+      b.t -= dt;
+      this.lights.push({ x: b.x, y: b.y, r: 30, until: this.time_ + 0.01 });
+      if (this.isAuthority) {
+        b.tick += dt;
+        if (b.tick > 0.5) {
+          b.tick = 0;
+          for (const e of this.enemies.values()) if (!e.dead && Math.hypot(e.x - b.x, e.y - b.y) < 12) this.damageEnemy(e, { amount: 4, element: 'fire', isBullet: false, from: b.owner, status: true, burn: 1.5 });
+        }
+      }
+      if (b.t <= 0) b.sprite.destroy();
+    }
+    this.burns = this.burns.filter((b) => b.t > 0);
+  }
+
+  updateZones(dt) {
+    const me = this.me;
+    for (const z of this.zones) {
+      z.t -= dt;
+      z.sprite.setAlpha(0.5 + Math.sin(this.time_ * 6) * 0.2);
+      if (!me.dead && z.team === me.team && Math.hypot(me.x - z.x, me.y - z.y) < z.r) me.heal(z.heal * dt, true);
+      if (this.isAuthority) {
+        z.tick += dt;
+        if (z.tick > 0.5) {
+          z.tick = 0;
+          for (const e of this.enemies.values()) {
+            if (e.dead || Math.hypot(e.x - z.x, e.y - z.y) > z.r) continue;
+            e.root = Math.max(e.root, z.root);
+            this.damageEnemy(e, { amount: z.dmg * 0.25, element: 'nature', isBullet: false, from: z.owner, status: true });
+          }
+        }
+      }
+      if (z.t <= 0) z.sprite.destroy();
+    }
+    this.zones = this.zones.filter((z) => z.t > 0);
+    // traps
+    if (this.isAuthority) {
+      for (const t of [...this.traps]) {
+        for (const e of this.enemies.values()) {
+          if (e.dead || Math.hypot(e.x - t.x, e.y - t.y) > 10) continue;
+          this.damageEnemy(e, { amount: 30, element: 'physical', isBullet: false, ap: 1, knock: 0, angle: 0, from: t.owner });
+          e.root = Math.max(e.root, 2.5);
+          t.sprite.destroy();
+          this.traps.splice(this.traps.indexOf(t), 1);
+          this.ev('trapGone', { id: t.id });
+          sfx.play('lock');
+          break;
+        }
+      }
+    }
+    // portals: stand inside to extract
+    for (const p of this.portals) {
+      this.lights.push({ x: p.x, y: p.y, r: 40, until: this.time_ + 0.01 });
+      if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - p.x, me.y - p.y) < 12) {
+        p.standT += dt;
+        this.hud.prompt(`<b>Collapsing portal</b> · hold still · ${Math.max(0, 2.5 - p.standT).toFixed(1)}s`, p.standT / 2.5);
+        if (p.standT >= 2.5) this.extractLocal('collapsing portal');
+      } else p.standT = Math.max(0, p.standT - dt * 2);
+    }
+    // miasma
+    const tx = Math.floor(me.x / TILE);
+    const ty = Math.floor(me.y / TILE);
+    me.inMiasma = !!this.miasma[ty * this.level.w + tx] && me.antidote <= 0;
+    if (me.inMiasma && !me.dead) {
+      sfx.play('miasma');
+      this.miasmaTick = (this.miasmaTick || 0) + dt;
+      if (this.miasmaTick > 0.5) {
+        this.miasmaTick = 0;
+        me.takeDamage(1.5, { source: 'miasma', silent: true });
+      }
+    }
+  }
+
+  updatePickups(dt) {
+    const me = this.me;
+    if (me.dead || me.extracted || me.downed) return;
+    for (const pk of this.pickups.values()) {
+      if (pk.taken) continue;
+      const d = Math.hypot(pk.x - me.x, pk.y - me.y);
+      if (d < 11 && this.time_ - pk.born > 0.25) this.tryTake(pk);
+    }
+  }
+
+  // ------------------------------------------------------------ authority tick
+  authorityTick(dt) {
+    const t = this.time_;
+    // extraction timers
+    for (const e of this.extractPoints) {
+      if (!e.active) continue;
+      if (e.type === 'waypoint') {
+        e.waveT += dt;
+        if (e.waveT > 4) {
+          e.waveT = 0;
+          this.noise(e.x, e.y, 450);
+          for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 450) en.hear(e.x, e.y, 999);
+        }
+        const inZone = this.allPlayers().filter((p) => !p.dead && !p.extracted && Math.hypot(p.x - e.x, p.y - e.y) < 26).length;
+        if (!this.solo && inZone >= 2) e.timer -= dt * 0.5; // squads speed it up a little
+      }
+      if (t - e.startT >= e.timer) this.extractDone(e.id);
+    }
+    // portals
+    if (t >= this.nextPortal) {
+      this.nextPortal = t + 75 + this.hostRng.float(0, 25);
+      const players = this.livePlayers();
+      if (players.length) {
+        const p = this.hostRng.pick(players);
+        const spots = this.level.portalSpots.filter((s) => Math.hypot(s.x * TILE - p.x, s.y * TILE - p.y) < 22 * TILE && Math.hypot(s.x * TILE - p.x, s.y * TILE - p.y) > 6 * TILE);
+        const spot = spots.length ? this.hostRng.pick(spots) : (() => { const c = this.randomFloorFarFromPlayers(6, 22); return c ? { x: c[0], y: c[1] } : null; })();
+        if (spot) this.openPortal('po' + this.spawnCounter++, spot.x, spot.y, 20);
+      }
+    }
+    for (const p of [...this.portals]) if (t > p.until) this.closePortal(p.id);
+    // spawn director
+    if (t >= this.nextSpawn) {
+      const interval = Math.max(35, 90 - t / 12);
+      this.nextSpawn = t + interval;
+      const alive = [...this.enemies.values()].filter((e) => !e.dead).length;
+      if (alive < 55) {
+        const c = this.randomFloorFarFromPlayers(20, 45);
+        if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 2 + Math.floor(t / 240));
+      }
+    }
+    // hazards
+    if (t >= this.hazardStart) {
+      const level = 1 + Math.floor((t - this.hazardStart) / 25);
+      if (level > this.hazardLevel) this.setHazard(level);
+      if (this.biome.hazard === 'cavein' && t >= this.nextCavein) {
+        this.nextCavein = t + 7;
+        const players = this.livePlayers();
+        if (players.length) {
+          const p = this.hostRng.pick(players);
+          const a = this.hostRng.float(0, Math.PI * 2);
+          const d = this.hostRng.float(10, 48);
+          this.cavein(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d);
+        }
+      }
+    }
+    if (t > 600 && t < 840) this.objectiveText = `The dark closes in: ${Math.ceil(840 - t)}s`;
+    if (t >= 840 && !this.darkEnded) {
+      this.darkEnded = true;
+      this.ev('end', {});
+      this.onEvent({ k: 'end' });
+    }
+    // boss bar visibility
+    if (this.boss && !this.boss.dead) {
+      const near = this.allPlayers().some((p) => !p.dead && Math.hypot(p.x - this.boss.x, p.y - this.boss.y) < 230);
+      this.bossVisible = near || !!this.boss.target;
+    } else this.bossVisible = false;
+    // enemy snapshots
+    if (this.net && t - this.lastSnap > 0.1) {
+      this.lastSnap = t;
+      const e = [];
+      for (const en of this.enemies.values()) if (!en.dead) e.push(en.snapshot());
+      this.net.broadcast({ t: 'snap', e, time: +t.toFixed(2) });
+    }
+    // host-side: all remote players finished and host finished -> close
+    if (this.hostSpectating && ![...this.remote.values()].some((r) => !r.dead && !r.extracted)) {
+      this.hostSpectating = false;
+    }
+  }
+
+  // ------------------------------------------------------------ vision & lighting
+  updateVision() {
+    const me = this.me;
+    const miasmaMul = me.inMiasma ? 0.7 : 1;
+    const fov = (84 * Math.PI) / 180;
+    const range = me.visionRange * miasmaMul;
+    const halo = me.lightRadius * miasmaMul;
+    const observer = me.dead && !this.solo ? this.spectateTarget() : me;
+    this.vision.compute(observer.x, observer.y, observer === me ? me.aim : observer.aim || 0, fov, range, halo);
+    // Reveal fog tiles
+    for (const i of this.vision.visTiles) {
+      const tx = i % this.level.w;
+      const ty = Math.floor(i / this.level.w);
+      if (this.fogLayer.hasTileAt(tx, ty)) this.fogLayer.removeTileAt(tx, ty, false, false);
+    }
+    // Darkness render texture: dark everywhere, erase the cone and lights.
+    const cam = this.cameras.main;
+    const rt = this.darkRT;
+    rt.clear();
+    rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
+    const g = this.coneGfx;
+    g.clear();
+    g.fillStyle(0xffffff, 1);
+    const sx = -cam.scrollX;
+    const sy = -cam.scrollY;
+    g.beginPath();
+    const cone = this.vision.cone;
+    g.moveTo(cone[0][0] + sx, cone[0][1] + sy);
+    for (let i = 1; i < cone.length; i++) g.lineTo(cone[i][0] + sx, cone[i][1] + sy);
+    g.closePath();
+    g.fillPath();
+    const halo_ = this.vision.halo;
+    if (halo_.length) {
+      g.beginPath();
+      g.moveTo(halo_[0][0] + sx, halo_[0][1] + sy);
+      for (let i = 1; i < halo_.length; i++) g.lineTo(halo_[i][0] + sx, halo_[i][1] + sy);
+      g.closePath();
+      g.fillPath();
+    }
+    rt.erase(g, 0, 0);
+    // soft halo light
+    const li = this.lightImg;
+    li.setAlpha(0.9);
+    li.setScale((halo * 2.6) / 128);
+    rt.erase(li, observer.x + sx, observer.y + sy);
+    // other lights (only in explored/visible areas: approximated by LOS check from observer for dynamic ones)
+    const view = cam.worldView;
+    const drawLight = (l) => {
+      if (l.x < view.x - l.r || l.x > view.right + l.r || l.y < view.y - l.r || l.y > view.bottom + l.r) return;
+      const tx = Math.floor(l.x / TILE);
+      const ty = Math.floor(l.y / TILE);
+      if (!this.vision.isExplored(tx, ty)) return;
+      li.setAlpha(0.8);
+      li.setScale((l.r * 2) / 128);
+      rt.erase(li, l.x + sx, l.y + sy);
+    };
+    for (const l of this.staticLights) drawLight(l);
+    for (const l of this.lights) if (l.r > 0) drawLight(l);
+    for (const o of this.remote.values()) if (!o.dead && !o.extracted && (o.team === me.team || o.visible)) drawLight({ x: o.x, y: o.y, r: o.lightRadius * 1.1 });
+    this.lights = this.lights.filter((l) => l.until > this.time_);
+  }
+
+  spectateTarget() {
+    for (const r of this.remote.values()) if (!r.dead && !r.extracted) return r;
+    return this.me;
+  }
+
+  updateVisibility() {
+    const v = this.vision;
+    const me = this.me;
+    for (const e of this.enemies.values()) {
+      if (e.dead) continue;
+      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE)));
+      e.visible = vis;
+      e.sprite.setVisible(vis);
+      if (vis) e.seenOnce = true;
+    }
+    for (const o of this.remote.values()) {
+      const vis = o.team === me.team || v.canSee(o.x, o.y, 8);
+      o.setVisible(vis);
+    }
+    for (const pk of this.pickups.values()) {
+      if (pk.taken) continue;
+      if (!pk.seen && v.canSee(pk.x, pk.y, 6)) pk.seen = true;
+      pk.sprite.setVisible(pk.seen);
+    }
+    for (const p of this.projectiles) {
+      if (p.dead) continue;
+      p.sprite.setVisible(p.enemyOwned ? v.isExplored(Math.floor(p.x / TILE), Math.floor(p.y / TILE)) : true);
+    }
+  }
+
+  drawBars() {
+    const g = this.barsGfx;
+    g.clear();
+    for (const e of this.enemies.values()) {
+      if (e.dead || !e.visible) continue;
+      if (e.hp >= e.maxHp && e.shield >= e.maxShield && this.time_ - e.lastHit > 3) continue;
+      const w = Math.max(10, Math.min(24, e.def.size));
+      const x = e.x - w / 2;
+      const y = e.y - e.def.size / 2 - 4;
+      g.fillStyle(0x000000, 0.7);
+      g.fillRect(x - 1, y - 1, w + 2, e.maxShield ? 4 : 3);
+      g.fillStyle(0xe03b3b, 1);
+      g.fillRect(x, y, Math.max(0, w * (e.hp / e.maxHp)), 1);
+      if (e.maxShield) {
+        g.fillStyle(0x7fd0ff, 1);
+        g.fillRect(x, y + 1, Math.max(0, w * (e.shield / e.maxShield)), 1);
+      }
+      if (e.frozen > 0) {
+        g.fillStyle(0xa8e8ff, 0.5);
+        g.fillRect(x, y + (e.maxShield ? 3 : 2), w, 1);
+      }
+    }
+  }
+
+  updateCamera(dt) {
+    const cam = this.cameras.main;
+    const me = this.me;
+    const look = me.dead ? 0 : 22;
+    const ox = Math.cos(me.aim) * look;
+    const oy = Math.sin(me.aim) * look;
+    cam.setFollowOffset(-ox, -oy);
+    if (me.dead && !this.solo) {
+      const t = this.spectateTarget();
+      if (t !== me) cam.startFollow(t.avatar.body, true, 0.1, 0.1);
+    }
+  }
+
+  cleanupTemp() {
+    let changed = false;
+    for (const [k, w] of this.tempSolid) {
+      if (w.until <= this.time_) {
+        this.fx.particles(w.sprite.x, w.sprite.y, { count: 6, color: 0xc9a062, speed: 40, life: 300 });
+        w.sprite.destroy();
+        this.tempSolid.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) this.refreshWallColliders();
+    for (const [k, until] of this.tempSight) if (until <= this.time_) this.tempSight.delete(k);
+  }
+
+  netTick() {
+    if (!this.net) return;
+    if (this.time_ - this.lastPs > 0.05) {
+      this.lastPs = this.time_;
+      const st = this.me.netState();
+      if (this.isAuthority) this.net.broadcast({ ...st, from: this.myId });
+      else this.net.send(st);
+    }
+  }
+
+  // ================================================================ death / extraction
+  onLocalZeroHp(source) {
+    const me = this.me;
+    if (me.dead || me.downed) return;
+    const mates = [...this.remote.values()].filter((r) => r.team === me.team && !r.dead && !r.extracted && !r.downed);
+    if (this.solo || !mates.length) {
+      this.onLocalDeath(source);
+      return;
+    }
+    me.downed = true;
+    me.bleed = 30;
+    me.casting = 0;
+    me.reloading = 0;
+    sfx.play('death', { vol: 0.6 });
+    this.hud.message('DOWNED: a squadmate can revive you', 'big red');
+    this.fx.shake(0.01, 300);
+  }
+
+  onLocalDeath(cause) {
+    const me = this.me;
+    if (me.dead) return;
+    me.dead = true;
+    me.downed = false;
+    me.hp = 0;
+    sfx.play('death');
+    this.fx.shake(0.015, 400);
+    this.fx.blood(me.x, me.y, 0x8c1f2e);
+    this.hud.prompt(null);
+    this.wheel.hide();
+    this.raidInv.hide();
+    me.avatar.setVisual(me.x, me.y, me.aim, false, null, true);
+    // Drop everything but the safe pocket on the floor (lootable by others)
+    const lost = [];
+    for (const it of me.inv.allItems()) if (!(me.inv.eq.safe && it.uid === me.inv.eq.safe.uid)) lost.push(it);
+    if (this.net) {
+      const items = lost.filter((i) => !i.loaner).map((i) => ({ ...i }));
+      if (this.isAuthority) {
+        items.forEach((it) => this.spawnPickup({ x: me.x + (Math.random() - 0.5) * 24, y: me.y + (Math.random() - 0.5) * 24, item: it }));
+        if (me.credits > 0) this.spawnPickup({ x: me.x, y: me.y, credits: me.credits });
+        this.ev('log', { text: `${me.name} died` });
+      } else this.net.send({ t: 'died', x: me.x, y: me.y, items, credits: me.credits });
+    }
+    this.time.delayedCall(1400, () => this.finishRaid('died', cause, lost));
+  }
+
+  extractLocal(type) {
+    const me = this.me;
+    if (me.extracted || me.dead) return;
+    me.extracted = true;
+    sfx.play('extract');
+    this.hud.message('EXTRACTED', 'big');
+    this.hud.prompt(null);
+    this.wheel.hide();
+    this.raidInv.hide();
+    this.fx.particles(me.x, me.y, { count: 20, color: 0xffd35a, speed: 60, life: 600, gravity: -80 });
+    this.tweens.add({ targets: [me.sprite, me.avatar.held], alpha: 0, duration: 800 });
+    this.cameras.main.fadeOut(1000, 5, 4, 10);
+    this.time.delayedCall(1100, () => this.finishRaid('extracted', type));
+  }
+
+  finishRaid(outcome, detail, lostItems = []) {
+    if (this.finished) return;
+    this.finished = true;
+    const me = this.me;
+    const d = save.data;
+    const inv = me.inv;
+    const win = outcome === 'extracted';
+    const keptItems = [];
+    if (win) {
+      // bag goes to stash, equipment stays in the loadout. Loaners are returned.
+      const bagToStash = inv.bag.filter((i) => !i.loaner);
+      d.stash.push(...bagToStash);
+      keptItems.push(...bagToStash);
+      inv.bag = [];
+      for (const s of Object.keys(inv.eq)) {
+        if (inv.eq[s]?.loaner) inv.eq[s] = null;
+        else if (inv.eq[s]) keptItems.push(inv.eq[s]);
+      }
+      d.loadout = inv.serialize();
+      d.credits += me.credits;
+      d.stats.creditsEarned += me.credits;
+      d.stats.extractions++;
+    } else {
+      const safe = inv.eq.safe && !inv.eq.safe.loaner ? inv.eq.safe : null;
+      d.loadout = { primary: null, secondary: null, melee: null, kit: null, shield: null, tool1: null, tool2: null, safe, bag: [] };
+      if (safe) keptItems.push(safe);
+      d.stats.deaths++;
+    }
+    d.freeKit = false;
+    d.stats.raids++;
+    // XP
+    let gained = me.xp + (win ? 40 + Math.round(this.time_ / 10) : 10);
+    d.xp += gained;
+    let levels = 0;
+    while (d.xp >= xpForLevel(d.level)) {
+      d.xp -= xpForLevel(d.level);
+      d.level++;
+      d.attrPoints++;
+      levels++;
+    }
+    if (levels) sfx.play('levelup');
+    save.commit();
+    const result = { outcome, biome: this.biome, kills: me.kills, credits: me.credits, xp: gained, levelsGained: levels, keptItems, lostItems: lostItems.filter((i) => !i.loaner), time: this.time_, extractType: win ? detail : null, cause: win ? null : detail, loreFound: this.loreFound || 0, codexNew: this.codexNew || [], multiplayer: !!this.net };
+    if (this.net && this.isAuthority && [...this.remote.values()].some((r) => !r.dead && !r.extracted)) {
+      // Keep hosting for the others; the result overlay sits on top.
+      this.hostSpectating = true;
+      this.hud.root.style.display = 'none';
+      app.endRaid(result);
+      return;
+    }
+    this.shutdownRaid();
+    app.endRaid(result);
+    this.scene.stop();
+  }
+
+  shutdownRaid() {
+    for (const off of this.netHandlers) off();
+    this.netHandlers = [];
+    this.hud?.destroy();
+    this.wheel?.hide();
+    this.raidInv?.hide();
+    this.pauseEl?.remove();
+    if (this.solo) this.physics.world.resume();
+    this.time.timeScale = 1;
+    this.physics.world.timeScale = 1;
+  }
+}
+
+function enemyDefFreeze(e) {
+  return e.isBoss ? 8 : e.def.hp > 150 ? 6 : 4;
+}
+function magicStatsShatter(e) {
+  return e.isBoss ? 90 : 45;
+}
+void magicStats;
+void ENEMIES;

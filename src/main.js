@@ -1,0 +1,49 @@
+import Phaser from 'phaser';
+import './ui/style.css';
+import { GAME_WIDTH, GAME_HEIGHT, DEBUG } from './config.js';
+import BootScene from './scenes/BootScene.js';
+import RaidScene from './scenes/RaidScene.js';
+import { sfx } from './systems/sfx.js';
+import { app } from './app.js';
+
+const config = {
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  backgroundColor: '#0b0a0e',
+  pixelArt: true,
+  roundPixels: true,
+  antialias: false,
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+  physics: {
+    default: 'arcade',
+    arcade: { gravity: { x: 0, y: 0 }, debug: false },
+  },
+  fps: { target: 60, forceSetTimeOut: false },
+  disableContextMenu: true,
+  scene: [BootScene, RaidScene],
+};
+
+const game = new Phaser.Game(config);
+app.init(game);
+if (DEBUG) {
+  window.__scorma = { game, app };
+  import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });
+}
+
+// Browsers only allow audio after a user gesture.
+const unlock = () => sfx.unlock();
+window.addEventListener('keydown', unlock);
+window.addEventListener('pointerdown', unlock);
+
+// Stop the page from scrolling / tabbing away while playing.
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab'].includes(e.key)) e.preventDefault();
+});
+
+export default game;

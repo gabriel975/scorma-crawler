@@ -1,0 +1,129 @@
+import { TILE } from '../config.js';
+
+// Projectiles are simulated manually (no arcade bodies): fast, predictable, and cheap.
+// opts: { x, y, angle, speed, range, dmg, element, isBullet, ap, knock, owner (player id | 'enemy'),
+//         team, enemyOwned, texture, pierceWalls, explosive, burn, slow, homing, targetPlayer, net }
+export class Projectile {
+  constructor(scene, o) {
+    this.scene = scene;
+    Object.assign(this, { dmg: 10, element: 'physical', isBullet: true, ap: 0, knock: 50, team: 0, enemyOwned: false, pierceWalls: false, explosive: 0, burn: 0, slow: 0, homing: 0, crit: false, pierce: 0, life: 0, tint: null, scale: 1, gravityDrop: false }, o);
+    this.vx = Math.cos(o.angle) * o.speed;
+    this.vy = Math.sin(o.angle) * o.speed;
+    this.traveled = 0;
+    this.dead = false;
+    this.hitSet = new Set();
+    this.sprite = scene.add.image(o.x, o.y, o.texture || 'bullet').setDepth(3000).setRotation(o.angle);
+    if (o.tint != null) this.sprite.setTint(o.tint);
+    if (o.scale) this.sprite.setScale(o.scale);
+    this.radius = o.radius || 3;
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    const s = this.scene;
+    if (this.homing && this.targetPlayer && !this.targetPlayer.dead) {
+      const want = Math.atan2(this.targetPlayer.y - this.y, this.targetPlayer.x - this.x);
+      const cur = Math.atan2(this.vy, this.vx);
+      let d = want - cur;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const turn = Math.max(-this.homing * dt * 3, Math.min(this.homing * dt * 3, d));
+      const spd = Math.hypot(this.vx, this.vy);
+      this.vx = Math.cos(cur + turn) * spd;
+      this.vy = Math.sin(cur + turn) * spd;
+      this.sprite.setRotation(cur + turn);
+    }
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vy) * dt) / 6));
+    for (let i = 0; i < steps && !this.dead; i++) {
+      const nx = this.x + (this.vx * dt) / steps;
+      const ny = this.y + (this.vy * dt) / steps;
+      this.traveled += Math.hypot(nx - this.x, ny - this.y);
+      if (!this.pierceWalls && s.solidAt(Math.floor(nx / TILE), Math.floor(ny / TILE))) {
+        this.onWall(nx, ny);
+        return;
+      }
+      this.x = nx;
+      this.y = ny;
+      if (this.traveled >= this.range) {
+        this.expire();
+        return;
+      }
+      if (this.enemyOwned) this.checkPlayers();
+      else this.checkEnemies();
+    }
+    this.sprite.setPosition(this.x, this.y);
+    if (this.gravityDrop) {
+      const t = this.traveled / this.range;
+      this.sprite.setScale(1 + Math.sin(t * Math.PI) * 0.6);
+    }
+  }
+
+  checkEnemies() {
+    const s = this.scene;
+    for (const e of s.enemies.values()) {
+      if (e.dead || this.hitSet.has(e.id)) continue;
+      const r = e.def.size / 2 + this.radius;
+      if (Math.abs(e.x - this.x) > r || Math.abs(e.y - this.y) > r) continue;
+      if ((e.x - this.x) ** 2 + (e.y - this.y) ** 2 > r * r) continue;
+      this.hitSet.add(e.id);
+      this.onHitEnemy(e);
+      if (this.pierce > 0) this.pierce--;
+      else {
+        this.kill();
+        return;
+      }
+    }
+    // PvP: player projectiles against rival players
+    if (s.pvp && this.owner === s.myId) {
+      for (const o of s.remotePlayers()) {
+        if (o.dead || o.extracted || o.team === s.me.team || this.hitSet.has(o.id)) continue;
+        const r = 7 + this.radius;
+        if ((o.x - this.x) ** 2 + (o.y - this.y) ** 2 > r * r) continue;
+        this.hitSet.add(o.id);
+        s.hitRival(o, this.dmg, this.element, this.vx, this.vy);
+        this.kill();
+        return;
+      }
+    }
+  }
+
+  checkPlayers() {
+    const s = this.scene;
+    const me = s.me;
+    if (!me || me.dead || me.extracted || me.invuln > 0) return;
+    const r = 6 + this.radius;
+    if ((me.x - this.x) ** 2 + (me.y - this.y) ** 2 > r * r) return;
+    me.takeDamage(this.dmg, { element: this.element, kx: this.vx * 0.3, ky: this.vy * 0.3, source: 'enemy' });
+    if (this.netId) s.net?.send({ t: 'projHit', id: this.netId });
+    this.kill();
+  }
+
+  onHitEnemy(e) {
+    const s = this.scene;
+    const angle = Math.atan2(this.vy, this.vx);
+    if (this.explosive) {
+      s.explode(this.x, this.y, this.explosive, this.dmg, this.owner, this.element);
+      return;
+    }
+    s.damageEnemy(e, {
+      amount: this.dmg, element: this.element, isBullet: this.isBullet, ap: this.ap, knock: this.knock, angle, from: this.owner, crit: this.crit, burn: this.burn, slow: this.slow,
+    });
+  }
+
+  onWall(x, y) {
+    if (this.explosive) {
+      this.scene.explode(this.x, this.y, this.explosive, this.dmg, this.owner, this.element);
+    } else if (!this.enemyOwned) this.scene.fx.spark(this.x, this.y);
+    this.kill();
+  }
+
+  expire() {
+    if (this.explosive) this.scene.explode(this.x, this.y, this.explosive, this.dmg, this.owner, this.element);
+    this.kill();
+  }
+
+  kill() {
+    this.dead = true;
+    this.sprite.destroy();
+  }
+}
