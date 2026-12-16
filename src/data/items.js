@@ -169,7 +169,7 @@ const MELEE = [
   { id: 'melee_hammer', name: 'Breaker Maul', tier: 'epic', dmg: 44, swing: 0.7, range: 26, breach: 3.0, knock: 280, weight: 3.6, value: 620 },
   { id: 'melee_voidblade', name: 'Voidglass Edge', tier: 'legendary', dmg: 48, swing: 0.3, range: 28, breach: 2.4, knock: 180, weight: 1.2, value: 1400, element: 'void' },
 ];
-MELEE.forEach((m) => def({ type: 'melee', icon: 'w_melee', element: 'physical', desc: 'Fights and breaches sealed rooms. Hold F near a jammed door.', ...m, stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock } }));
+MELEE.forEach((m) => def({ type: 'melee', icon: 'w_melee', element: 'physical', desc: 'Fights and forces jammed doors. Hold E near a jammed door; F still swings.', ...m, stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock } }));
 
 // ---------------------------------------------------------------- Tools (1 upgrade slot)
 const TOOLS = [
