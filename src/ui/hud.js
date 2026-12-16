@@ -167,14 +167,11 @@ export class Hud {
     };
     // Extraction markers
     for (const e of raid.extractPoints) {
-      if (e.type === 'hatch' && !raid.solo) continue;
-      if (e.type === 'lift' && !raid.explored[Math.floor(e.ty) * lvl.w + Math.floor(e.tx)] && !raid.generatorOn) continue;
-      const col = e.type === 'waypoint' ? '#ffd35a' : e.type === 'lift' ? (raid.generatorOn ? '#7cf09a' : '#8d899c') : e.type === 'hatch' ? '#7fd0ff' : '#ff6ad5';
+      if (e.type === 'lift') continue;
+      const col = e.type === 'waypoint' ? '#ffd35a' : e.type === 'hatch' ? '#7fd0ff' : '#8d899c';
       dot(e.tx, e.ty, col, 2 * zoom);
       if (e.active) { ctx.strokeStyle = col; ctx.strokeRect(e.tx * scale - 4, e.ty * scale - 4, 8, 8); }
     }
-    if (raid.generator && raid.explored[raid.generator.ty * lvl.w + raid.generator.tx]) dot(raid.generator.tx, raid.generator.ty, raid.generatorOn ? '#7cf09a' : '#e03b3b', 2 * zoom);
-    for (const pt of raid.portals) dot(pt.tx, pt.ty, '#ff6ad5', 2 * zoom);
     for (const o of raid.remotePlayers()) if (!o.dead && !o.extracted && (o.team === p.team || raid.revealRivals)) dot(o.x / 16, o.y / 16, TEAM_COLORS[(o.team || 1) - 1], 2 * zoom);
     if (raid.boss && raid.bossVisible) dot(raid.boss.x / 16, raid.boss.y / 16, '#e03b3b', 3 * zoom);
     // facing wedge
@@ -199,7 +196,7 @@ export class Hud {
     }
     const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
     const legend = h('div', { style: { position: 'absolute', left: '50%', top: 'calc(50% + 250px)', transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap' } },
-      h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7cf09a' } }, '■ powered lift / generator on  '), h('span', { style: { color: '#e03b3b' } }, '■ generator off  '), h('span', { style: { color: '#7fd0ff' } }, '■ hatch  '), h('span', { style: { color: '#ff6ad5' } }, '■ portal  '), h('span', { style: { color: '#c87838' } }, '■ cracked wall  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
+      h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
     const el = h('div', { style: { position: 'absolute', inset: 0 } }, c, legend);
     this.root.appendChild(el);
     this.bigMap = { el, ctx: c.getContext('2d') };

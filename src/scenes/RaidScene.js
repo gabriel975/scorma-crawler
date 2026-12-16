@@ -15,6 +15,7 @@ import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../dat
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
 import { RULES } from '../data/rules.js';
+import { createQuestState, questHudText, applyQuestEvent, serializeQuest, applyQuestSnapshot } from '../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import { EDITOR } from '../config.js';
 import { Player } from '../entities/Player.js';
@@ -30,8 +31,21 @@ import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
 import { DEBUG } from '../config.js';
 
-const PROP_SOLID = new Set(['crate', 'barrel', 'pillar', 'sarcophagus', 'minecart', 'urn', 'lamp_post', 'generator']);
+const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
 const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
+const CONT_TEX = {
+  ammo: 'cont_ammo',
+  main_small: 'cont_main_small',
+  main_big: 'cont_main_big',
+  breach: 'cont_breach',
+  vault: 'cont_vault',
+  weapon: 'cont_weapon',
+  crate: 'cont_main_small',
+  chest: 'cont_main_big',
+  chest_locked: 'cont_vault',
+};
+const SEAL_GLYPHS = ['△', '○', '◇'];
+const QUICK_CONT = new Set(['ammo', 'main_small', 'crate']);
 const FAMILY_TYPES = {
   undead: ['zombie', 'zombie', 'skeleton_archer', 'wraith'],
   machines: ['drone', 'drone', 'golem'],
@@ -102,7 +116,9 @@ export default class RaidScene extends Phaser.Scene {
     this.pickupCounter = 0;
     this.lastSnap = 0;
     this.lastPs = 0;
-    this.nextPortal = RULES.raid.firstPortalAt;
+    this.nextPortal = Infinity;
+    this.hatchOpenUntil = 0;
+    this.quest = createQuestState(this.level, this.biome);
     this.nextSpawn = RULES.raid.firstSpawnAt;
     this.nextCavein = 0;
     this.bossVisible = false;
@@ -126,10 +142,12 @@ export default class RaidScene extends Phaser.Scene {
     this.buildInput();
     this.buildNet();
     this.computeMiasmaDistances();
+    this.initSpecialRooms();
 
     document.activeElement?.blur?.();
     this.hud.message(`${this.biome.name}`, 'big');
     this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
+    if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
   }
 
@@ -214,11 +232,29 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
+  containerTex(kind) {
+    return CONT_TEX[kind] || CONT_TEX.main_small;
+  }
+
+  attachContainerGlint(c) {
+    if (c.opened || c.sealed || c.glint) return;
+    const glint = this.add.sprite(c.wx, c.wy, 'cont_glint').setDepth(c.wy + 1);
+    if (this.anims.exists('cont_glint')) glint.play('cont_glint');
+    c.glint = glint;
+  }
+
+  hideContainerGlint(c) {
+    if (!c?.glint) return;
+    c.glint.destroy();
+    c.glint = null;
+  }
+
   buildProps() {
     const lvl = this.level;
     this.propGroup = this.physics.add.staticGroup();
     this.staticLights = [];
-    for (const p of lvl.props) {
+    this.candleLights = [];
+    for (const p of lvl.props || []) {
       const wx = p.x * TILE + 8;
       const wy = p.y * TILE + 8;
       if (PROP_SOLID.has(p.kind)) {
@@ -227,33 +263,56 @@ export default class RaidScene extends Phaser.Scene {
         s.refreshBody();
         this.blockedTiles.add(p.y * lvl.w + p.x);
       } else this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
-      if (PROP_LIGHT[p.kind]) this.staticLights.push({ x: wx, y: wy, r: PROP_LIGHT[p.kind], color: p.kind === 'glowshroom' ? 0x7fe3d8 : 0xffd35a });
+      if (PROP_LIGHT[p.kind]) {
+        const light = { x: wx, y: wy, r: PROP_LIGHT[p.kind], color: p.kind === 'glowshroom' ? 0x7fe3d8 : 0xffd35a, kind: p.kind, dim: false };
+        this.staticLights.push(light);
+        if (p.kind === 'candles') this.candleLights.push(light);
+      }
     }
-    for (const c of lvl.containers) {
+    for (const c of lvl.containers || []) {
       const wx = c.x * TILE + 8;
       const wy = c.y * TILE + 8;
-      const tex = c.kind === 'crate' ? 'crate' : 'chest';
-      const sprite = this.propGroup.create(wx, wy, tex, c.kind === 'chest_locked' ? 2 : 0).setDepth(wy);
+      const tex = this.containerTex(c.kind);
+      const sprite = this.propGroup.create(wx, wy, tex).setDepth(wy);
       sprite.body.setSize(14, 12).setOffset(1, 4);
       sprite.refreshBody();
       this.blockedTiles.add(c.y * lvl.w + c.x);
-      this.containers.set(c.id, { ...c, wx, wy, sprite, opened: false });
+      const entry = {
+        ...c,
+        wx,
+        wy,
+        sprite,
+        opened: false,
+        sealed: !!c.sealed,
+        vineLocked: !!c.vineLocked,
+        vinesCut: false,
+      };
+      if (entry.sealed) sprite.setTint(0x6a6578).setAlpha(0.85);
+      if (entry.vineLocked) sprite.setTint(0x4a8a5a);
+      this.containers.set(c.id, entry);
+      if (!entry.sealed) this.attachContainerGlint(entry);
     }
     this.doors = new Map();
-    for (const v of lvl.rooms.vaults) {
+    for (const v of lvl.rooms.vaults || []) {
       const [dx, dy] = v.door;
       const sprite = this.add.image(dx * TILE + 8, dy * TILE + 8, 'vault_door').setDepth(dy * TILE + 16);
       this.doors.set(v.id, { room: v, tx: dx, ty: dy, sprite, open: false });
     }
     this.breaches = new Map();
-    for (const b of lvl.rooms.breach) this.breaches.set(b.id, { room: b, progress: 0, broken: false, lastNoise: 0 });
+    for (const b of lvl.rooms.breach || []) {
+      this.breaches.set(b.id, { room: b, progress: 0, broken: false, lastNoise: 0 });
+      for (const [tx, ty] of b.cracks || []) {
+        this.add.image(tx * TILE + 8, ty * TILE + 8, 'jammed_door').setDepth(ty * TILE + 2).setAlpha(0.95);
+      }
+    }
     this.lorePickups = [];
-    for (const l of lvl.lore) {
+    for (const l of lvl.lore || []) {
       const wx = l.x * TILE + 8;
       const wy = l.y * TILE + 8;
       const sprite = this.add.image(wx, wy, 'lorepage').setDepth(wy);
       this.lorePickups.push({ id: l.id, x: wx, y: wy, sprite, taken: false });
     }
+    // Hand maps may still place a generator; rooms gen leaves it null.
     if (lvl.generator && Number.isFinite(lvl.generator.x) && Number.isFinite(lvl.generator.y)) {
       this.gen = { tx: lvl.generator.x, ty: lvl.generator.y, x: lvl.generator.x * TILE + 8, y: lvl.generator.y * TILE + 8 };
       this.gen.sprite = this.propGroup.create(this.gen.x, this.gen.y, 'generator').setDepth(this.gen.y);
@@ -264,8 +323,6 @@ export default class RaidScene extends Phaser.Scene {
     } else {
       this.gen = null;
       this.generator = null;
-      // Hand-built maps may omit a generator — treat power as already on so lifts work.
-      this.generatorOn = true;
     }
     this.barsGfx = this.add.graphics().setDepth(3200);
   }
@@ -344,16 +401,25 @@ export default class RaidScene extends Phaser.Scene {
 
   buildExtraction() {
     this.extractPoints = [];
-    for (const e of this.level.extracts) {
-      if (e.type === 'hatch' && !this.solo) continue;
+    for (const e of this.level.extracts || []) {
+      if (e.type === 'lift') continue;
       const x = e.x * TILE + 8;
       const y = e.y * TILE + 8;
-      const tex = e.type === 'waypoint' ? 'lift' : e.type === 'lift' ? 'gate' : 'hatch';
+      const tex = e.type === 'waypoint' ? 'lift' : 'hatch';
       const sprite = this.add.image(x, y, tex).setDepth(2);
-      const ep = { id: e.id, type: e.type, tx: e.x, ty: e.y, x, y, sprite, active: false, timer: 0, used: false, waveT: 0 };
-      if (e.type === 'lift') sprite.setTint(0x8a8a9a);
-      this.extractPoints.push(ep);
+      this.extractPoints.push({ id: e.id, type: e.type, tx: e.x, ty: e.y, x, y, sprite, active: false, timer: 0, used: false, waveT: 0 });
     }
+  }
+
+  initSpecialRooms() {
+    const special = this.level.rooms?.special || this.level.placedRooms || [];
+    this.specialRooms = special.map((r) => ({
+      ...r,
+      type: r.type || r.roomType,
+      nextPulse: 2 + Math.random() * 2,
+      telegraphing: false,
+    }));
+    this.specialFlashGfx = this.add.graphics().setDepth(3100);
   }
 
   buildHud() {
@@ -414,6 +480,8 @@ export default class RaidScene extends Phaser.Scene {
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
     on('open', (m, from) => {
       if (!this.isAuthority) return;
+      const c = this.containers.get(m.id);
+      if (!c || c.sealed || (c.vineLocked && !c.vinesCut)) return;
       const rp = this.remote.get(from);
       this.openContainer(m.id, from, rp?.luck || 0);
     });
@@ -429,8 +497,11 @@ export default class RaidScene extends Phaser.Scene {
       if (!this.isAuthority) return;
       if (m.kind === 'door') this.openDoor(m.id, from);
       else if (m.kind === 'generator') this.startGenerator();
-      else if (m.kind === 'extract') this.activateExtract(m.id);
+      else if (m.kind === 'extract') this.activateExtract(m.id, from);
       else if (m.kind === 'breach') this.breachTick(m.id, m.amount, m.x, m.y);
+      else if (m.kind === 'quest') this.runQuestEvent(m.event, from);
+      else if (m.kind === 'cutVines') this.cutContainerVines(m.id, true);
+      else if (m.kind === 'altar') this.offerAtAltar(from);
       else if (m.kind === 'wall') this.raiseWall(m.cells, m.ttl);
       else if (m.kind === 'zone') this.addZone(m.zone);
       else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
@@ -501,6 +572,10 @@ export default class RaidScene extends Phaser.Scene {
       case 'generator': this.startGenerator(true); break;
       case 'extract': this.applyExtractState(m); break;
       case 'extractDone': this.extractDone(m.id, true); break;
+      case 'hatchClose': this.closeHatch(m.id, true); break;
+      case 'quest': applyQuestSnapshot(this.quest, m.snap); this.onQuestVisualsFromSnap(); break;
+      case 'questCont': this.spawnQuestContainer(m.c, true); break;
+      case 'vinesCut': this.cutContainerVines(m.id, true); break;
       case 'breach': { const b = this.breaches.get(m.id); if (b) { b.progress = m.progress; } if (m.x != null) this.breachFeedback(m.x, m.y); break; }
       case 'breached': this.breachRoom(m.id, true); break;
       case 'portal': this.openPortal(m.id, m.tx, m.ty, m.ttl, true); break;
@@ -838,9 +913,10 @@ export default class RaidScene extends Phaser.Scene {
       hit = true;
       this.damageEnemy(e, { amount: dmg, element, isBullet: false, ap: 0.5, knock, angle: Math.atan2(dy, dx), from: p.id, crit: Math.random() < p.stats.crit });
     }
-    // crates can be smashed open
+    // smash small mains / legacy crates with melee
     for (const c of this.containers.values()) {
-      if (c.opened || c.kind !== 'crate') continue;
+      if (c.opened || c.sealed || c.vineLocked) continue;
+      if (c.kind !== 'crate' && c.kind !== 'main_small') continue;
       if (Math.hypot(c.wx - p.x, c.wy - p.y) > range + 8) continue;
       this.requestOpen(c);
       hit = true;
@@ -1153,7 +1229,7 @@ export default class RaidScene extends Phaser.Scene {
 
   // ================================================================ loot & pickups
   requestOpen(c) {
-    if (c.opened || c.opening) return;
+    if (c.opened || c.opening || c.sealed || (c.vineLocked && !c.vinesCut)) return;
     c.opening = true;
     if (this.isAuthority) this.openContainer(c.id, this.myId, this.me.stats.luck);
     else this.net.send({ t: 'open', id: c.id });
@@ -1161,12 +1237,26 @@ export default class RaidScene extends Phaser.Scene {
 
   openContainer(id, by, luck) {
     const c = this.containers.get(id);
-    if (!c || c.opened) return;
+    if (!c || c.opened || c.sealed || (c.vineLocked && !c.vinesCut)) return;
     this.markOpened(id);
     this.ev('opened', { id });
     const rng = new Rng((this.seed ^ hashString(id)) >>> 0);
-    const quality = (c.quality || 0) + (c.kind === 'chest_locked' ? 0.6 : 0);
-    const { items, credits } = rollContainer(rng, { kind: c.kind === 'chest_locked' ? 'chest_locked' : c.kind, biome: this.biome, quality, luck, lootBonus: this.biome.lootBonus });
+    const quality = (c.quality || 0) + (c.kind === 'chest_locked' || c.kind === 'vault' ? 0.6 : 0);
+    let items;
+    let credits;
+    if (c.presetItems) {
+      items = c.presetItems.map((it) => (typeof it === 'string' ? makeItem(it) : { ...it }));
+      credits = c.credits || 0;
+    } else {
+      ({ items, credits } = rollContainer(rng, {
+        kind: c.kind,
+        biome: this.biome,
+        quality,
+        luck,
+        lootBonus: this.biome.lootBonus,
+      }));
+      if (c.bonusItems?.length) items.push(...c.bonusItems.map((it) => (typeof it === 'string' ? makeItem(it) : { ...it })));
+    }
     items.forEach((it, i) => {
       const a = (i / Math.max(1, items.length)) * Math.PI * 2;
       this.spawnPickup({ x: c.wx + Math.cos(a) * 10, y: c.wy + 10 + Math.sin(a) * 6, item: it });
@@ -1178,14 +1268,30 @@ export default class RaidScene extends Phaser.Scene {
     const c = this.containers.get(id);
     if (!c || c.opened) return;
     c.opened = true;
-    if (c.kind === 'crate') {
+    this.hideContainerGlint(c);
+    const smashable = c.kind === 'crate' || c.kind === 'main_small' || c.kind === 'ammo';
+    if (smashable) {
       this.fx.particles(c.wx, c.wy, { count: 8, color: 0xc9a26a, speed: 50, life: 350 });
-      c.sprite.setFrame(0);
       c.sprite.setAlpha(0.35);
-      c.sprite.body.enable = false;
+      if (c.sprite.body) c.sprite.body.enable = false;
       this.blockedTiles.delete(c.y * this.level.w + c.x);
-    } else c.sprite.setFrame(1);
-    if (this.cameras.main.worldView.contains(c.wx, c.wy)) sfx.play(c.kind === 'crate' ? 'door' : 'chest');
+    } else {
+      c.sprite.setTint(0x888888);
+      c.sprite.setAlpha(0.7);
+    }
+    if (this.cameras.main.worldView.contains(c.wx, c.wy)) sfx.play(smashable ? 'door' : 'chest');
+  }
+
+  cutContainerVines(id, fromNet = false) {
+    const c = this.containers.get(id);
+    if (!c || !c.vineLocked || c.vinesCut) return;
+    c.vinesCut = true;
+    c.vineLocked = false;
+    c.sprite.clearTint();
+    this.fx.particles(c.wx, c.wy, { count: 10, color: 0x4a8a5a, speed: 40, life: 350 });
+    sfx.play('door', { vol: 0.5 });
+    this.attachContainerGlint(c);
+    if (!fromNet && this.isAuthority) this.ev('vinesCut', { id });
   }
 
   spawnPickup(data, fromNet = false) {
@@ -1360,42 +1466,54 @@ export default class RaidScene extends Phaser.Scene {
     }
     sfx.play('collapse');
     this.fx.shake(0.012, 300);
-    this.hud.message('Breached!', 'codex');
+    this.hud.message('Door forced open!', 'codex');
     if (this.isAuthority) this.noise(b.room.cracks[0][0] * TILE, b.room.cracks[0][1] * TILE, 400, false, fromNet);
     if (!fromNet && this.isAuthority) this.ev('breached', { id });
   }
 
   startGenerator(fromNet = false) {
-    if (this.generatorOn || !this.gen) return;
+    // Portals/lifts removed; keep a no-op stub for hand maps / legacy net events.
+    if (!this.gen || this.generatorOn) return;
     this.generatorOn = true;
     this.gen.sprite?.setTint(0xb8ff7a);
-    for (const e of this.extractPoints) if (e.type === 'lift') e.sprite.clearTint();
-    sfx.play('generator');
-    this.hud.message('Generator running: the powered lift is live', 'codex');
     this.staticLights.push({ x: this.gen.x, y: this.gen.y, r: 70, color: 0xffd35a });
-    if (this.isAuthority) {
-      this.noise(this.gen.x, this.gen.y, 420);
-      if (!fromNet) this.ev('generator', {});
-    }
+    if (this.isAuthority && !fromNet) this.ev('generator', {});
   }
 
-  activateExtract(id) {
+  tryActivateHatch(e) {
+    const key = this.me.inv.allItems().find((i) => i.id === 'key_hatch');
+    if (!key) {
+      sfx.play('deny');
+      this.hud.message('Needs a hatch key', 'red');
+      return;
+    }
+    this.me.inv.removeUid(key.uid, 1);
+    if (this.raidInv.open) this.raidInv.render();
+    // Host trusts remote hatch-key spend (same model as vault keys).
+    this.req('extract', { id: e.id }, () => this.activateExtract(e.id, this.myId));
+  }
+
+  activateExtract(id, by = this.myId) {
     const e = this.extractPoints.find((x) => x.id === id);
     if (!e || e.active || e.used) return;
-    if (e.type === 'lift' && !this.generatorOn) return;
-    e.active = true;
+    if (e.type === 'lift') return;
     const Ex = RULES.extract;
-    e.timer = e.type === 'waypoint' ? (this.solo ? Ex.waypointSolo : Ex.waypointMp) : e.type === 'lift' ? Ex.lift : Ex.hatch;
+    e.active = true;
+    e.used = false;
+    e.timer = e.type === 'waypoint' ? (this.solo ? Ex.waypointSolo : Ex.waypointMp) : (Ex.hatchOpen ?? 30);
     e.waveT = 0;
+    if (e.type === 'hatch') this.hatchOpenUntil = this.time_ + e.timer;
     this.applyExtractState({ id, active: true, timer: e.timer });
     this.ev('extract', { id, active: true, timer: e.timer });
     if (e.type === 'waypoint') {
-      this.noise(e.x, e.y, Ex.activateNoise.waypoint);
+      this.noise(e.x, e.y, Ex.activateNoise?.waypoint ?? 520);
       const c = this.randomFloorFarFromPlayers(10, 22);
       if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 3);
       for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 400) en.hear(e.x, e.y, 999);
-    } else if (e.type === 'lift') this.noise(e.x, e.y, Ex.activateNoise.lift);
-    else this.noise(e.x, e.y, Ex.activateNoise.hatch);
+    } else {
+      this.noise(e.x, e.y, Ex.activateNoise?.hatch ?? 180);
+      void by;
+    }
   }
 
   applyExtractState(m) {
@@ -1405,42 +1523,52 @@ export default class RaidScene extends Phaser.Scene {
     e.timer = m.timer;
     e.startT = this.time_;
     if (m.active) {
+      if (e.type === 'hatch') this.hatchOpenUntil = this.time_ + m.timer;
       sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
-      this.hud.message(e.type === 'waypoint' ? 'WAYPOINT ACTIVATED: hold the zone' : e.type === 'lift' ? 'Lift descending' : 'Hatch opening', e.type === 'waypoint' ? 'big red' : '');
-      e.sprite.setTint(0xffd35a);
+      this.hud.message(
+        e.type === 'waypoint' ? 'WAYPOINT ACTIVATED: hold the zone' : 'HATCH OPEN: anyone can extract',
+        e.type === 'waypoint' ? 'big red' : 'codex',
+      );
+      e.sprite.setTint(e.type === 'hatch' ? 0x7fd0ff : 0xffd35a);
     }
   }
 
   extractDone(id, fromNet = false) {
     const e = this.extractPoints.find((x) => x.id === id);
     if (!e) return;
+    // Hatch uses closeHatch (reusable); waypoint remains spent after countdown.
+    if (e.type === 'hatch') {
+      this.closeHatch(id, fromNet);
+      return;
+    }
     e.active = false;
     e.used = true;
     e.sprite.setTint(0x444444);
     if (!fromNet && this.isAuthority) this.ev('extractDone', { id });
     const me = this.me;
-    if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < (e.type === 'waypoint' ? 26 : 20)) this.extractLocal(e.type === 'waypoint' ? 'waypoint lift' : e.type === 'lift' ? 'powered lift' : 'escape hatch');
+    const r = e.type === 'waypoint' ? (RULES.extract.radiusWaypoint ?? 26) : (RULES.extract.radiusHatch ?? 20);
+    if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < r) {
+      this.extractLocal(e.type === 'waypoint' ? 'waypoint lift' : 'escape hatch');
+    }
   }
 
-  openPortal(id, tx, ty, ttl, fromNet = false) {
-    const x = tx * TILE + 8;
-    const y = ty * TILE + 8;
-    const sprite = this.add.sprite(x, y, 'portal').setDepth(2).play('portal_spin');
-    this.portals.push({ id, tx, ty, x, y, sprite, until: this.time_ + ttl, standT: 0 });
-    const d = Math.hypot(x - this.me.x, y - this.me.y);
-    sfx.play('portal', { vol: d < 300 ? 1 : 0.4 });
-    this.hud.message(d < 300 ? 'A portal tears open nearby!' : 'A portal opened somewhere in the dark', 'codex');
-    if (!fromNet && this.isAuthority) this.ev('portal', { id, tx, ty, ttl });
+  closeHatch(id, fromNet = false) {
+    const e = this.extractPoints.find((x) => x.id === id);
+    if (!e || e.type !== 'hatch') return;
+    e.active = false;
+    e.used = false;
+    e.sprite.clearTint();
+    this.hatchOpenUntil = 0;
+    if (!fromNet && this.isAuthority) this.ev('hatchClose', { id });
+    this.hud.log('The hatch seals shut');
   }
 
-  closePortal(id, fromNet = false) {
-    const i = this.portals.findIndex((p) => p.id === id);
-    if (i < 0) return;
-    const p = this.portals[i];
-    this.fx.particles(p.x, p.y, { count: 12, color: 0xc98cff, speed: 60, life: 400 });
-    p.sprite.destroy();
-    this.portals.splice(i, 1);
-    if (!fromNet && this.isAuthority) this.ev('portalGone', { id });
+  openPortal(/* id, tx, ty, ttl, fromNet */) {
+    // Portals removed from rooms mode; stub kept for legacy net events.
+  }
+
+  closePortal(/* id, fromNet */) {
+    // no-op
   }
 
   spawnPack(x, y, count) {
@@ -1579,11 +1707,15 @@ export default class RaidScene extends Phaser.Scene {
     this.updateEntities(dt);
     if (this.isAuthority) this.authorityTick(dt);
     this.updateZones(dt);
+    this.updateSpecialRooms(dt);
     this.updatePickups(dt);
     this.updateVision();
     this.updateVisibility();
     this.drawBars();
     this.updateCamera(dt);
+    if (!(this.time_ > RULES.raid.darkWarnFrom && this.time_ < RULES.raid.darkEndAt)) {
+      this.objectiveText = questHudText(this.quest) || '';
+    }
     this.hud.update(me, this);
     this.netTick();
     if (this.hazardLevel && this.time_ - (this.lastMiasmaDraw || 0) > 0.3) {
@@ -1736,96 +1868,160 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
+    const Ix = RULES.interact || {};
+    const Ex = RULES.extract || {};
     let prompt = null;
     let action = null;
     let holdTime = 0;
-    let key = 'E';
+    let holdUsesInteract = true;
     // containers
     for (const c of this.containers.values()) {
-      if (c.opened || !near(c.wx, c.wy, 26)) continue;
-      if (c.kind === 'chest_locked') {
-        const lp = me.inv.hasTool('lockpick');
-        if (!lp) {
-          prompt = 'Locked chest · needs <b>lockpicks</b> (or wait for a better day)';
+      if (c.opened || !near(c.wx, c.wy, Ix.radiusDefault ?? 26)) continue;
+      if (c.sealed) {
+        prompt = '<b>Sealed reliquary</b> · light the seals first';
+        break;
+      }
+      if (c.vineLocked && !c.vinesCut) {
+        const melee = me.inv.eq.melee;
+        if (!melee) {
+          prompt = 'Vines choke the cache · needs a <b>melee tool</b>';
+          break;
+        }
+        holdTime = Ix.jammedDoorHold ?? 1.8;
+        prompt = 'Hold <b>E</b> to cut the vines';
+        action = () => this.req('cutVines', { id: c.id }, () => this.cutContainerVines(c.id));
+        break;
+      }
+      if (c.kind === 'chest_locked' || c.kind === 'vault') {
+        const lp = c.kind === 'chest_locked' ? me.inv.hasTool('lockpick') : true;
+        if (c.kind === 'chest_locked' && !lp) {
+          prompt = 'Locked chest · needs <b>lockpicks</b>';
           continue;
         }
-        const fast = ITEMS[lp.id].tier === 'rare' ? 0.5 : 1;
-        holdTime = (2.6 * fast) / (me.stats.toolSpeed * (lp.toolMod ? 1.4 : 1));
-        prompt = 'Hold <b>E</b> to pick the lock';
+        if (c.kind === 'chest_locked') {
+          const fast = ITEMS[lp.id].tier === 'rare' ? 0.5 : 1;
+          holdTime = ((Ix.lockpickBase ?? 2.6) * fast) / (me.stats.toolSpeed * (lp.toolMod ? 1.4 : 1));
+          prompt = 'Hold <b>E</b> to pick the lock';
+        } else {
+          holdTime = Ix.chestHold ?? 0.7;
+          prompt = 'Hold <b>E</b> to open vault cache';
+        }
+        action = () => this.requestOpen(c);
+      } else if (QUICK_CONT.has(c.kind)) {
+        holdTime = 0;
+        prompt = c.kind === 'ammo' ? 'Press <b>E</b> to open ammo cache' : 'Press <b>E</b> to open container';
         action = () => this.requestOpen(c);
       } else {
-        holdTime = c.kind === 'chest' ? 0.7 : 0;
-        prompt = c.kind === 'chest' ? 'Hold <b>E</b> to open chest' : 'Press <b>E</b> to open crate';
+        holdTime = Ix.chestHold ?? 0.7;
+        prompt = `Hold <b>E</b> to open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`;
         action = () => this.requestOpen(c);
       }
       break;
     }
     // vault doors
     if (!action) for (const d of this.doors.values()) {
-      if (d.open || !near(d.tx * TILE + 8, d.ty * TILE + 8, 26)) continue;
+      if (d.open || !near(d.tx * TILE + 8, d.ty * TILE + 8, Ix.radiusDefault ?? 26)) continue;
       const hasKey = me.inv.allItems().some((i) => i.id === 'key_vault' && i.map === this.biome.id);
       prompt = hasKey ? 'Press <b>E</b> to unlock the vault' : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
-    // generator
-    if (!action && this.gen && !this.generatorOn && near(this.gen.x, this.gen.y, 26)) {
-      prompt = 'Hold <b>E</b> to start the generator (powers the lift, very loud)';
-      holdTime = 2;
-      action = () => this.req('generator', {}, () => this.startGenerator());
+    // quest interactions
+    if (!action) {
+      const qPrompt = this.questPrompt(near);
+      if (qPrompt) {
+        prompt = qPrompt.prompt;
+        action = qPrompt.action;
+        holdTime = qPrompt.holdTime || 0;
+      }
+    }
+    // offering altar
+    if (!action) {
+      const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
+      if (altar) {
+        const ax = (altar.x + altar.w / 2) * TILE;
+        const ay = (altar.y + altar.h / 2) * TILE;
+        if (near(ax, ay, 28)) {
+          const offer = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
+          prompt = offer ? `Press <b>E</b> to offer ${itemName(offer)}` : 'Empty altar · bring an offering';
+          if (offer) {
+            action = () => {
+              const it = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
+              if (!it) return;
+              me.inv.removeUid(it.uid, 1);
+              if (this.raidInv.open) this.raidInv.render();
+              this.req('altar', {}, () => this.offerAtAltar(this.myId, true));
+            };
+          }
+        }
+      }
     }
     // extraction
     if (!action) for (const e of this.extractPoints) {
-      if (!near(e.x, e.y, e.type === 'waypoint' ? 26 : 20)) continue;
-      if (e.used) { prompt = 'This exit is spent'; break; }
+      const rad = e.type === 'waypoint' ? (Ex.radiusWaypoint ?? 26) : (Ex.radiusHatch ?? 20);
+      if (!near(e.x, e.y, rad)) continue;
+      if (e.used && e.type === 'waypoint') { prompt = 'This exit is spent'; break; }
       if (e.active) {
-        const left = Math.max(0, e.timer - (this.time_ - e.startT));
-        prompt = `<b>${e.type === 'waypoint' ? 'Waypoint lift' : e.type === 'lift' ? 'Powered lift' : 'Escape hatch'}</b> · stay in the zone · ${left.toFixed(1)}s`;
+        const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
+        if (e.type === 'hatch') {
+          prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>E</b> to extract`;
+          action = () => this.extractLocal('escape hatch');
+        } else {
+          prompt = `<b>Waypoint lift</b> · stay in the zone · ${left.toFixed(1)}s`;
+        }
         break;
       }
-      if (e.type === 'lift' && !this.generatorOn) { prompt = '<b>Powered lift</b> · no power · find and start the generator'; break; }
-      prompt = e.type === 'waypoint' ? 'Press <b>E</b> to call the waypoint lift (long, loud)' : e.type === 'lift' ? 'Press <b>E</b> to take the powered lift' : 'Press <b>E</b> to open your escape hatch (quiet)';
-      action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
+      if (e.type === 'hatch') {
+        const hasKey = me.inv.allItems().some((i) => i.id === 'key_hatch');
+        holdTime = Ex.hatchActivate ?? 1.5;
+        prompt = hasKey ? 'Hold <b>E</b> to open the hatch (uses a hatch key)' : '<b>Escape hatch</b> · needs a hatch key';
+        if (hasKey) action = () => this.tryActivateHatch(e);
+      } else {
+        prompt = 'Press <b>E</b> to call the waypoint lift (long, loud)';
+        action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
+      }
       break;
     }
     // revive
     if (!action && !this.solo) for (const o of this.remote.values()) {
-      if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, 22)) continue;
+      if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
       prompt = `Hold <b>E</b> to revive ${o.name}`;
-      holdTime = 4;
+      holdTime = Ix.reviveHold ?? 4;
       action = () => this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
       break;
     }
     // lore pages
     for (const l of this.lorePickups) {
-      if (l.taken || !near(l.x, l.y, 14)) continue;
+      if (l.taken || !near(l.x, l.y, Ix.loreRadius ?? 14)) continue;
       l.taken = true;
       l.sprite.destroy();
       this.unlockLore();
     }
-    // breach target
-    const m = me.inv.eq.melee;
-    if (m) {
+    // jammed doors (breach cracks) — Hold E with melee
+    {
       let best = null;
       for (const b of this.breaches.values()) {
         if (b.broken) continue;
-        for (const [tx, ty] of b.room.cracks) {
+        for (const [tx, ty] of b.room.cracks || []) {
           const cx = tx * TILE + 8;
           const cy = ty * TILE + 8;
-          if (!near(cx, cy, 30)) continue;
+          if (!near(cx, cy, Ix.breachReach ?? 30)) continue;
           best = { b, cx, cy };
         }
       }
       if (best) {
         this.breachTarget = best;
-        if (!action) prompt = `Hold <b>F</b> to breach the cracked wall (${Math.round(best.b.progress * 100)}%) · very loud`;
-        key = 'F';
+        const melee = me.inv.eq.melee;
+        if (!action) {
+          if (!melee) prompt = 'Jammed door · needs a <b>melee tool</b>';
+          else prompt = `Hold <b>E</b> to force the jammed door (${Math.round(best.b.progress * 100)}%) · very loud`;
+        }
       }
     }
-    // breaching
-    if (this.breachTarget && input.melee && !me.casting) {
+    if (this.breachTarget && input.interact && me.inv.eq.melee && !me.casting && (!action || this.interactTarget?.includes?.('jammed') || prompt?.includes?.('jammed'))) {
+      const melee = me.inv.eq.melee;
       const b = this.breachTarget.b;
-      const rate = (ITEMS[m.id].stats.breach * me.stats.breachMul) / 4.5;
+      const rate = (ITEMS[melee.id].stats.breach * me.stats.breachMul) / (Ix.breachDurationDivisor ?? 4.5);
       const amt = rate * dt;
       this.breaching = true;
       me.avatar.swing = Math.max(me.avatar.swing, 0.4);
@@ -1838,20 +2034,21 @@ export default class RaidScene extends Phaser.Scene {
           this.breachAcc = 0;
         }
       }
-      if (this.time_ - b.lastNoise > 0.6) {
+      const noiseIv = Ix.jammedDoorNoiseInterval ?? Ix.breachNoiseInterval ?? 0.5;
+      if (this.time_ - b.lastNoise > noiseIv) {
         b.lastNoise = this.time_;
         this.breachFeedback(this.breachTarget.cx, this.breachTarget.cy);
         this.fx.shake(0.005, 100);
-        this.noise(me.x, me.y, 320 * me.stats.noiseMul);
+        this.noise(me.x, me.y, (Ix.jammedDoorNoise ?? Ix.breachNoise ?? 380) * me.stats.noiseMul);
       }
-      this.hud.prompt(`<b>BREACHING</b> ${Math.round(b.progress * 100)}%`, b.progress);
+      this.hud.prompt(`<b>FORCING DOOR</b> ${Math.round(b.progress * 100)}%`, b.progress);
       return;
     }
     this.breaching = false;
     // hold logic
     if (action) {
       if (holdTime > 0) {
-        if (input.interact) {
+        if (holdUsesInteract && input.interact) {
           if (this.interactTarget !== prompt) {
             this.interactTarget = prompt;
             this.interactHold = 0;
@@ -1870,7 +2067,183 @@ export default class RaidScene extends Phaser.Scene {
       } else if (input.interactJust) action();
     }
     this.hud.prompt(prompt, null);
-    void key;
+  }
+
+  questPrompt(near) {
+    const q = this.quest;
+    if (!q?.id) return null;
+    if (q.id === 'mines_ore') {
+      for (const sw of q.switches || []) {
+        if (sw.on) continue;
+        const x = sw.x * TILE + 8;
+        const y = sw.y * TILE + 8;
+        if (!near(x, y, 26)) continue;
+        return {
+          prompt: 'Press <b>E</b> to engage the power switch (loud)',
+          action: () => this.req('quest', { event: { kind: 'switch', id: sw.id, x: sw.x, y: sw.y } }, () => this.runQuestEvent({ kind: 'switch', id: sw.id, x: sw.x, y: sw.y })),
+        };
+      }
+    } else if (q.id === 'roots_heart') {
+      for (const pod of q.pods || []) {
+        if (pod.looted) continue;
+        const x = pod.x * TILE + 8;
+        const y = pod.y * TILE + 8;
+        if (!near(x, y, 26)) continue;
+        return {
+          prompt: 'Press <b>E</b> to gather a heart seed',
+          action: () => this.req('quest', { event: { kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y } }, () => this.runQuestEvent({ kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y })),
+        };
+      }
+      if (q.heartTree && !q.complete) {
+        const x = q.heartTree.x * TILE + 8;
+        const y = q.heartTree.y * TILE + 8;
+        if (near(x, y, 28)) {
+          const seed = this.me.inv.allItems().find((i) => i.id === 'quest_heart_seed');
+          return {
+            prompt: seed ? 'Press <b>E</b> to plant a heart seed' : '<b>Heart Tree</b> · needs heart seeds',
+            action: seed
+              ? () => {
+                this.me.inv.removeUid(seed.uid, 1);
+                if (this.raidInv.open) this.raidInv.render();
+                this.req('quest', { event: { kind: 'plant_seed', x: q.heartTree.x, y: q.heartTree.y } }, () => this.runQuestEvent({ kind: 'plant_seed', x: q.heartTree.x, y: q.heartTree.y }));
+              }
+              : null,
+          };
+        }
+      }
+    } else if (q.id === 'tombs_seals') {
+      if (q.plaque) {
+        const x = q.plaque.x * TILE + 8;
+        const y = q.plaque.y * TILE + 8;
+        if (near(x, y, 26)) {
+          const order = (q.plaque.order || q.order || []).map((s) => SEAL_GLYPHS[s] || '?').join(' ');
+          return { prompt: `<b>Plaque</b> · seal order: ${order}` };
+        }
+      }
+      for (const seal of q.seals || []) {
+        if (seal.lit && q.complete) continue;
+        const x = seal.x * TILE + 8;
+        const y = seal.y * TILE + 8;
+        if (!near(x, y, 26)) continue;
+        const glyph = SEAL_GLYPHS[seal.symbol] || '?';
+        return {
+          prompt: seal.lit ? `<b>Seal ${glyph}</b> · lit` : `Press <b>E</b> to light seal ${glyph}`,
+          action: seal.lit
+            ? null
+            : () => this.req('quest', { event: { kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y } }, () => this.runQuestEvent({ kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y })),
+        };
+      }
+    }
+    return null;
+  }
+
+  runQuestEvent(event, from = this.myId) {
+    if (!this.isAuthority || !event) return;
+    const result = applyQuestEvent(this.quest, event, { rng: this.hostRng });
+    this.applyQuestResult(result, from);
+    this.ev('quest', { snap: serializeQuest(this.quest) });
+  }
+
+  applyQuestResult(result, from = this.myId) {
+    if (!result) return;
+    for (const msg of result.messages || []) {
+      this.hud.log(msg);
+      this.ev('log', { text: msg });
+    }
+    for (const n of result.noise || []) {
+      this.noise(n.x * TILE + 8, n.y * TILE + 8, n.r || 300, !!n.quiet);
+    }
+    for (const u of result.unlocks || []) {
+      if (u.type === 'reliquary_inner') {
+        for (const c of this.containers.values()) {
+          if (!c.sealed && !c.reliquaryInner) continue;
+          if (u.x != null && (c.x !== u.x || c.y !== u.y) && !c.reliquaryInner) continue;
+          c.sealed = false;
+          c.sprite.clearTint().setAlpha(1);
+          this.attachContainerGlint(c);
+        }
+        this.hud.message('Reliquary unlocked', 'codex');
+      }
+    }
+    for (const rc of result.rewardContainers || []) {
+      this.spawnQuestContainer(rc);
+    }
+    for (const sp of result.spawns || []) {
+      if (sp.kind === 'seed_item') {
+        this.spawnPickup({ x: sp.x * TILE + 8, y: sp.y * TILE + 8, item: makeItem('quest_heart_seed') });
+      }
+    }
+    void from;
+  }
+
+  onQuestVisualsFromSnap() {
+    if (this.quest?.vaultUnlocked || this.quest?.complete) {
+      for (const c of this.containers.values()) {
+        if (c.sealed && (c.reliquaryInner || this.quest.vaultUnlocked)) {
+          c.sealed = false;
+          c.sprite.clearTint().setAlpha(1);
+          this.attachContainerGlint(c);
+        }
+      }
+    }
+  }
+
+  spawnQuestContainer(rc, fromNet = false) {
+    if (!rc || rc.x == null || rc.y == null) return;
+    const id = rc.id || `qc${this.spawnCounter++}`;
+    if (this.containers.has(id)) return;
+    let kind = rc.kind || 'main_big';
+    if (kind === 'chest') kind = 'main_big';
+    if (kind === 'crate') kind = 'main_small';
+    const wx = rc.x * TILE + 8;
+    const wy = rc.y * TILE + 8;
+    const tex = this.containerTex(kind);
+    const sprite = this.propGroup.create(wx, wy, tex).setDepth(wy);
+    sprite.body.setSize(14, 12).setOffset(1, 4);
+    sprite.refreshBody();
+    this.blockedTiles.add(rc.y * this.level.w + rc.x);
+    const entry = {
+      id,
+      x: rc.x,
+      y: rc.y,
+      kind,
+      wx,
+      wy,
+      sprite,
+      opened: false,
+      sealed: false,
+      vineLocked: false,
+      questReward: true,
+      quality: rc.quality || 1,
+      presetItems: rc.items,
+      bonusItems: rc.bonusItems,
+    };
+    this.containers.set(id, entry);
+    this.attachContainerGlint(entry);
+    this.fx.particles(wx, wy, { count: 10, color: 0xffd35a, speed: 40, life: 400 });
+    if (!fromNet && this.isAuthority) this.ev('questCont', { c: { id, x: rc.x, y: rc.y, kind, quality: entry.quality, items: rc.items, bonusItems: rc.bonusItems } });
+  }
+
+  offerAtAltar(by = this.myId, itemAlreadySpent = false) {
+    if (!this.isAuthority) return;
+    const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
+    if (!altar) return;
+    const ax = (altar.x + altar.w / 2) * TILE;
+    const ay = (altar.y + altar.h / 2) * TILE;
+    if (by === this.myId && !itemAlreadySpent) {
+      const offer = this.me.inv.bag[0] || this.me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
+      if (!offer) return;
+      this.me.inv.removeUid(offer.uid, 1);
+      if (this.raidInv.open) this.raidInv.render();
+    }
+    const luck = by === this.myId ? this.me.stats.luck : 0;
+    const { items, credits } = rollContainer(this.hostRng, { kind: 'main_small', biome: this.biome, quality: 0.5, luck, lootBonus: 0 });
+    for (const it of items.slice(0, 1)) this.spawnPickup({ x: ax + (Math.random() - 0.5) * 12, y: ay + 12, item: it });
+    if (credits) this.spawnPickup({ x: ax, y: ay + 16, credits: Math.min(credits, 50) });
+    this.fx.particles(ax, ay, { count: 8, color: 0xffd35a, speed: 35, life: 350 });
+    this.noise(ax, ay, 160, true);
+    if (by === this.myId) this.hud.message('The altar accepts your offering', 'codex');
+    else this.ev('msg', { text: 'An offering was accepted', cls: 'codex' });
   }
 
   reviveLocal() {
@@ -1955,14 +2328,9 @@ export default class RaidScene extends Phaser.Scene {
         }
       }
     }
-    // portals: stand inside to extract
-    for (const p of this.portals) {
-      this.lights.push({ x: p.x, y: p.y, r: 40, until: this.time_ + 0.01 });
-      if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - p.x, me.y - p.y) < 12) {
-        p.standT += dt;
-        this.hud.prompt(`<b>Collapsing portal</b> · hold still · ${Math.max(0, 2.5 - p.standT).toFixed(1)}s`, p.standT / 2.5);
-        if (p.standT >= 2.5) this.extractLocal('collapsing portal');
-      } else p.standT = Math.max(0, p.standT - dt * 2);
+    // hatch open window: soft light while active
+    for (const e of this.extractPoints) {
+      if (e.type === 'hatch' && e.active) this.lights.push({ x: e.x, y: e.y, r: 36, until: this.time_ + 0.01 });
     }
     // miasma
     const tx = Math.floor(me.x / TILE);
@@ -1984,7 +2352,67 @@ export default class RaidScene extends Phaser.Scene {
     for (const pk of this.pickups.values()) {
       if (pk.taken) continue;
       const d = Math.hypot(pk.x - me.x, pk.y - me.y);
-      if (d < 11 && this.time_ - pk.born > 0.25) this.tryTake(pk);
+      if (d < (RULES.interact?.pickupRadius ?? 11) && this.time_ - pk.born > 0.25) this.tryTake(pk);
+    }
+  }
+
+  inRoomAABB(room, x, y) {
+    if (!room) return false;
+    const tx = x / TILE;
+    const ty = y / TILE;
+    return tx >= room.x && ty >= room.y && tx < room.x + room.w && ty < room.y + room.h;
+  }
+
+  updateSpecialRooms(dt) {
+    const me = this.me;
+    if (!this.specialRooms?.length || me.dead || me.extracted) return;
+    const g = this.specialFlashGfx;
+    g?.clear();
+    for (const room of this.specialRooms) {
+      const inside = this.inRoomAABB(room, me.x, me.y);
+      if (room.type === 'collapsed_shaft' && inside) {
+        room.nextPulse = (room.nextPulse ?? 4) - dt;
+        if (room.nextPulse <= 0.8 && !room.telegraphing) {
+          room.telegraphing = true;
+          g.fillStyle(0xff4040, 0.2);
+          g.fillRect(room.x * TILE, room.y * TILE, room.w * TILE, room.h * TILE);
+        }
+        if (room.nextPulse <= 0) {
+          room.nextPulse = 4;
+          room.telegraphing = false;
+          me.takeDamage(12, { source: 'collapsed shaft' });
+          this.fx.shake(0.008, 180);
+          sfx.play('collapse', { vol: 0.45 });
+        } else if (room.telegraphing) {
+          g.fillStyle(0xff4040, 0.12 + (0.8 - room.nextPulse) * 0.25);
+          g.fillRect(room.x * TILE, room.y * TILE, room.w * TILE, room.h * TILE);
+        }
+      } else if (room.type === 'collapsed_shaft') {
+        room.telegraphing = false;
+        if ((room.nextPulse ?? 4) < 2) room.nextPulse = 2 + Math.random();
+      }
+
+      if (room.type === 'glowshroom_grotto' && inside) {
+        for (let ty = room.y; ty < room.y + room.h; ty++) {
+          for (let tx = room.x; tx < room.x + room.w; tx++) {
+            if (tx < 0 || ty < 0 || tx >= this.level.w || ty >= this.level.h) continue;
+            const i = ty * this.level.w + tx;
+            this.vision.explored[i] = 1;
+            this.vision.visTiles.add(i);
+            if (this.fogLayer.hasTileAt(tx, ty)) this.fogLayer.removeTileAt(tx, ty, false, false);
+          }
+        }
+      }
+    }
+    // crypt candles dim when an enemy is nearby
+    for (const light of this.candleLights || []) {
+      let dim = false;
+      for (const e of this.enemies.values()) {
+        if (e.dead) continue;
+        if (Math.hypot(e.x - light.x, e.y - light.y) < 40) { dim = true; break; }
+      }
+      light.dim = dim;
+      light.r = dim ? 6 : PROP_LIGHT.candles;
     }
   }
 
@@ -1996,28 +2424,21 @@ export default class RaidScene extends Phaser.Scene {
       if (!e.active) continue;
       if (e.type === 'waypoint') {
         e.waveT += dt;
-        if (e.waveT > 4) {
+        const waveIv = RULES.extract.waypointWaveInterval ?? 4;
+        if (e.waveT > waveIv) {
           e.waveT = 0;
           this.noise(e.x, e.y, 450);
           for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 450) en.hear(e.x, e.y, 999);
         }
-        const inZone = this.allPlayers().filter((p) => !p.dead && !p.extracted && Math.hypot(p.x - e.x, p.y - e.y) < 26).length;
+        const inZone = this.allPlayers().filter((p) => !p.dead && !p.extracted && Math.hypot(p.x - e.x, p.y - e.y) < (RULES.extract.radiusWaypoint ?? 26)).length;
         if (!this.solo && inZone >= 2) e.timer -= dt * 0.5; // squads speed it up a little
       }
-      if (t - e.startT >= e.timer) this.extractDone(e.id);
-    }
-    // portals
-    if (t >= this.nextPortal) {
-      this.nextPortal = t + 75 + this.hostRng.float(0, 25);
-      const players = this.livePlayers();
-      if (players.length) {
-        const p = this.hostRng.pick(players);
-        const spots = this.level.portalSpots.filter((s) => Math.hypot(s.x * TILE - p.x, s.y * TILE - p.y) < 22 * TILE && Math.hypot(s.x * TILE - p.x, s.y * TILE - p.y) > 6 * TILE);
-        const spot = spots.length ? this.hostRng.pick(spots) : (() => { const c = this.randomFloorFarFromPlayers(6, 22); return c ? { x: c[0], y: c[1] } : null; })();
-        if (spot) this.openPortal('po' + this.spawnCounter++, spot.x, spot.y, 20);
+      if (t - e.startT >= e.timer) {
+        if (e.type === 'hatch') this.closeHatch(e.id);
+        else this.extractDone(e.id);
       }
     }
-    for (const p of [...this.portals]) if (t > p.until) this.closePortal(p.id);
+    // portals disabled (nextPortal = Infinity); keep empty portals array
     // spawn director
     if (t >= this.nextSpawn) {
       const interval = Math.max(35, 90 - t / 12);
@@ -2044,6 +2465,7 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     if (t > RULES.raid.darkWarnFrom && t < RULES.raid.darkEndAt) this.objectiveText = `The dark closes in: ${Math.ceil(RULES.raid.darkEndAt - t)}s`;
+    else this.objectiveText = questHudText(this.quest) || '';
     if (t >= RULES.raid.darkEndAt && !this.darkEnded) {
       this.darkEnded = true;
       this.ev('end', {});
@@ -2070,10 +2492,11 @@ export default class RaidScene extends Phaser.Scene {
   // ------------------------------------------------------------ vision & lighting
   updateVision() {
     const me = this.me;
-    const miasmaMul = me.inMiasma ? 0.7 : 1;
-    const fov = (84 * Math.PI) / 180;
-    const range = me.visionRange * miasmaMul;
-    const halo = me.lightRadius * miasmaMul;
+    const miasmaMul = me.inMiasma ? (RULES.hazard?.miasmaVisionMul ?? 0.7) : 1;
+    const useCone = RULES.fog?.useViewCone !== false;
+    const fov = useCone ? (84 * Math.PI) / 180 : Math.PI * 2;
+    const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul;
+    const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul;
     const observer = me.dead && !this.solo ? this.spectateTarget() : me;
     this.vision.compute(observer.x, observer.y, observer === me ? me.aim : observer.aim || 0, fov, range, halo);
     // Reveal fog tiles
@@ -2123,7 +2546,7 @@ export default class RaidScene extends Phaser.Scene {
       li.setScale((l.r * 2) / 128);
       rt.erase(li, l.x + sx, l.y + sy);
     };
-    for (const l of this.staticLights) drawLight(l);
+    for (const l of this.staticLights) if (!l.dim) drawLight(l);
     for (const l of this.lights) if (l.r > 0) drawLight(l);
     for (const o of this.remote.values()) if (!o.dead && !o.extracted && (o.team === me.team || o.visible)) drawLight({ x: o.x, y: o.y, r: o.lightRadius * 1.1 });
     this.lights = this.lights.filter((l) => l.until > this.time_);

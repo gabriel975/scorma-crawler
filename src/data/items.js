@@ -169,7 +169,7 @@ const MELEE = [
   { id: 'melee_hammer', name: 'Breaker Maul', tier: 'epic', dmg: 44, swing: 0.7, range: 26, breach: 3.0, knock: 280, weight: 3.6, value: 620 },
   { id: 'melee_voidblade', name: 'Voidglass Edge', tier: 'legendary', dmg: 48, swing: 0.3, range: 28, breach: 2.4, knock: 180, weight: 1.2, value: 1400, element: 'void' },
 ];
-MELEE.forEach((m) => def({ type: 'melee', icon: 'w_melee', element: 'physical', desc: 'Fights and breaches sealed rooms. Hold F near a cracked wall.', ...m, stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock } }));
+MELEE.forEach((m) => def({ type: 'melee', icon: 'w_melee', element: 'physical', desc: 'Fights and forces jammed doors. Hold E near a jammed door; F still swings.', ...m, stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock } }));
 
 // ---------------------------------------------------------------- Tools (1 upgrade slot)
 const TOOLS = [
@@ -242,6 +242,7 @@ const CONSUMABLES = [
   { id: 'c_flare', name: 'Flare', tier: 'common', weight: 0.2, value: 20, stack: 6, use: { throw: 'flare' }, desc: 'Lights an area for 20s. Enemies investigate it.' },
   { id: 'c_antidote', name: 'Antidote', tier: 'uncommon', weight: 0.2, value: 50, stack: 4, use: { antidote: 30 }, desc: 'Immune to miasma for 30 seconds.' },
   { id: 'c_smoke', name: 'Smoke Bomb', tier: 'rare', weight: 0.4, value: 95, stack: 3, use: { throw: 'smoke' }, desc: 'Cloud that blocks sight for 10s.' },
+  { id: 'c_heartbloom', name: 'Heartbloom', tier: 'rare', weight: 0.35, value: 160, stack: 2, use: { healOverTime: 120, time: 60 }, desc: 'Blooming root nectar. Heals 2 HP per second for 60 seconds.' },
 ];
 CONSUMABLES.forEach((c) => def({ type: 'consumable', icon: `c_${c.id.slice(2)}`, ...c }));
 
@@ -257,6 +258,17 @@ const MATERIALS = [
   { id: 'mat_void', name: 'Void Essence', tier: 'epic', value: 120, desc: 'Looking at it for too long is not recommended.' },
 ];
 MATERIALS.forEach((m) => def({ type: 'material', icon: `mt_${m.id.slice(4)}`, weight: 0.15, stack: 20, ...m }));
+def({
+  id: 'quest_heart_seed',
+  type: 'material',
+  name: 'Heart Seed',
+  tier: 'rare',
+  icon: 'mt_heart_seed',
+  weight: 0.1,
+  value: 40,
+  stack: 3,
+  desc: 'A warm seed from a nest heart. Needed for Root rites — or crushed into Heartbloom nectar.',
+});
 
 // ---------------------------------------------------------------- Ammo
 const AMMO = [
@@ -271,6 +283,7 @@ AMMO.forEach((a) => def({ type: 'ammo', tier: 'common', icon: `a_${a.ammoType}`,
 // ---------------------------------------------------------------- Keys
 export const MAP_NAMES = { mines: 'Collapsing Mines', roots: 'Overgrown Roots', tombs: 'Ancient Tombs' };
 def({ id: 'key_vault', type: 'key', name: 'Vault Key', tier: 'epic', icon: 'key', weight: 0.1, value: 400, stack: 1, desc: 'Opens one vault room on its map. Keys are map-specific. Lost if you die carrying it.' });
+def({ id: 'key_hatch', type: 'key', name: 'Hatch Key', tier: 'uncommon', icon: 'key_hatch', weight: 0.1, value: 120, stack: 3, desc: 'Opens an escape hatch for 30 seconds; anyone can use it while open. Consumed on use.' });
 
 // ---------------------------------------------------------------- Gun mods
 const MODS = [

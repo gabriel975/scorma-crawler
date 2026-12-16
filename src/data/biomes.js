@@ -23,7 +23,7 @@ export const BIOMES = {
       water: '#1c2a33',
       miasma: '#6b8c3a',
     },
-    propSet: ['crate', 'barrel', 'minecart', 'lamp_post', 'scrap', 'rail'],
+    propSet: ['barrel', 'lamp_post', 'scrap', 'rail'],
   },
   roots: {
     id: 'roots',
@@ -49,7 +49,7 @@ export const BIOMES = {
       water: '#1a3a3a',
       miasma: '#9a7acb',
     },
-    propSet: ['mushroom', 'root', 'bones', 'pod', 'crate', 'glowshroom'],
+    propSet: ['mushroom', 'root', 'bones', 'pod', 'glowshroom'],
   },
   tombs: {
     id: 'tombs',
@@ -75,7 +75,7 @@ export const BIOMES = {
       water: '#1f1c33',
       miasma: '#7a4ac0',
     },
-    propSet: ['urn', 'sarcophagus', 'bones', 'pillar', 'candles', 'crate'],
+    propSet: ['pillar', 'bones', 'candles'],
   },
 };
 

@@ -39,8 +39,8 @@ const ROOM_SLIDERS = [
   ['roomMode.fillerWMax', 5, 14, 1],
   ['roomMode.fillerHMin', 4, 12, 1],
   ['roomMode.fillerHMax', 5, 14, 1],
-  ['roomMode.corridorWMin', 0, 3, 1],
-  ['roomMode.corridorWMax', 1, 4, 1],
+  ['roomMode.hallwayWidthMin', 1, 4, 1],
+  ['roomMode.hallwayWidthMax', 1, 5, 1],
   ['roomMode.wStraight', 0, 1, 0.05],
   ['roomMode.wL', 0, 1, 0.05],
   ['roomMode.wWinding', 0, 1, 0.05],
@@ -52,7 +52,11 @@ const ROOM_SLIDERS = [
   ['rooms.breach.countMin', 0, 5, 1],
   ['rooms.breach.countMax', 0, 6, 1],
   ['rooms.boss.radius', 4, 20, 1],
-  ['containers.base', 0, 60, 1],
+  ['containers.ammoPerMap', 0, 12, 1],
+  ['containers.mainSmallBase', 0, 30, 1],
+  ['containers.mainBigBase', 0, 30, 1],
+  ['containers.weaponChance', 0, 1, 0.05],
+  ['specialRoomChances.chanceEach', 0, 1, 0.05],
   ['enemies.nestDivisor', 1.5, 8, 0.1],
 ];
 
@@ -79,7 +83,7 @@ export function renderGenTab(root) {
   const canvas = el('canvas', { class: 'ed-preview' });
   const warnEl = el('div', { class: 'ed-muted', style: { color: '#e03b3b' } });
   const note = el('div', { class: 'ed-muted' },
-    'Caves (default) reproduces original maps. Rooms mode scatters preset + filler rooms and connects doorways. Host sends mode/params + preset rooms on multiplayer start.');
+    'Rooms is the default for all biomes (templates + hallways + quests). Caves remains available as a fallback. Host sends mode/params + preset rooms on multiplayer start.');
 
   function currentGen() {
     return deepMerge(GEN_DEFAULTS, getEditorState().gen || {});
@@ -124,37 +128,37 @@ export function renderGenTab(root) {
 
   function rebuildMode() {
     clear(modeRow);
-    const mode = currentGen().mode || 'caves';
+    const mode = currentGen().mode || 'rooms';
     modeRow.append(
-      btn('Caves (current)', () => {
-        setGenPatch({ mode: 'caves' });
-        rebuildMode();
-        rebuildSliders();
-        preview();
-      }, mode === 'caves' ? 'primary' : ''),
-      btn('Rooms', () => {
+      btn('Rooms (default)', () => {
         setGenPatch({ mode: 'rooms' });
         rebuildMode();
         rebuildSliders();
         preview();
       }, mode === 'rooms' ? 'primary' : ''),
+      btn('Caves (fallback)', () => {
+        setGenPatch({ mode: 'caves' });
+        rebuildMode();
+        rebuildSliders();
+        preview();
+      }, mode === 'caves' ? 'primary' : ''),
       el('span', { class: 'ed-muted' }, mode === 'rooms'
-        ? `Using ${getPresetRoomList().length} preset room(s) + fillers (min padding 2 solid rock)`
-        : 'Unchanged CA cave generator'),
+        ? `Templates + ${getPresetRoomList().length} editor preset(s); hallways 2–3 wide; spawn on edge`
+        : 'Legacy CA cave generator (editor option only)'),
     );
   }
 
   function rebuildSliders() {
     clear(slidersBox);
     const g = currentGen();
-    const mode = g.mode || 'caves';
+    const mode = g.mode || 'rooms';
     const list = mode === 'rooms' ? ROOM_SLIDERS : CAVE_SLIDERS;
     for (const [path, min, max, step] of list) {
       let val = getPath(g, path);
       if (path === 'map.ca.birthWall') val = Math.max(BIRTH_WALL_MIN, Math.min(BIRTH_WALL_MAX, val ?? BIRTH_WALL_MIN));
       if (path === 'roomMode.padding') val = Math.max(2, val ?? 4);
       const row = el('div', { class: 'ed-row' });
-      const lab = el('label', {}, path.replace(/^roomMode\./, ''));
+      const lab = el('label', {}, path.replace(/^roomMode\./, '').replace(/^containers\./, 'cont.').replace(/^specialRoomChances\./, 'special.'));
       const range = el('input', {
         type: 'range', min: String(min), max: String(max), step: String(step), value: String(val ?? min),
       });

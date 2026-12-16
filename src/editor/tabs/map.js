@@ -57,7 +57,6 @@ export function renderMapTab(root) {
       const issues = [];
       if (!(level.spawns || []).length) issues.push('no spawns');
       if (!(level.extracts || []).length) issues.push('no extracts');
-      if (!level.generator) issues.push('no generator (lift treated as powered)');
       warnEl.textContent = issues.length ? `Missing: ${issues.join(', ')}` : '';
     }
     function regen() {
@@ -76,10 +75,11 @@ export function renderMapTab(root) {
       if (placeMode === 'spawn') {
         level.spawns.push([tx, ty]);
         level.grid[ty * level.w + tx] = T.PAD;
-      } else if (placeMode === 'hatch' || placeMode === 'lift' || placeMode === 'waypoint') {
+      } else if (placeMode === 'hatch' || placeMode === 'waypoint') {
         level.extracts.push({ id: placeMode + level.extracts.length, type: placeMode, x: tx, y: ty });
-      } else if (placeMode === 'generator') level.generator = { x: tx, y: ty };
-      else if (placeMode === 'crate' || placeMode === 'chest') level.containers.push({ id: 'c' + level.containers.length, x: tx, y: ty, kind: placeMode });
+      } else if (['ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon'].includes(placeMode)) {
+        level.containers.push({ id: 'c' + level.containers.length, x: tx, y: ty, kind: placeMode });
+      }
       else if (placeMode === 'enemy') level.enemies.push({ id: 'e' + level.enemies.length, type: enemyType, x: tx, y: ty });
       else level.grid[ty * level.w + tx] = brush;
       drawLevel(canvas, level, 2);
@@ -110,7 +110,7 @@ export function renderMapTab(root) {
       el('div', { class: 'ed-row' }, ...BRUSH.filter(([n]) => n !== 'erase').map(([name, t]) => btn(name, () => { brush = t; placeMode = null; }))),
       el('h3', {}, 'Place'),
       el('div', { class: 'ed-row' },
-        ...['spawn', 'hatch', 'lift', 'waypoint', 'generator', 'crate', 'chest', 'enemy'].map((m) => btn(m, () => { placeMode = m; })),
+        ...['spawn', 'hatch', 'waypoint', 'ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon', 'enemy'].map((m) => btn(m, () => { placeMode = m; })),
         enemySel,
       ),
       canvas,
@@ -128,7 +128,6 @@ export function renderMapTab(root) {
           const issues = [];
           if (!(level.spawns || []).length) issues.push('spawns');
           if (!(level.extracts || []).length) issues.push('extracts');
-          if (!level.generator) issues.push('generator');
           if (issues.length && !confirm(`Map is missing ${issues.join(', ')}. Play anyway?`)) return;
           if (!(level.spawns || []).length) { alert('Need at least one spawn to play.'); return; }
           app.startRaid({
@@ -161,7 +160,7 @@ export function renderMapTab(root) {
         room.doors = room.doors.filter((d) => !(d.x === tx && d.y === ty));
         room.doors.push({ x: tx, y: ty, dir });
         room.grid[ty * room.w + tx] = T.FLOOR;
-      } else if (placeMode === 'crate' || placeMode === 'chest') {
+      } else if (['ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon'].includes(placeMode)) {
         room.containers = room.containers.filter((c) => !(c.x === tx && c.y === ty));
         room.containers.push({ x: tx, y: ty, kind: placeMode });
         room.grid[ty * room.w + tx] = T.FLOOR;
@@ -171,7 +170,7 @@ export function renderMapTab(root) {
         room.grid[ty * room.w + tx] = T.FLOOR;
       } else if (placeMode === 'prop') {
         room.props = room.props.filter((p) => !(p.x === tx && p.y === ty));
-        room.props.push({ x: tx, y: ty, kind: 'crate' });
+        room.props.push({ x: tx, y: ty, kind: 'barrel' });
         room.grid[ty * room.w + tx] = T.FLOOR;
       } else if (placeMode === 'spawn') {
         room.spawns = room.spawns.filter((s) => !(s[0] === tx && s[1] === ty));
@@ -213,21 +212,26 @@ export function renderMapTab(root) {
     }
 
     body.append(
-      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Erase = outside). Doorways only on edges. Weights feed Rooms gen mode.'),
+      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Erase = outside). Doorways only on edges. Set roomType so presets feed the same template system as built-ins (spawn, waypoint, hatch, specials, normal…).'),
       el('div', { class: 'ed-row' },
         roomNameIn,
         fieldRow('W', numInput(room.w, (n) => { resizeRoom(Math.max(3, n | 0), room.h); paintRoom(); refreshMeta(); })),
         fieldRow('H', numInput(room.h, (n) => { resizeRoom(room.w, Math.max(3, n | 0)); paintRoom(); refreshMeta(); })),
         btn('Clear', () => { room = blankRoom(room.w, room.h); paintRoom(); }),
       ),
+      fieldRow('roomType', (() => {
+        const types = ['normal', 'spawn', 'waypoint', 'hatch', 'vault', 'breach', 'boss', 'ammo_depot', 'collapsed_shaft', 'foreman_office', 'nest_chamber', 'glowshroom_grotto', 'overgrown_armory', 'heart_tree', 'crypt_candles', 'offering_altar', 'reliquary', 'power_switch', 'seal_plate', 'plaque'];
+        const sel = el('select', { onChange: (e) => { room.roomType = e.target.value; } },
+          ...types.map((t) => el('option', { value: t, ...(room.roomType === t ? { selected: 'selected' } : {}) }, t)));
+        return sel;
+      })()),
       el('h3', {}, 'Brush'),
       el('div', { class: 'ed-row' }, ...BRUSH.map(([name, t]) => btn(name, () => { brush = t; placeMode = null; }))),
       el('h3', {}, 'Markers'),
       el('div', { class: 'ed-row' },
         btn('Doorway', () => { placeMode = 'door'; }, 'primary'),
         btn('Spawn', () => { placeMode = 'spawn'; }),
-        btn('Crate', () => { placeMode = 'crate'; }),
-        btn('Chest', () => { placeMode = 'chest'; }),
+        ...['ammo', 'main_small', 'main_big', 'weapon'].map((m) => btn(m, () => { placeMode = m; })),
         btn('Enemy', () => { placeMode = 'enemy'; }),
         enemySel,
         btn('Prop', () => { placeMode = 'prop'; }),
@@ -259,6 +263,7 @@ export function renderMapTab(root) {
     next.enemies = (room.enemies || []).filter((e) => e.x < w && e.y < h);
     next.spawns = (room.spawns || []).filter((s) => s[0] < w && s[1] < h);
     next.biomeWeights = room.biomeWeights;
+    next.roomType = room.roomType || 'normal';
     next.countMin = room.countMin;
     next.countMax = room.countMax;
     next.allowRotate = room.allowRotate;
@@ -335,7 +340,7 @@ function blankRoom(w, h) {
   for (let x = 0; x < w; x++) { grid[x] = T.WALL; grid[(h - 1) * w + x] = T.WALL; }
   for (let y = 0; y < h; y++) { grid[y * w] = T.WALL; grid[y * w + w - 1] = T.WALL; }
   return {
-    name: 'room', w, h, grid,
+    name: 'room', roomType: 'normal', w, h, grid,
     doors: [], containers: [], props: [], enemies: [], spawns: [],
     biomeWeights: { mines: 1, roots: 1, tombs: 1 },
     countMin: 0, countMax: 2,
@@ -345,7 +350,7 @@ function blankRoom(w, h) {
 
 function serializeRoom(room) {
   return {
-    name: room.name, w: room.w, h: room.h,
+    name: room.name, roomType: room.roomType || 'normal', w: room.w, h: room.h,
     grid: encodeGrid(room.grid),
     doors: room.doors || [],
     containers: room.containers || [],

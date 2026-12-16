@@ -23,7 +23,7 @@ export function renderSpawnerTab(root) {
     ...Object.keys(BOSSES || {}).filter((k) => !ENEMIES[k]).map((k) => el('option', { value: k }, `boss:${k}`)),
   );
   const itemSel = el('select', {}, ...Object.keys(ITEMS).slice(0, 200).map((k) => el('option', { value: k }, k)));
-  const propSel = el('select', {}, ...'crate,barrel,bones,mushroom,glowshroom,urn,pillar,candles,minecart,scrap,root,pod,lamp_post,rail'.split(',').map((k) => el('option', { value: k }, k)));
+  const propSel = el('select', {}, ...'barrel,bones,mushroom,glowshroom,pillar,candles,scrap,root,pod,lamp_post,rail'.split(',').map((k) => el('option', { value: k }, k)));
 
   const cursor = () => {
     const p = s.input.activePointer;
@@ -71,9 +71,7 @@ export function renderSpawnerTab(root) {
       s.spawnPickup?.({ x: c.x, y: c.y, item: makeItem(itemSel.value) });
     })),
     el('div', { class: 'ed-row' },
-      btn('Crate', () => placeContainer('crate')),
-      btn('Chest', () => placeContainer('chest')),
-      btn('Locked chest', () => placeContainer('chest_locked')),
+      ...['ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon'].map((k) => btn(k, () => placeContainer(k))),
     ),
     el('div', { class: 'ed-row' }, propSel, btn('Place prop', () => {
       const c = cursor();
@@ -104,8 +102,11 @@ export function renderSpawnerTab(root) {
     const id = 'edc' + Date.now();
     const wx = c.tx * TILE + 8;
     const wy = c.ty * TILE + 8;
-    const tex = kind === 'crate' ? 'crate' : 'chest';
-    const sprite = s.propGroup?.create(wx, wy, tex, kind === 'chest_locked' ? 2 : 0);
+    const tex = ({
+      ammo: 'cont_ammo', main_small: 'cont_main_small', main_big: 'cont_main_big',
+      breach: 'cont_breach', vault: 'cont_vault', weapon: 'cont_weapon',
+    })[kind] || 'cont_main_big';
+    const sprite = s.propGroup?.create(wx, wy, tex);
     if (sprite) { sprite.body?.setSize(14, 12)?.setOffset(1, 4); sprite.refreshBody?.(); }
     s.containers.set(id, { id, x: c.tx, y: c.ty, kind, wx, wy, sprite, opened: false });
   }

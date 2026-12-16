@@ -4,18 +4,22 @@
 
 export const GEN_DEFAULTS = {
   // 'caves' reproduces the original CA generator. 'rooms' uses preset + filler rooms.
-  mode: 'caves',
+  mode: 'rooms',
   roomMode: {
     // Keep defaults sparse enough that rooms stay visually distinct (solid rock between them).
-    roomCount: 6,
+    roomCount: 12,
     padding: 4,
     placeTries: 240,
     fillerWMin: 5,
     fillerWMax: 9,
     fillerHMin: 5,
     fillerHMax: 8,
+    // Desired hallway tile width (full width). rooms.js currently reads corridorW* as carve radius
+    // (diameter ≈ 2*r+1), so corridorW 1 → width 3 until generators map hallwayWidth → radius.
+    hallwayWidthMin: 2,
+    hallwayWidthMax: 3,
     corridorWMin: 1,
-    corridorWMax: 2,
+    corridorWMax: 1,
     wStraight: 0.35,
     wL: 0.4,
     wWinding: 0.25,
@@ -97,21 +101,23 @@ export const GEN_DEFAULTS = {
     pickTries: 600,
     fallbackOpen: 0.7,
     fallbackMinOther: 8,
-    waypoint: { minSpawn: 34, minOther: 30, open: 0.85 },
-    lift: { minSpawn: 30, minOther: 24, open: 0.85 },
+    waypoint: { count: 1, minSpawn: 34, minOther: 30, open: 0.85 },
     hatch: { minSpawn: 22, minOther: 16, open: 0.7 },
-    generator: { minOther: 18, open: 0.8 },
-    portalSpots: { count: 14, minOther: 10, open: 0.85, tries: 200 },
   },
   containers: {
-    base: 22,
-    perSize: 8, // count = round(base + size / perSize)
-    minDist: 6,
+    ammoPerMap: 3,
+    mainSmallBase: 8,
+    mainBigBase: 10,
+    weaponChance: 0.35,
+    minDist: 5,
     minTaken: 4,
     openMin: 0.5,
     openMax: 0.95,
+    // Legacy cave/rooms placement knobs (crate/chest kinds) until remapped to new container kinds.
+    base: 22,
+    perSize: 8,
     crateChance: 0.55,
-    chestChance: 0.85, // cumulative: crate < crateChance, chest < chestChance, else locked
+    chestChance: 0.85,
     vaultQuality: 2,
     breachQuality: 1,
     breachChestChance: 0.5,
@@ -138,6 +144,9 @@ export const GEN_DEFAULTS = {
   lore: { count: 3, minSpawn: 12, minContainer: 2, minProp: 1 },
   miasma: { samples: 200 },
   pick: { defaultTries: 400, opennessDefaultR: 2 },
+  specialRoomChances: {
+    chanceEach: 1,
+  },
 };
 
 export function deepMerge(base, over) {

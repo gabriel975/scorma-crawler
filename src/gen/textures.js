@@ -234,10 +234,13 @@ export function bakeAllTextures(scene) {
     candles: S.CANDLES, sarcophagus: S.SARCOPHAGUS, minecart: S.MINECART, scrap: S.SCRAP, root: S.ROOT, pod: S.POD, lamp_post: S.LAMP_POST, rail: S.RAIL,
     generator: S.GENERATOR, lift: S.LIFT, hatch: S.HATCH, gate: S.GATE, vault_door: S.VAULT_DOOR, stone_wall: S.STONE_WALL, trap: S.TRAP, flare: S.FLARE,
     thorn_zone: S.THORN_ZONE, lorepage: S.LOREPAGE, key_item: S.KEY_ITEM, credit_icon: S.CREDIT_ICON, pickup_bag: S.PICKUP_BAG, cracked_wall: S.CRACKED_WALL,
+    cont_ammo: S.CONT_AMMO, cont_main_small: S.CONT_MAIN_SMALL, cont_main_big: S.CONT_MAIN_BIG,
+    cont_breach: S.CONT_BREACH, cont_vault: S.CONT_VAULT, cont_weapon: S.CONT_WEAPON, jammed_door: S.JAMMED_DOOR,
   };
   for (const [k, rows] of Object.entries(props)) bakeSprite(scene, k, rows);
   bakeSheet(scene, 'chest', [S.CHEST_CLOSED, S.CHEST_OPEN, S.CHEST_LOCKED], 16, 16);
   bakeSheet(scene, 'portal', S.PORTAL_FRAMES, 24, 24);
+  bakeSheet(scene, 'cont_glint', S.CONT_GLINT, 16, 16);
 
   // Held weapons
   for (const [k, rows] of Object.entries(S.HELD)) bakeSprite(scene, `held_${k}`, rows);
@@ -270,6 +273,7 @@ export function bakeAllTextures(scene) {
   };
   anim('portal_spin', 'portal', 3, 8);
   anim('burn_anim', 'burn', 3, 10);
+  anim('cont_glint', 'cont_glint', 3, 6);
 }
 
 // ---------- DOM icons (data URLs) ----------
