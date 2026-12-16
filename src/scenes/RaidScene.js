@@ -1890,8 +1890,13 @@ export default class RaidScene extends Phaser.Scene {
     for (const r of this.remote.values()) r.update(dt);
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
-      if (this.isAuthority && !this.editor?.pauseAi) e.update(dt);
-      else if (!this.isAuthority) e.netUpdate(dt);
+      if (this.isAuthority && this.editor?.pauseAi) {
+        // Zero velocity while paused so enemies don't keep sliding from last moveToward.
+        e.sprite?.body?.setVelocity?.(0, 0);
+        continue;
+      }
+      if (this.isAuthority) e.update(dt);
+      else e.netUpdate(dt);
     }
     for (const b of this.burns) {
       b.t -= dt;

@@ -34,9 +34,9 @@ export function numInput(value, onChange, { min, max, step } = {}) {
   return i;
 }
 
-export function textInput(value, onChange) {
+export function textInput(value, onChange, { live = false } = {}) {
   const i = el('input', { type: 'text', value: value ?? '' });
-  i.addEventListener('change', () => onChange(i.value));
+  i.addEventListener(live ? 'input' : 'change', () => onChange(i.value));
   return i;
 }
 

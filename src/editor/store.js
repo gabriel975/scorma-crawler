@@ -1,25 +1,31 @@
 // Override layer: path-based JSON patches against shipped defaults, plus maps/textures/ui.
 import { GEN_DEFAULTS, deepMerge } from '../data/genParams.js';
 import { RULES_DEFAULTS, applyRulesOverrides, resetRulesLive } from '../data/rules.js';
+import { rebuildDerivedItems } from '../data/items.js';
+import { ensureGridArray } from './gridCodec.js';
 
 export const EDITOR_SAVE_KEY = 'scorma.editor.v1';
 export const EDITOR_VERSION = 1;
-export const GAME_COMMIT = '93b2820+preset-rooms';
+// Injected at build time from git / GITHUB_SHA (see vite.config.js).
+export const GAME_COMMIT = import.meta.env?.VITE_GAME_COMMIT || 'dev';
+
+const KNOWN_CSS_VARS = ['--bg', '--panel', '--panel2', '--panel3', '--line', '--text', '--muted', '--gold', '--red', '--green', '--blue', '--purple'];
 
 const EMPTY = () => ({
   version: EDITOR_VERSION,
   gameCommit: GAME_COMMIT,
-  data: {}, // path -> value, e.g. "enemies.zombie.hp": 80
-  rules: {}, // deep partial of RULES_DEFAULTS
-  gen: {}, // deep partial of GEN_DEFAULTS (includes mode / roomMode)
-  maps: {}, // name -> hand-built level payload
-  presetRooms: {}, // name -> room template (grid, doors, weights, …)
-  textures: {}, // textureKey -> PNG data URL
-  ui: { cssVars: {}, styles: {} }, // styles: selector -> { css prop: value, text?: string }
+  data: {},
+  rules: {},
+  gen: {},
+  maps: {},
+  presetRooms: {},
+  textures: {}, // key -> dataUrl string OR { dataUrl, frames: [{name,x,y,w,h}] }
+  ui: { cssVars: {}, styles: {} },
 });
 
 let state = EMPTY();
 const listeners = new Set();
+let knownCssVars = new Set(KNOWN_CSS_VARS);
 
 export function getEditorState() {
   return state;
@@ -67,7 +73,10 @@ export function setDataPatch(path, value) {
 }
 
 export function resetDataPath(path) {
-  delete state.data[path];
+  // Prefix reset: exact path and all children
+  for (const k of Object.keys(state.data)) {
+    if (k === path || k.startsWith(path + '.')) delete state.data[k];
+  }
   saveEditorState();
   applyDataPatches();
 }
@@ -133,20 +142,31 @@ export function getPresetRooms() {
   return Object.keys(rooms).length ? structuredClone(rooms) : null;
 }
 
-/** Array form for the generator. */
 export function getPresetRoomList() {
-  return Object.values(state.presetRooms || {});
+  return Object.values(state.presetRooms || {}).map((p) => {
+    const out = structuredClone(p);
+    out.grid = ensureGridArray(out.grid, (out.w || 0) * (out.h || 0));
+    return out;
+  });
 }
 
-export function setTextureOverride(key, dataUrl) {
-  if (!dataUrl) delete state.textures[key];
-  else state.textures[key] = dataUrl;
+/** Store texture override; frames optional (spritesheet frame rects). */
+export function setTextureOverride(key, dataUrlOrObj, frames = null) {
+  if (!dataUrlOrObj) delete state.textures[key];
+  else if (typeof dataUrlOrObj === 'object') state.textures[key] = dataUrlOrObj;
+  else if (frames && frames.length) state.textures[key] = { dataUrl: dataUrlOrObj, frames };
+  else state.textures[key] = dataUrlOrObj;
   saveEditorState();
 }
 
 export function setUiCssVar(name, value) {
-  if (value == null || value === '') delete state.ui.cssVars[name];
-  else state.ui.cssVars[name] = value;
+  const key = name.startsWith('--') ? name : `--${name}`;
+  knownCssVars.add(key);
+  if (value == null || value === '') delete state.ui.cssVars[key];
+  else state.ui.cssVars[key] = value;
+  // Also clear bare name if present
+  delete state.ui.cssVars[name];
+  if (value != null && value !== '') state.ui.cssVars[key] = value;
   saveEditorState();
   applyUiOverrides();
 }
@@ -162,7 +182,6 @@ export function getGenOverrides() {
   return state.gen && Object.keys(state.gen).length ? structuredClone(state.gen) : null;
 }
 
-/** Pack sent on multiplayer start so clients regenerate the same rooms-mode map. */
 export function getNetGenPayload() {
   return {
     genOverrides: getGenOverrides(),
@@ -179,13 +198,16 @@ let dataRoots = null;
 
 export function registerDataRoots(roots) {
   dataRoots = roots;
-  // Keep pristine clones for reset
   for (const [k, v] of Object.entries(roots)) {
+    if (k.startsWith('__pristine_')) continue;
     if (!roots[`__pristine_${k}`]) roots[`__pristine_${k}`] = structuredClone(v);
   }
+  // Re-apply any loaded patches now that roots exist
+  applyDataPatches();
 }
 
 function setByPath(obj, path, value) {
+  if (!path) return;
   const parts = path.split('.');
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -196,25 +218,42 @@ function setByPath(obj, path, value) {
   cur[parts[parts.length - 1]] = value;
 }
 
-function deepAssign(target, source) {
-  if (!source || typeof source !== 'object') return;
-  for (const [k, v] of Object.entries(source)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object' && !Array.isArray(target[k])) {
-      deepAssign(target[k], v);
-    } else target[k] = structuredClone(v);
+/** Restore defaults in place so shared object identity (LORE entries, NODES, …) is preserved. */
+function restoreInPlace(target, pristine) {
+  if (pristine == null || typeof pristine !== 'object') return;
+  if (Array.isArray(target) && Array.isArray(pristine)) {
+    const n = Math.min(target.length, pristine.length);
+    for (let i = 0; i < n; i++) {
+      if (target[i] && typeof target[i] === 'object' && pristine[i] && typeof pristine[i] === 'object') {
+        restoreInPlace(target[i], pristine[i]);
+      } else target[i] = structuredClone(pristine[i]);
+    }
+    return;
+  }
+  if (Array.isArray(target) || Array.isArray(pristine)) return;
+  for (const key of Object.keys(target)) {
+    if (!(key in pristine)) delete target[key];
+  }
+  for (const [key, val] of Object.entries(pristine)) {
+    if (val && typeof val === 'object') {
+      if (target[key] && typeof target[key] === 'object' && Array.isArray(target[key]) === Array.isArray(val)) {
+        restoreInPlace(target[key], val);
+      } else {
+        target[key] = structuredClone(val);
+      }
+    } else {
+      target[key] = val;
+    }
   }
 }
 
 export function applyDataPatches() {
   if (!dataRoots) return;
-  // Restore pristine then re-apply
   for (const [k, v] of Object.entries(dataRoots)) {
     if (k.startsWith('__pristine_')) continue;
     const pristine = dataRoots[`__pristine_${k}`];
     if (!pristine) continue;
-    // clear keys
-    for (const key of Object.keys(v)) delete v[key];
-    deepAssign(v, structuredClone(pristine));
+    restoreInPlace(v, structuredClone(pristine));
   }
   for (const [path, value] of Object.entries(state.data)) {
     const rootKey = path.split('.')[0];
@@ -222,13 +261,21 @@ export function applyDataPatches() {
     if (!root) continue;
     setByPath(root, path.slice(rootKey.length + 1), structuredClone(value));
   }
+  // Gun/magic/kit defs are built once at module load — rebuild from patched type tables.
+  try { rebuildDerivedItems(); } catch (e) { console.warn(e); }
 }
 
 export function applyUiOverrides() {
   const root = document.documentElement;
-  // reset known vars by clearing inline, then reapply
+  // Track every var we've ever set so Reset all can clear them
+  for (const k of Object.keys(state.ui.cssVars || {})) {
+    knownCssVars.add(k.startsWith('--') ? k : `--${k}`);
+  }
+  // Clear all known inline CSS vars, then reapply current overrides
+  for (const k of knownCssVars) root.style.removeProperty(k);
   for (const [k, v] of Object.entries(state.ui.cssVars || {})) {
-    root.style.setProperty(k.startsWith('--') ? k : `--${k}`, v);
+    const name = k.startsWith('--') ? k : `--${k}`;
+    root.style.setProperty(name, v);
   }
   let styleEl = document.getElementById('scorma-editor-ui-overrides');
   if (!styleEl) {
@@ -244,25 +291,125 @@ export function applyUiOverrides() {
       .join(' ');
     if (body) rules.push(`${sel} { ${body} }`);
     if (props.text != null) {
-      document.querySelectorAll(sel).forEach((el) => {
-        if (el.childElementCount === 0) el.textContent = props.text;
-      });
+      try {
+        document.querySelectorAll(sel).forEach((el) => {
+          if (el.childElementCount === 0) el.textContent = props.text;
+        });
+      } catch (e) { /* invalid selector */ }
     }
   }
   styleEl.textContent = rules.join('\n');
 }
 
+function texturePayload(entry) {
+  if (!entry) return null;
+  if (typeof entry === 'string') return { dataUrl: entry, frames: null };
+  return { dataUrl: entry.dataUrl, frames: entry.frames || null };
+}
+
+/**
+ * Update textures in place without textures.remove() (which breaks live GL refs).
+ * Preserves / re-adds spritesheet frames when provided or already present.
+ */
 export function applyTextureOverrides(scene) {
   if (!scene?.textures) return;
-  for (const [key, dataUrl] of Object.entries(state.textures || {})) {
-    if (!dataUrl) continue;
+  for (const [key, raw] of Object.entries(state.textures || {})) {
+    const payload = texturePayload(raw);
+    if (!payload?.dataUrl) continue;
     const img = new Image();
     img.onload = () => {
-      if (scene.textures.exists(key)) scene.textures.remove(key);
-      scene.textures.addImage(key, img);
+      try {
+        updateTextureInPlace(scene, key, img, payload.frames);
+      } catch (e) {
+        console.warn('applyTextureOverrides failed for', key, e);
+      }
     };
-    img.src = dataUrl;
+    img.onerror = () => console.warn('texture load failed', key);
+    img.src = payload.dataUrl;
   }
+}
+
+function captureFrames(tex) {
+  const frames = [];
+  if (!tex?.getFrameNames) return frames;
+  for (const name of tex.getFrameNames()) {
+    if (name === '__BASE' || name === '__MISSING') continue;
+    const f = tex.get(name);
+    if (!f) continue;
+    frames.push({
+      name: String(name),
+      x: f.cutX ?? f.x ?? 0,
+      y: f.cutY ?? f.y ?? 0,
+      w: f.cutWidth ?? f.width ?? 0,
+      h: f.cutHeight ?? f.height ?? 0,
+    });
+  }
+  return frames;
+}
+
+function updateTextureInPlace(scene, key, img, savedFrames) {
+  if (!scene.textures.exists(key)) {
+    const tex = scene.textures.addImage(key, img);
+    if (savedFrames?.length && tex) {
+      for (const f of savedFrames) {
+        if (!tex.has(f.name)) tex.add(f.name, 0, f.x, f.y, f.w, f.h);
+      }
+    }
+    return;
+  }
+  const tex = scene.textures.get(key);
+  const existingFrames = captureFrames(tex);
+  const frames = (savedFrames && savedFrames.length) ? savedFrames : existingFrames;
+  const src = tex.getSourceImage?.() || tex.source?.[0]?.image;
+
+  if (src && typeof src.getContext === 'function') {
+    // CanvasTexture / canvas-backed: draw into existing canvas, refresh GL
+    if (src.width !== img.width || src.height !== img.height) {
+      try {
+        if (typeof tex.setSize === 'function') tex.setSize(img.width, img.height);
+        else { src.width = img.width; src.height = img.height; }
+      } catch (e) { /* keep size */ }
+    }
+    const ctx = src.getContext('2d');
+    ctx.clearRect(0, 0, src.width, src.height);
+    ctx.drawImage(img, 0, 0);
+    if (tex.source?.[0]?.update) tex.source[0].update();
+    if (typeof tex.refresh === 'function') tex.refresh();
+  } else {
+    // Image-backed: swap source image without remove(), then refresh
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    const source = tex.source?.[0];
+    if (source) {
+      source.image = canvas;
+      source.width = canvas.width;
+      source.height = canvas.height;
+      if (source.update) source.update();
+    }
+    if (typeof tex.setSize === 'function') tex.setSize(canvas.width, canvas.height);
+    if (typeof tex.refresh === 'function') tex.refresh();
+  }
+
+  // Ensure spritesheet frames still exist (addImage path historically dropped them)
+  for (const f of frames) {
+    if (!f.w || !f.h) continue;
+    if (!tex.has(f.name)) tex.add(f.name, 0, f.x, f.y, f.w, f.h);
+    else {
+      try {
+        const fr = tex.get(f.name);
+        if (fr?.setSize) fr.setSize(f.w, f.h, f.x, f.y);
+      } catch (e) { /* ignore */ }
+    }
+  }
+}
+
+/** Snapshot current Phaser texture frames for a key (used when saving pixel overrides). */
+export function getTextureFrames(scene, key) {
+  if (!scene?.textures?.exists(key)) return null;
+  const frames = captureFrames(scene.textures.get(key));
+  return frames.length ? frames : null;
 }
 
 export function applyAllOverrides() {
@@ -273,7 +420,7 @@ export function applyAllOverrides() {
 }
 
 export function exportOverrides() {
-  const payload = {
+  return {
     ...state,
     version: EDITOR_VERSION,
     gameCommit: GAME_COMMIT,
@@ -281,7 +428,6 @@ export function exportOverrides() {
     paths: Object.keys(state.data),
     note: 'Self-describing patches. data paths like enemies.zombie.hp map onto src/data/*.js; rules.* → src/data/rules.js; gen.* → src/data/genParams.js.',
   };
-  return payload;
 }
 
 export function exportJsonText() {
@@ -320,4 +466,43 @@ export function downloadOverrides() {
   a.download = `scorma-editor-${Date.now()}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+/** Build a stable CSS selector for a #ui descendant (nth-of-type path). */
+export function stableUiSelector(el) {
+  const uiRoot = document.getElementById('ui');
+  if (!uiRoot || !el || !uiRoot.contains(el)) return null;
+  if (el === uiRoot) return '#ui';
+  const parts = [];
+  let cur = el;
+  while (cur && cur !== uiRoot) {
+    const parent = cur.parentElement;
+    if (!parent) break;
+    const tag = cur.tagName.toLowerCase();
+    const siblings = [...parent.children].filter((c) => c.tagName === cur.tagName);
+    const idx = siblings.indexOf(cur) + 1;
+    parts.unshift(`${tag}:nth-of-type(${idx})`);
+    cur = parent;
+  }
+  return `#ui > ${parts.join(' > ')}`;
+}
+
+/** Re-apply text overrides whenever #ui DOM changes. */
+let uiObserver = null;
+export function ensureUiMutationObserver() {
+  if (uiObserver) return;
+  const uiRoot = document.getElementById('ui');
+  if (!uiRoot) return;
+  uiObserver = new MutationObserver(() => {
+    const styles = state.ui?.styles || {};
+    for (const [sel, props] of Object.entries(styles)) {
+      if (props.text == null) continue;
+      try {
+        document.querySelectorAll(sel).forEach((node) => {
+          if (node.childElementCount === 0) node.textContent = props.text;
+        });
+      } catch (e) { /* ignore */ }
+    }
+  });
+  uiObserver.observe(uiRoot, { childList: true, subtree: true });
 }

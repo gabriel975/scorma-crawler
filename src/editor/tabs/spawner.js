@@ -48,6 +48,9 @@ export function renderSpawnerTab(root) {
       }),
       btn(s.editor.pauseAi ? 'AI: paused' : 'Pause AI', (e) => {
         s.editor.pauseAi = !s.editor.pauseAi;
+        if (s.editor.pauseAi) {
+          for (const en of s.enemies.values()) en.sprite?.body?.setVelocity?.(0, 0);
+        }
         e.target.textContent = s.editor.pauseAi ? 'AI: paused' : 'Pause AI';
       }),
     ),

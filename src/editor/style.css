@@ -46,4 +46,4 @@
 #scorma-editor canvas.ed-preview { width: 100%; image-rendering: pixelated; background: #0b0a0e; border: 1px solid #3a3546; cursor: crosshair; }
 #scorma-editor h3 { margin: 10px 0 6px; color: #ffd35a; font-size: 12px; letter-spacing: 1px; }
 #scorma-editor .ed-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#scorma-editor-pick { outline: 2px solid #ffd35a !important; }
+#scorma-editor-pick, [data-ed-pick] { outline: 2px solid #ffd35a !important; }

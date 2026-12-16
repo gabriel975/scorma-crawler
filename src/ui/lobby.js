@@ -132,7 +132,8 @@ export function showLobby(mode, code = '') {
   const name = save.data.name;
   const p = mode === 'host' ? net.host(name) : net.join(code, name);
   p.then(() => render()).catch((err) => {
-    status = `Could not connect: ${err?.message || err}. ${mode === 'join' ? 'Check the code and that the host is still in the lobby, then try again.' : 'The PeerJS broker may be unreachable — try again in a moment.'}`;
+    const detail = String(err?.message || err || 'unknown error').replace(/[.!?\s]+$/u, '');
+    status = `Could not connect: ${detail}. ${mode === 'join' ? 'Check the code and that the host is still in the lobby, then try again.' : 'The PeerJS broker may be unreachable — try again in a moment.'}`;
     render();
   });
 }

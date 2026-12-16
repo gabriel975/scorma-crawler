@@ -1,9 +1,25 @@
 import { defineConfig } from 'vite';
+import { execSync } from 'node:child_process';
+
+function resolveGameCommit() {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  if (process.env.VITE_GAME_COMMIT) return process.env.VITE_GAME_COMMIT;
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+  } catch (e) {
+    return 'dev';
+  }
+}
+
+const GAME_COMMIT = resolveGameCommit();
 
 // GitHub Pages serves the game from https://gabriel975.github.io/scorma-crawler/, so every
 // asset URL is prefixed with the repo name. The same base is used in dev and preview.
 export default defineConfig({
   base: '/scorma-crawler/',
+  define: {
+    'import.meta.env.VITE_GAME_COMMIT': JSON.stringify(GAME_COMMIT),
+  },
   build: {
     target: 'es2019',
     assetsInlineLimit: 0,

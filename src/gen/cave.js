@@ -15,8 +15,17 @@ const FAMILY_TYPES = {
   cultists: ['cult_gunner', 'cult_gunner', 'cult_caster'],
 };
 
+/** Minimum safe CA birthWall — values ≤4 tend to seal the map. */
+export const BIRTH_WALL_MIN = 5;
+export const BIRTH_WALL_MAX = 7;
+
 export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides = null, presetRooms = null }) {
-  const G = resolveGen(genOverrides);
+  // Always clone so clamp / roomMode never mutate GEN_DEFAULTS (caves parity).
+  const G = resolveGen(genOverrides || {});
+  // Clamp unsafe CA knobs (defaults stay at 5 — clamp is a no-op for shipped values).
+  if (G.map?.ca && typeof G.map.ca.birthWall === 'number') {
+    G.map.ca.birthWall = Math.max(BIRTH_WALL_MIN, Math.min(BIRTH_WALL_MAX, G.map.ca.birthWall));
+  }
   if ((G.mode || 'caves') === 'rooms') {
     return generateRoomsLevel({ seed, biome, hasBoss, players, G, presets: presetRooms || [] });
   }
@@ -112,7 +121,19 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
   }
   regs = regions();
   for (let i = 1; i < regs.length; i++) for (const [x, y] of regs[i]) grid[idx(x, y)] = T.WALL;
-  const floorCells = regs[0];
+  let genWarning = null;
+  const minFloor = Math.max(48, Math.floor(W * H * 0.02));
+  if (!regs.length || !regs[0] || regs[0].length < minFloor) {
+    genWarning = 'Cave too closed (floor region too small). Raise birthWall toward 5–7 or lower biome fill / border.';
+    // Fallback chamber so spawns/extracts always land on reachable floor (defaults never hit this).
+    const cx = Math.floor(W / 2);
+    const cy = Math.floor(H / 2);
+    for (let y = cy - 10; y <= cy + 10; y++)
+      for (let x = cx - 10; x <= cx + 10; x++)
+        if (inb(x, y) && x > 1 && y > 1 && x < W - 2 && y < H - 2) grid[idx(x, y)] = T.FLOOR;
+    regs = regions();
+  }
+  const floorCells = regs[0] || [];
 
   const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   const farFrom = (pts, minD) => (c) => pts.every((p) => dist2(p, c) >= minD * minD);
@@ -417,5 +438,9 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     }
   }
 
-  return { w: W, h: H, grid, spawns, rooms, extracts, generator, portalSpots, containers, props, enemies, lore, miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] }, seed };
+  return {
+    w: W, h: H, grid, spawns, rooms, extracts, generator, portalSpots, containers, props, enemies, lore,
+    miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] }, seed,
+    genWarning,
+  };
 }

@@ -53,40 +53,43 @@ export const GUN_TYPES = {
   },
 };
 
-for (const [gunType, g] of Object.entries(GUN_TYPES)) {
-  T.forEach((tier, i) => {
-    const m = tierMul(tier);
-    def({
-      id: `gun_${gunType}_${i}`,
-      type: 'gun',
-      gunType,
-      name: g.names[i],
-      tier,
-      icon: g.icon,
-      weight: g.base.weight,
-      value: Math.round(g.base.value * tierVal(tier)),
-      slots: g.slots,
-      sfx: g.sfx,
-      element: g.base.element || 'physical',
-      stats: {
-        ...g.base,
-        dmg: Math.round(g.base.dmg * m),
-        mag: Math.round(g.base.mag * (1 + i * 0.12)),
-        reload: +(g.base.reload * (1 - i * 0.06)).toFixed(2),
-        spread: +(g.base.spread * (1 - i * 0.08)).toFixed(1),
-        ap: Math.min(0.9, g.base.ap + i * 0.08),
-        explosive: g.base.explosive ? Math.round(g.base.explosive * m) : 0,
-      },
-      desc: {
-        pistol: 'Light, quick sidearm. Quiet-ish with a suppressor.',
-        shotgun: 'Devastating up close. Beasts hate it.',
-        rifle: 'Accurate at range, mild armor piercing.',
-        flamer: 'Continuous fire cone. Burns undead, reveals you.',
-        launcher: 'Lobbed explosives. Loud. Mind your feet.',
-      }[gunType],
+function buildGunItems() {
+  for (const [gunType, g] of Object.entries(GUN_TYPES)) {
+    T.forEach((tier, i) => {
+      const m = tierMul(tier);
+      def({
+        id: `gun_${gunType}_${i}`,
+        type: 'gun',
+        gunType,
+        name: g.names[i],
+        tier,
+        icon: g.icon,
+        weight: g.base.weight,
+        value: Math.round(g.base.value * tierVal(tier)),
+        slots: g.slots,
+        sfx: g.sfx,
+        element: g.base.element || 'physical',
+        stats: {
+          ...g.base,
+          dmg: Math.round(g.base.dmg * m),
+          mag: Math.round(g.base.mag * (1 + i * 0.12)),
+          reload: +(g.base.reload * (1 - i * 0.06)).toFixed(2),
+          spread: +(g.base.spread * (1 - i * 0.08)).toFixed(1),
+          ap: Math.min(0.9, g.base.ap + i * 0.08),
+          explosive: g.base.explosive ? Math.round(g.base.explosive * m) : 0,
+        },
+        desc: {
+          pistol: 'Light, quick sidearm. Quiet-ish with a suppressor.',
+          shotgun: 'Devastating up close. Beasts hate it.',
+          rifle: 'Accurate at range, mild armor piercing.',
+          flamer: 'Continuous fire cone. Burns undead, reveals you.',
+          launcher: 'Lobbed explosives. Loud. Mind your feet.',
+        }[gunType],
+      });
     });
-  });
+  }
 }
+buildGunItems();
 
 // ---------------------------------------------------------------- Magic weapons
 export const MAGIC_SCHOOLS = {
@@ -127,33 +130,36 @@ export const MAGIC_SCHOOLS = {
   },
 };
 const MAGIC_PREFIX = ['', 'Cracked ', '', 'Greater ', 'Ancient '];
-for (const [school, s] of Object.entries(MAGIC_SCHOOLS)) {
-  for (let i = 1; i < 5; i++) {
-    const tier = T[i];
-    const m = [1, 1, 1.3, 1.65, 2.1][i];
-    def({
-      id: `magic_${school}_${i}`,
-      type: 'magic',
-      school,
-      name: MAGIC_PREFIX[i] + s.name,
-      tier,
-      icon: s.icon,
-      element: s.element,
-      sfx: s.sfx,
-      weight: 2.2,
-      value: Math.round(260 * tierVal(tier) * 0.6),
-      runeSlots: 2,
-      stats: {
-        ...s.base,
-        dmg: Math.round(s.base.dmg * m),
-        mana: Math.round(s.base.mana * (1 - (i - 1) * 0.08)),
-        cooldown: +(s.base.cooldown * (1 - (i - 1) * 0.1)).toFixed(2),
-        range: Math.round(s.base.range * (1 + (i - 1) * 0.08)),
-      },
-      desc: s.desc,
-    });
+function buildMagicItems() {
+  for (const [school, s] of Object.entries(MAGIC_SCHOOLS)) {
+    for (let i = 1; i < 5; i++) {
+      const tier = T[i];
+      const m = [1, 1, 1.3, 1.65, 2.1][i];
+      def({
+        id: `magic_${school}_${i}`,
+        type: 'magic',
+        school,
+        name: MAGIC_PREFIX[i] + s.name,
+        tier,
+        icon: s.icon,
+        element: s.element,
+        sfx: s.sfx,
+        weight: 2.2,
+        value: Math.round(260 * tierVal(tier) * 0.6),
+        runeSlots: 2,
+        stats: {
+          ...s.base,
+          dmg: Math.round(s.base.dmg * m),
+          mana: Math.round(s.base.mana * (1 - (i - 1) * 0.08)),
+          cooldown: +(s.base.cooldown * (1 - (i - 1) * 0.1)).toFixed(2),
+          range: Math.round(s.base.range * (1 + (i - 1) * 0.08)),
+        },
+        desc: s.desc,
+      });
+    }
   }
 }
+buildMagicItems();
 
 // ---------------------------------------------------------------- Melee tools
 const MELEE = [
@@ -184,26 +190,39 @@ export const KIT_TYPES = {
   arcane: { name: 'Arcane Kit', desc: 'More mana and faster mana regen.', bonus: { mana: 40, manaRegen: 0.5 } },
   scout: { name: 'Scout Kit', desc: 'Faster movement and stamina regen.', bonus: { speed: 0.12, stamina: 0.3 } },
 };
-def({ id: 'kit_basic', type: 'kit', kitType: 'basic', name: 'Pockets', tier: 'common', icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {}, desc: 'Just your pockets. Barely holds anything.' });
-for (const [kitType, k] of Object.entries(KIT_TYPES)) {
-  if (kitType === 'basic') continue;
-  T.forEach((tier, i) => {
-    def({
-      id: `kit_${kitType}_${i}`,
-      type: 'kit',
-      kitType,
-      name: ['Worn ', 'Sturdy ', 'Fine ', 'Master ', 'Mythic '][i] + k.name,
-      tier,
-      icon: `k_${kitType}`,
-      weight: 0.5 + i * 0.1,
-      value: Math.round(120 * tierVal(tier)),
-      slots: 8 + i * 3 + (k.bonus.slots || 0),
-      weightCap: 18 + i * 6 + (k.bonus.weight || 0),
-      maxShieldTier: i + 1,
-      bonus: k.bonus,
-      desc: k.desc,
+function buildKitItems() {
+  def({ id: 'kit_basic', type: 'kit', kitType: 'basic', name: 'Pockets', tier: 'common', icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {}, desc: 'Just your pockets. Barely holds anything.' });
+  for (const [kitType, k] of Object.entries(KIT_TYPES)) {
+    if (kitType === 'basic') continue;
+    T.forEach((tier, i) => {
+      def({
+        id: `kit_${kitType}_${i}`,
+        type: 'kit',
+        kitType,
+        name: ['Worn ', 'Sturdy ', 'Fine ', 'Master ', 'Mythic '][i] + k.name,
+        tier,
+        icon: `k_${kitType}`,
+        weight: 0.5 + i * 0.1,
+        value: Math.round(120 * tierVal(tier)),
+        slots: 8 + i * 3 + (k.bonus.slots || 0),
+        weightCap: 18 + i * 6 + (k.bonus.weight || 0),
+        maxShieldTier: i + 1,
+        bonus: k.bonus,
+        desc: k.desc,
+      });
     });
-  });
+  }
+}
+buildKitItems();
+
+/** Rebuild gun/magic/kit ITEMS from live GUN_TYPES / MAGIC_SCHOOLS / KIT_TYPES (editor patches). */
+export function rebuildDerivedItems() {
+  for (const id of Object.keys(ITEMS)) {
+    if (id.startsWith('gun_') || id.startsWith('magic_') || id.startsWith('kit_')) delete ITEMS[id];
+  }
+  buildGunItems();
+  buildMagicItems();
+  buildKitItems();
 }
 
 // ---------------------------------------------------------------- Shields
