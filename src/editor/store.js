@@ -302,7 +302,12 @@ export function importOverrides(payload) {
       obj = JSON.parse(decodeURIComponent(escape(atob(s))));
     }
   }
-  state = { ...EMPTY(), ...obj, ui: { cssVars: {}, styles: {}, ...(obj.ui || {}) } };
+  state = {
+    ...EMPTY(),
+    ...obj,
+    presetRooms: obj.presetRooms || {},
+    ui: { cssVars: {}, styles: {}, ...(obj.ui || {}) },
+  };
   saveEditorState();
   applyAllOverrides();
   return state;

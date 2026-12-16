@@ -1,4 +1,4 @@
-import { el, clear, btn, fieldRow, numInput, drawLevel } from '../util.js';
+import { el, clear, btn, numInput, drawLevel } from '../util.js';
 import { GEN_DEFAULTS, deepMerge } from '../../data/genParams.js';
 import { setGenPatch, resetGenSection, getGenOverrides, getEditorState, getPresetRoomList } from '../store.js';
 import { generateLevel } from '../../gen/cave.js';
