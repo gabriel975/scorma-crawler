@@ -682,7 +682,7 @@ class StashScreen {
     main.appendChild(h('div.row.mt',
       btn(`Deploy solo · ${b.name}`, () => guard(() => app.soloRaid(this.biome)), 'primary big'),
     ));
-    main.appendChild(h('div.small.muted.mt', 'Solo: stealth and quiet hatches. You die instantly at 0 HP.'));
+    main.appendChild(h('div.small.muted.mt', 'Solo: quieter runs, but hatch still needs a Hatch Key. You die instantly at 0 HP.'));
     const code = h('input.field', { value: this.joinCode, placeholder: 'ROOM CODE', maxLength: 5, style: { width: '180px' }, onInput: (e) => { this.joinCode = e.target.value; } });
     main.appendChild(h('div.row.mt', { style: { marginTop: '18px' } },
       btn('Host a room', () => guard(() => app.lobby('host')), 'big'),
@@ -697,7 +697,7 @@ class StashScreen {
     const rows = [
       ['Primary', inv.eq.primary ? itemName(inv.eq.primary) : '-'],
       ['Secondary', inv.eq.secondary ? itemName(inv.eq.secondary) : '-'],
-      ['Melee', inv.eq.melee ? itemName(inv.eq.melee) : 'NONE (cannot breach)'],
+      ['Melee', inv.eq.melee ? itemName(inv.eq.melee) : 'NONE (cannot force jammed doors)'],
       ['Kit', inv.kitDef().name],
       ['Shield', inv.eq.shield ? `${itemName(inv.eq.shield)} (${ITEMS[inv.eq.shield.id].capacity})` : 'none'],
       ['Tools', [inv.eq.tool1, inv.eq.tool2].filter(Boolean).map(itemName).join(', ') || 'none'],
