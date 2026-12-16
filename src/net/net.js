@@ -1,5 +1,5 @@
 import Peer from 'peerjs';
-import { PROTOCOL_VERSION } from '../config.js';
+import { PROTOCOL_VERSION, DEFAULT_TURN } from '../config.js';
 
 // Room-code multiplayer over WebRTC with PeerJS. No dedicated game server: the free PeerJS
 // broker only introduces peers; afterwards traffic is peer-to-peer. The host is the
@@ -24,14 +24,16 @@ function peerOptions() {
     opts.secure = q.get('peersecure') === '1';
   }
   const ice = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
-  // Optional TURN relay, configured by the player in Settings and kept in localStorage.
+  // Player-configured TURN from Settings is preferred over the built-in default.
   try {
     const turn = JSON.parse(localStorage.getItem('scorma.turn') || 'null');
     if (turn && turn.urls) ice.push({ urls: turn.urls, username: turn.username || undefined, credential: turn.credential || undefined });
   } catch (e) {
     /* ignore */
   }
+  ice.push({ urls: DEFAULT_TURN.urls, username: DEFAULT_TURN.username, credential: DEFAULT_TURN.credential });
   opts.config = { iceServers: ice };
+  if (q.get('relay') === 'force') opts.config.iceTransportPolicy = 'relay';
   return opts;
 }
 
@@ -188,7 +190,7 @@ export class Net {
         try { peer.destroy(); } catch (e) { /* ignore */ }
         reject(err);
       };
-      const timer = setTimeout(() => fail(new Error('Connection timed out. Check the code, or the host may be behind a strict network (a TURN relay can help).')), 15000);
+      const timer = setTimeout(() => fail(new Error('Connection timed out. Check the code and that the host is still in the lobby, then try again.')), 15000);
       peer.on('error', (err) => {
         if (err.type === 'peer-unavailable') fail(new Error('No room with that code.'));
         else if (!settled) fail(err);
