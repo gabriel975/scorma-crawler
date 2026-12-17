@@ -157,6 +157,10 @@ export function showSettings(onClose) {
   });
   obs.observe(document.body, { childList: true, subtree: true });
   const panel = root.querySelector('.panel');
-  if (panel) panel.style.width = '480px';
+  if (panel) {
+    panel.style.width = '480px';
+    panel.style.maxHeight = '90vh';
+    panel.style.overflow = 'auto';
+  }
   return root;
 }

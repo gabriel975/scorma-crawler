@@ -166,13 +166,21 @@ class StashScreen {
     const r = 16;
     const c = 2 * Math.PI * r;
     const dash = `${pct * c} ${c}`;
-    const svg = h('svg.xp-ring', { viewBox: '0 0 40 40', width: 40, height: 40 });
-    svg.innerHTML = `
-      <circle cx="20" cy="20" r="${r}" fill="none" stroke="#2a2634" stroke-width="3"/>
-      <circle cx="20" cy="20" r="${r}" fill="none" stroke="#ffd35a" stroke-width="3"
-        stroke-dasharray="${dash}" stroke-linecap="butt"
-        transform="rotate(-90 20 20)"/>
-    `;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'xp-ring');
+    svg.setAttribute('viewBox', '0 0 40 40');
+    svg.setAttribute('width', '40');
+    svg.setAttribute('height', '40');
+    const bg = document.createElementNS(ns, 'circle');
+    bg.setAttribute('cx', '20'); bg.setAttribute('cy', '20'); bg.setAttribute('r', String(r));
+    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', '#2a2634'); bg.setAttribute('stroke-width', '3');
+    const fg = document.createElementNS(ns, 'circle');
+    fg.setAttribute('cx', '20'); fg.setAttribute('cy', '20'); fg.setAttribute('r', String(r));
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', '#ffd35a'); fg.setAttribute('stroke-width', '3');
+    fg.setAttribute('stroke-dasharray', dash); fg.setAttribute('stroke-linecap', 'butt');
+    fg.setAttribute('transform', 'rotate(-90 20 20)');
+    svg.append(bg, fg);
     const lvl = h('span.xp-lvl', String(d.level));
     const circle = h('div.xp-circle', {
       title: `XP ${d.xp} / ${need}`,
