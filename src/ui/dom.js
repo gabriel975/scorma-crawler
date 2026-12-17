@@ -1,4 +1,4 @@
-import { CREDIT, TIER_COLORS, TIER_NAMES } from '../config.js';
+import { TIER_COLORS, TIER_NAMES } from '../config.js';
 import { iconUrl } from '../gen/textures.js';
 import { itemDef, itemName, gunStats, magicStats, ITEMS, itemWeight, itemValue } from '../data/items.js';
 import { sfx } from '../systems/sfx.js';
@@ -45,11 +45,17 @@ export function clear(el) {
 }
 
 export function btn(label, onClick, cls = '') {
-  return h('button.btn', { cls, onClick: (e) => { sfx.unlock(); sfx.play('ui'); onClick(e); } }, label);
+  return h('button.btn', { cls, onClick: (e) => {
+    sfx.unlock();
+    sfx.play('ui');
+    // Blur so Tab does not steal focus for browser navigation after a click.
+    try { e.currentTarget?.blur?.(); } catch (_) { /* ignore */ }
+    onClick(e);
+  } }, label);
 }
 
 export function credits(n) {
-  return h('span.cr', h('img', { src: iconUrl('credit', 2), alt: CREDIT }), `${CREDIT}${Math.round(n).toLocaleString()}`);
+  return h('span.cr', h('img', { src: iconUrl('credit', 2), alt: 'credits' }), `${Math.round(n).toLocaleString()}`);
 }
 
 export function toast(text, cls = '') {
@@ -160,7 +166,7 @@ export function statLines(item) {
   if (d.type === 'gun' && item.mods?.some(Boolean)) out.push(['Mods', item.mods.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
   if (d.type === 'magic' && item.runes?.some(Boolean)) out.push(['Runes', item.runes.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
   out.push(['Weight', `${w.toFixed(1)} kg`]);
-  out.push(['Value', `${CREDIT}${itemValue(item)}`]);
+  out.push(['Value', `${itemValue(item)}`]);
   return out;
 }
 
@@ -180,16 +186,50 @@ export function overlayRoot(cls = '') {
 
 export function closeAllUi() {
   killTooltip();
+  overlayStack.length = 0;
   clear(ui());
+}
+
+/** Stack of closable overlays (modals, panels). Esc pops the top one. */
+const overlayStack = [];
+
+export function pushOverlay(el, closeFn) {
+  const entry = { el, close: () => { closeFn?.(); } };
+  overlayStack.push(entry);
+  return entry;
+}
+
+export function popOverlay() {
+  const entry = overlayStack.pop();
+  if (!entry) return false;
+  try { entry.close(); } catch (_) { /* ignore */ }
+  entry.el?.remove?.();
+  return true;
+}
+
+export function hasOverlay() {
+  return overlayStack.length > 0;
+}
+
+/** Close the top overlay if any. Returns true if something closed. */
+export function closeTopOverlay() {
+  return popOverlay();
 }
 
 export function modal(title, bodyNodes, buttons) {
   const root = h('div.screen.transparent', { style: { zIndex: 40 } });
   const panel = h('div.panel', { style: { width: '440px' } }, h('h2', title), ...bodyNodes);
   const actions = h('div.actions');
-  for (const [label, fn, cls] of buttons) actions.appendChild(btn(label, () => { root.remove(); fn?.(); }, cls));
+  const dismiss = (fn) => {
+    const idx = overlayStack.findIndex((e) => e.el === root);
+    if (idx >= 0) overlayStack.splice(idx, 1);
+    root.remove();
+    fn?.();
+  };
+  for (const [label, fn, cls] of buttons) actions.appendChild(btn(label, () => dismiss(fn), cls));
   panel.appendChild(actions);
   root.appendChild(panel);
   ui().appendChild(root);
+  pushOverlay(root, () => { root.remove(); });
   return root;
 }

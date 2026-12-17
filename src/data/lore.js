@@ -8,7 +8,7 @@ export const LORE = [
   { id: 'l06', title: 'Crawler\'s Rulebook', map: 'mines', text: 'Rule one: sprint and they hear you. Rule two: the Waypoint takes forever and everything knows when it starts. Rule three: a Hatch Key is a gift. Use it, then run.' },
   { id: 'l07', title: 'Vault Ledger', map: 'tombs', text: 'Inventory sealed under the old seal: four reliquaries, one crown (bone), one key (iron, warm). The key opens only what it was cut for. Do not carry it between places.' },
   { id: 'l08', title: 'Scrawl on a Wall', map: 'roots', text: 'SHE IS AWAKE. BURN THE ROOTS. BURN HER. FIRE IS THE ONLY THING SHE REMEMBERS FEARING.' },
-  { id: 'l09', title: 'Trader\'s Receipt', map: 'mines', text: 'Received: 1 crate rifle rounds, 2 heavy shield cells, 1 arc lantern. Paid: ₡640 and a promise. The promise is the part he will collect on.' },
+  { id: 'l09', title: 'Trader\'s Receipt', map: 'mines', text: 'Received: 1 crate rifle rounds, 2 heavy shield cells, 1 arc lantern. Paid: 640 and a promise. The promise is the part he will collect on.' },
   { id: 'l10', title: 'Cultist\'s Letter', map: 'tombs', text: 'Brother, the Lich does not speak to us anymore. It only looks at the glass. I think it has finished with the dead and is waiting for the living to come down on their own.' },
   { id: 'l11', title: 'Miasma Study', map: 'tombs', text: 'The violet air rises when the glass is disturbed, roughly nine minutes after first footfall. It thickens from the deep end. Antidote buys half a minute. Leaving buys the rest.' },
   { id: 'l12', title: 'Breach Instructions', map: 'mines', text: 'A jammed door yields if you hold your ground and force it with a melee tool. Everything in the gallery will hear it. Decide if the room is worth the company before you start.' },
