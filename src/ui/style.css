@@ -324,13 +324,26 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .wheel .wc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 12px; color: var(--gold); text-shadow: 1px 1px 0 #000; width: 110px; }
 
 /* raid inventory */
-.raid-inv { position: absolute; right: 14px; top: 60px; bottom: 140px; width: 560px; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px; display: grid; grid-template-columns: 1fr 230px; gap: 12px; overflow: hidden; min-height: 0; }
+.raid-inv { position: absolute; right: 14px; top: 60px; bottom: 140px; width: 560px; z-index: 40; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px; display: grid; grid-template-columns: 1fr 230px; gap: 12px; overflow: hidden; min-height: 0; }
 .raid-inv .inv-main { overflow: auto; min-height: 0; }
 .raid-inv .inv-side { overflow: auto; min-height: 0; display: flex; flex-direction: column; }
 .raid-inv .inv-side .detail { flex: 1 1 auto; }
 .item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
 .stash-side .detail { max-height: calc(100vh - 120px); }
-.pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 30; }
+.spectate-hud {
+  position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+  background: rgba(12,10,16,0.92); border: 2px solid var(--line); padding: 10px 14px;
+  z-index: 45; text-align: center; min-width: 200px;
+}
+.spectate-title { font-size: 11px; letter-spacing: 2px; color: var(--muted); }
+.spectate-name { font-size: 16px; color: var(--gold); font-weight: bold; margin: 4px 0 6px; }
+.death-panel {
+  position: absolute; top: 120px; right: 16px; width: 240px; z-index: 46;
+  background: rgba(12,10,16,0.95); border: 2px solid var(--line); padding: 12px;
+}
+.deploy-go-wrap { display: flex; flex-direction: column; gap: 6px; }
+.btn.tiny { font-size: 9px; padding: 2px 4px; }
 
 /* result */
 .result { width: 620px; }

@@ -86,6 +86,18 @@ export const app = {
     showResult(result);
   },
 
+  /** Multiplayer: keep the PeerJS room and open stash in party view. */
+  endRaidToParty(result) {
+    closeAllUi();
+    showResult({ ...result, multiplayer: true });
+  },
+
+  returnToParty(tab = 'deploy') {
+    closeAllUi();
+    this.stopRaid();
+    showStash(tab);
+  },
+
   leaveMultiplayer() {
     clearNet();
   },
