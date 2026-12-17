@@ -67,6 +67,11 @@ export class RemotePlayer {
     if (this.dead || this.extracted) this.avatar.setVisible(false);
   }
 
+  setName(name) {
+    this.name = String(name || 'Crawler').slice(0, 14);
+    this.avatar.setLabel(this.name);
+  }
+
   setVisible(v) {
     this.visible = v;
     this.avatar.setVisible(v && !this.dead && !this.extracted);

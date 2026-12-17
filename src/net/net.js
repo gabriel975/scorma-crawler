@@ -150,6 +150,16 @@ export class Net {
         this.emit('roster', this.roster);
         break;
       }
+      case 'name': {
+        const r = this.roster.find((x) => x.id === from);
+        if (r) {
+          r.name = String(msg.name || 'Crawler').trim().slice(0, 14) || 'Crawler';
+          this.broadcastRoster();
+          this.emit('roster', this.roster);
+          this.emit('name', { id: from, name: r.name }, from);
+        }
+        break;
+      }
       case 'chat':
         this.broadcast({ t: 'chat', from, name: this.roster.find((x) => x.id === from)?.name, text: String(msg.text).slice(0, 120) });
         this.emit('chat', msg, from);
@@ -276,6 +286,27 @@ export class Net {
   setReady(ready) {
     if (this.isHost) return;
     this.send({ t: 'ready', ready });
+  }
+
+  /** Update local display name and sync to the room roster (host or client). */
+  setName(name) {
+    const clean = String(name || 'Crawler').trim().slice(0, 14) || 'Crawler';
+    this.name = clean;
+    if (!this.connected) return clean;
+    if (this.isHost) {
+      const me = this.me();
+      if (me) me.name = clean;
+      this.broadcastRoster();
+      this.emit('roster', this.roster);
+      this.emit('name', { id: this.myId, name: clean }, this.myId);
+    } else {
+      this.send({ t: 'name', name: clean });
+      // Optimistic local roster update until host echoes
+      const me = this.me();
+      if (me) me.name = clean;
+      this.emit('roster', this.roster);
+    }
+    return clean;
   }
 
   leave() {
