@@ -1,5 +1,6 @@
 import { h, btn, overlayRoot, itemSlot } from './dom.js';
 import { app } from '../app.js';
+import { net as liveNet } from '../net/net.js';
 
 // result: { outcome: 'extracted' | 'died', biome, kills, credits, xp, levelsGained, keptItems, lostItems, time, loreFound, multiplayer }
 export function showResult(r) {
@@ -7,6 +8,7 @@ export function showResult(r) {
   const panel = h('div.panel.result');
   root.appendChild(panel);
   const win = r.outcome === 'extracted';
+  const inParty = !!(r.multiplayer && liveNet?.connected);
   panel.appendChild(h('h1.headline', { cls: win ? 'win' : 'lose' }, win ? 'EXTRACTED' : 'LOST IN THE DARK'));
   panel.appendChild(h('div.center.muted.small', `${r.biome.name} · ${formatTime(r.time)}${r.extractType ? ' · via ' + r.extractType : ''}${r.cause ? ' · ' + r.cause : ''}`));
   panel.appendChild(h('div.stats',
@@ -35,9 +37,29 @@ export function showResult(r) {
       panel.appendChild(k);
     }
   }
-  panel.appendChild(h('div.actions.mt', { style: { justifyContent: 'center' } },
-    btn('Back to the stash', () => { app.leaveMultiplayer(); app.stash(r.levelsGained > 0 ? 'attributes' : 'loadout'); }, 'primary big'),
-  ));
+
+  const actions = h('div.actions.mt', { style: { justifyContent: 'center', flexWrap: 'wrap', gap: '8px' } });
+  if (inParty) {
+    const readyBtn = btn('Ready for next raid', () => {
+      liveNet.setReady(true);
+      readyBtn.textContent = 'Ready ✓';
+      readyBtn.disabled = true;
+    }, 'primary');
+    actions.appendChild(readyBtn);
+    actions.appendChild(btn('Back to party', () => {
+      app.returnToParty(r.levelsGained > 0 ? 'attributes' : 'deploy');
+    }, 'big'));
+    actions.appendChild(btn('Leave party', () => {
+      app.leaveMultiplayer();
+      app.stash(r.levelsGained > 0 ? 'attributes' : 'loadout');
+    }, 'small danger'));
+  } else {
+    actions.appendChild(btn('Back to the stash', () => {
+      app.leaveMultiplayer();
+      app.stash(r.levelsGained > 0 ? 'attributes' : 'loadout');
+    }, 'primary big'));
+  }
+  panel.appendChild(actions);
 }
 
 export function formatTime(s) {

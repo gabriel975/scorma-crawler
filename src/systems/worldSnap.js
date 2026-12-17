@@ -1,0 +1,194 @@
+import { serializeQuest, applyQuestSnapshot } from './quests.js';
+
+/**
+ * Compact multiplayer world snapshot for host migration.
+ * Clients keep the latest; the new host rebuilds authority from scene + snap.
+ */
+export function buildWorldSnapshot(scene) {
+  if (!scene) return null;
+  const enemies = [];
+  for (const e of scene.enemies?.values?.() || []) {
+    if (e.dead) continue;
+    enemies.push({
+      id: e.id,
+      type: e.type,
+      x: Math.round(e.x),
+      y: Math.round(e.y),
+      hp: Math.round(e.hp),
+      shield: Math.round(e.shield || 0),
+      state: e.state || 'idle',
+      facing: +(Number(e.facing || 0).toFixed(2)),
+    });
+  }
+  const containers = [];
+  for (const [id, c] of scene.containers || []) {
+    containers.push({
+      id,
+      opened: !!c.opened,
+      vinesCut: !!c.vinesCut,
+      sealed: !!c.sealed,
+      kind: c.kind,
+      wx: c.wx,
+      wy: c.wy,
+    });
+  }
+  const pickups = [];
+  for (const [id, p] of scene.pickups || []) {
+    pickups.push({
+      id,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      item: p.item ? { ...p.item } : null,
+      credits: p.credits || 0,
+    });
+  }
+  const doors = [];
+  for (const [id, d] of scene.doors || []) {
+    doors.push({ id, open: !!d.open, tx: d.tx, ty: d.ty });
+  }
+  const breaches = [];
+  for (const [id, b] of scene.breaches || []) {
+    breaches.push({ id, progress: b.progress || 0, broken: !!b.broken });
+  }
+  const extracts = (scene.extractPoints || []).map((e) => ({
+    id: e.id,
+    type: e.type,
+    x: e.x,
+    y: e.y,
+    active: !!e.active,
+    used: !!e.used,
+    timer: e.timer || 0,
+    startT: e.startT || 0,
+  }));
+  const roster = [];
+  if (scene.me) {
+    roster.push({
+      id: scene.myId,
+      dead: !!scene.me.dead,
+      downed: !!scene.me.downed,
+      extracted: !!scene.me.extracted,
+      x: Math.round(scene.me.x),
+      y: Math.round(scene.me.y),
+      hp: Math.round(scene.me.hp),
+    });
+  }
+  for (const [id, r] of scene.remote || []) {
+    roster.push({
+      id,
+      dead: !!r.dead,
+      downed: !!r.downed,
+      extracted: !!r.extracted,
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      hp: Math.round(r.hp || 0),
+    });
+  }
+  return {
+    t: 'worldSnap',
+    seed: scene.seed,
+    biome: scene.biome?.id,
+    time: scene.time_,
+    hazardLevel: scene.hazardLevel || 0,
+    hazardText: scene.hazardText || '',
+    objectiveText: scene.objectiveText || '',
+    generatorOn: !!scene.generatorOn,
+    altarUsed: !!scene.altarUsed,
+    hatchOpenUntil: scene.hatchOpenUntil || 0,
+    quest: serializeQuest(scene.quest),
+    enemies,
+    containers,
+    pickups,
+    doors,
+    breaches,
+    extracts,
+    roster,
+    boss: scene.boss && !scene.boss.dead
+      ? { id: scene.boss.id, type: scene.boss.type, x: scene.boss.x, y: scene.boss.y, hp: scene.boss.hp }
+      : null,
+  };
+}
+
+export function applyWorldSnapshot(scene, snap) {
+  if (!scene || !snap) return;
+  if (typeof snap.time === 'number') scene.time_ = snap.time;
+  if (snap.hazardLevel != null) scene.hazardLevel = snap.hazardLevel;
+  if (snap.hazardText != null) scene.hazardText = snap.hazardText;
+  if (snap.objectiveText != null) scene.objectiveText = snap.objectiveText;
+  if (snap.generatorOn != null) scene.generatorOn = snap.generatorOn;
+  if (snap.altarUsed != null) scene.altarUsed = snap.altarUsed;
+  if (snap.hatchOpenUntil != null) scene.hatchOpenUntil = snap.hatchOpenUntil;
+
+  if (snap.quest && scene.quest) {
+    applyQuestSnapshot(scene.quest, snap.quest);
+    try { scene.refreshQuestSprites?.(); } catch (_) { /* ignore */ }
+  }
+
+  for (const c of snap.containers || []) {
+    const local = scene.containers?.get?.(c.id);
+    if (!local) continue;
+    if (c.opened && !local.opened) scene.markOpened?.(c.id);
+    if (c.vinesCut) local.vinesCut = true;
+    if (c.sealed != null) local.sealed = c.sealed;
+  }
+
+  for (const b of snap.breaches || []) {
+    const local = scene.breaches?.get?.(b.id);
+    if (!local) continue;
+    local.progress = b.progress || 0;
+    if (b.broken && !local.broken) scene.breachRoom?.(b.id, true);
+  }
+
+  for (const d of snap.doors || []) {
+    const local = scene.doors?.get?.(d.id);
+    if (local && d.open) local.open = true;
+  }
+
+  for (const e of snap.extracts || []) {
+    const local = (scene.extractPoints || []).find((x) => x.id === e.id);
+    if (!local) continue;
+    local.active = !!e.active;
+    local.used = !!e.used;
+    local.timer = e.timer || 0;
+    local.startT = e.startT || 0;
+  }
+
+  for (const e of snap.enemies || []) {
+    let local = scene.enemies?.get?.(e.id);
+    if (!local) {
+      // addEnemy expects tile coords in some call sites — use world/16 when needed
+      const tx = Math.floor(e.x / 16);
+      const ty = Math.floor(e.y / 16);
+      try {
+        scene.addEnemy?.({ id: e.id, type: e.type, x: tx, y: ty });
+      } catch (_) { /* ignore */ }
+      local = scene.enemies?.get?.(e.id);
+    }
+    if (local) {
+      local.hp = e.hp;
+      local.shield = e.shield || 0;
+      try {
+        local.sprite?.setPosition?.(e.x, e.y);
+        local.netApply?.(e.x, e.y, e.hp, e.shield || 0, e.state === 'attack' ? 1 : 0, e.facing || 0, 0, 0);
+      } catch (_) { /* ignore */ }
+    }
+  }
+
+  for (const p of snap.pickups || []) {
+    if (scene.pickups?.has?.(p.id)) continue;
+    try {
+      scene.spawnPickup?.(
+        { id: p.id, x: p.x, y: p.y, item: p.item, credits: p.credits },
+        true,
+      );
+    } catch (_) { /* ignore */ }
+  }
+
+  for (const r of snap.roster || []) {
+    if (r.id === scene.myId) continue;
+    const rp = scene.remote?.get?.(r.id);
+    if (!rp) continue;
+    rp.dead = !!r.dead;
+    rp.downed = !!r.downed;
+    rp.extracted = !!r.extracted;
+  }
+}

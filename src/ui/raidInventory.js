@@ -1,6 +1,6 @@
 import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
-import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, crowbarItem } from '../systems/inventory.js';
+import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot } from '../systems/inventory.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 
@@ -14,15 +14,17 @@ export class RaidInventory {
   }
 
   get open() {
-    return !!this.el;
+    // Treat as open only if the element is still attached (closeAllUi may orphan it).
+    return !!(this.el && this.el.isConnected);
   }
 
   toggle() {
-    if (this.el) this.hide();
+    if (this.open) this.hide();
     else this.show();
   }
 
   show() {
+    if (this.el && !this.el.isConnected) this.el = null;
     this.el = h('div.raid-inv');
     ui().appendChild(this.el);
     this.render();
@@ -110,7 +112,7 @@ export class RaidInventory {
 
     main.appendChild(h('div.loadout-label', 'Weapons'));
     const wrow = h('div.loadout');
-    wrow.appendChild(itemSlot(crowbarItem(), { big: true, label: 'Crowbar', locked: true }));
+    // Crowbar is HUD-only — never listed in raid inventory.
     for (const slot of WEAPON_SLOTS) {
       const it = inv.eq[slot];
       wrow.appendChild(itemSlot(it, {

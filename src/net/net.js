@@ -7,6 +7,9 @@ import { PROTOCOL_VERSION, DEFAULT_TURN } from '../config.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PREFIX = 'scorma-crawler-v1-';
+const CLAIM_BASE_MS = 400;
+const CLAIM_STEP_MS = 350;
+const CLAIM_TIMEOUT_MS = 8000;
 
 function makeCode() {
   let s = '';
@@ -24,7 +27,6 @@ function peerOptions() {
     opts.secure = q.get('peersecure') === '1';
   }
   const ice = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
-  // Player-configured TURN from Settings is preferred over the built-in default.
   try {
     const turn = JSON.parse(localStorage.getItem('scorma.turn') || 'null');
     if (turn && turn.urls) ice.push({ urls: turn.urls, username: turn.username || undefined, credential: turn.credential || undefined });
@@ -37,6 +39,10 @@ function peerOptions() {
   return opts;
 }
 
+export function peerIdForCode(code) {
+  return PREFIX + String(code || '').toUpperCase();
+}
+
 export class Net {
   constructor() {
     this.peer = null;
@@ -44,12 +50,16 @@ export class Net {
     this.code = null;
     this.myId = null;
     this.conns = new Map(); // peerId -> DataConnection
-    this.roster = []; // [{ id, name, team, index, ready }]
+    this.roster = []; // [{ id, name, team, index, joinSeq, ready, host }]
     this.handlers = new Map();
     this.hostConn = null;
     this.name = 'Crawler';
     this.connected = false;
     this.closed = false;
+    this.locked = false;
+    this.nextJoinSeq = 1;
+    this._claimTimer = null;
+    this._migrating = false;
   }
 
   on(type, fn) {
@@ -65,6 +75,43 @@ export class Net {
 
   me() {
     return this.roster.find((r) => r.id === this.myId);
+  }
+
+  /** Rank among remaining members by joinSeq (0 = earliest / preferred successor). */
+  joinRank(id = this.myId) {
+    const sorted = [...this.roster].sort((a, b) => (a.joinSeq ?? 99) - (b.joinSeq ?? 99));
+    return sorted.findIndex((r) => r.id === id);
+  }
+
+  successorId(excludeId = null) {
+    const sorted = [...this.roster]
+      .filter((r) => r.id !== excludeId)
+      .sort((a, b) => (a.joinSeq ?? 99) - (b.joinSeq ?? 99));
+    return sorted[0]?.id || null;
+  }
+
+  resetReadyFlags() {
+    for (const r of this.roster) {
+      r.ready = !!r.host && this.isHost ? false : false;
+      // Everyone including host must ready up again after a raid.
+      r.ready = false;
+    }
+    if (this.isHost) {
+      this.broadcastRoster();
+      this.emit('roster', this.roster);
+    }
+  }
+
+  allReady() {
+    return this.roster.length > 0 && this.roster.every((r) => !!r.ready);
+  }
+
+  unlockLobby() {
+    this.locked = false;
+    if (this.isHost) {
+      this.broadcast({ t: 'lobby', roster: this.roster, code: this.code, locked: false });
+      this.emit('lobby', { roster: this.roster, code: this.code });
+    }
   }
 
   // ---------------------------------------------------------------- host
@@ -87,11 +134,11 @@ export class Net {
           this.code = code;
           this.myId = id;
           this.connected = true;
-          this.roster = [{ id, name, team: 1, index: 0, ready: true, host: true }];
+          this.nextJoinSeq = 1;
+          this.roster = [{ id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true }];
           peer.on('connection', (conn) => this.acceptConnection(conn));
           peer.on('error', (e) => this.emit('error', e));
           peer.on('disconnected', () => {
-            // Broker lost; existing data channels keep working. Try to re-register for new joins.
             if (!this.closed) try { peer.reconnect(); } catch (e) { /* ignore */ }
           });
           resolve(code);
@@ -101,12 +148,74 @@ export class Net {
     });
   }
 
+  /** Re-register the SAME room code as host (used after migration). */
+  claimHost(code, name, rosterSeed = null) {
+    this.name = name;
+    this.isHost = true;
+    this.closed = false;
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return new Promise((resolve, reject) => {
+      const peer = new Peer(PREFIX + code, peerOptions());
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        try { peer.destroy(); } catch (_) { /* ignore */ }
+        reject(err);
+      };
+      const timer = setTimeout(() => fail(new Error('Could not claim room code as host.')), CLAIM_TIMEOUT_MS);
+      peer.once('error', (err) => {
+        if (err.type === 'unavailable-id') fail(new Error('Room code still held by previous host.'));
+        else fail(err);
+      });
+      peer.once('open', (id) => {
+        clearTimeout(timer);
+        settled = true;
+        this.peer = peer;
+        this.code = code;
+        this.myId = id;
+        this.connected = true;
+        this.conns.clear();
+        this.hostConn = null;
+        // Remap host roster entry to new peer id; keep joinSeq/index/teams.
+        const seed = (rosterSeed || this.roster || []).map((r) => ({ ...r }));
+        const oldHost = seed.find((r) => r.host) || seed.find((r) => r.id === this.myId);
+        for (const r of seed) {
+          if (r.host || (oldHost && r.id === oldHost.id)) {
+            r.id = id;
+            r.host = true;
+            r.name = name;
+          } else {
+            r.host = false;
+          }
+        }
+        if (!seed.some((r) => r.id === id)) {
+          seed.unshift({
+            id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true,
+          });
+        }
+        this.roster = seed;
+        this.nextJoinSeq = Math.max(1, ...this.roster.map((r) => (r.joinSeq ?? 0) + 1));
+        peer.on('connection', (conn) => this.acceptConnection(conn));
+        peer.on('error', (e) => this.emit('error', e));
+        peer.on('disconnected', () => {
+          if (!this.closed) try { peer.reconnect(); } catch (e) { /* ignore */ }
+        });
+        this.broadcastRoster();
+        this.emit('roster', this.roster);
+        this.emit('becameHost', { code, roster: this.roster });
+        resolve(code);
+      });
+    });
+  }
+
   acceptConnection(conn) {
     conn.on('open', () => {
       this.conns.set(conn.peer, conn);
       conn.on('data', (msg) => this.onHostReceive(conn.peer, msg));
       conn.on('close', () => this.onPeerLeft(conn.peer));
       conn.on('error', () => this.onPeerLeft(conn.peer));
+      // Mid-raid reconnect: if peer was already on roster (id may change on claim — guests reconnect with hello)
     });
   }
 
@@ -118,9 +227,27 @@ export class Net {
           this.sendTo(from, { t: 'reject', reason: 'Version mismatch: ask the host to refresh.' });
           return;
         }
-        if (this.roster.length >= 4) {
+        if (this.roster.length >= 4 && !this.roster.some((r) => r.id === from || (msg.prevId && r.id === msg.prevId))) {
           this.sendTo(from, { t: 'reject', reason: 'Room is full (4 players).' });
           return;
+        }
+        if (this.locked && !msg.rejoin) {
+          this.sendTo(from, { t: 'reject', reason: 'Raid already in progress.' });
+          return;
+        }
+        // Rejoin after host migration: match by prevId / name+joinSeq when provided.
+        let existing = this.roster.find((r) => r.id === from)
+          || (msg.prevId ? this.roster.find((r) => r.id === msg.prevId) : null)
+          || (msg.joinSeq != null ? this.roster.find((r) => r.joinSeq === msg.joinSeq && !r.host) : null);
+        if (existing) {
+          existing.id = from;
+          existing.name = String(msg.name || existing.name || 'Crawler').slice(0, 14);
+          existing.host = false;
+          this.conns.set(from, this.conns.get(from));
+          this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, rejoin: !!msg.rejoin, locked: !!this.locked });
+          this.broadcastRoster();
+          this.emit('roster', this.roster);
+          break;
         }
         if (this.locked) {
           this.sendTo(from, { t: 'reject', reason: 'Raid already in progress.' });
@@ -129,9 +256,17 @@ export class Net {
         const used = new Set(this.roster.map((r) => r.index));
         let index = 0;
         while (used.has(index)) index++;
-        // Default everyone to team 1 (co-op raids). Training Ground can reassign teams in Deploy.
-        this.roster.push({ id: from, name: String(msg.name || 'Crawler').slice(0, 14), team: 1, index, ready: false });
-        this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code });
+        const joinSeq = this.nextJoinSeq++;
+        this.roster.push({
+          id: from,
+          name: String(msg.name || 'Crawler').slice(0, 14),
+          team: 1,
+          index,
+          joinSeq,
+          ready: false,
+          host: false,
+        });
+        this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, locked: false });
         this.broadcastRoster();
         this.emit('roster', this.roster);
         break;
@@ -165,7 +300,6 @@ export class Net {
         this.emit('chat', msg, from);
         break;
       default:
-        // Game messages: delivered to the host's game, which decides what to relay.
         this.emit(msg.t, msg, from);
         break;
     }
@@ -178,16 +312,18 @@ export class Net {
     this.roster = this.roster.filter((x) => x.id !== id);
     this.broadcastRoster();
     this.emit('roster', this.roster);
-    this.emit('left', { id, name: r?.name });
-    this.broadcast({ t: 'left', id, name: r?.name });
+    this.emit('left', { id, name: r?.name, joinSeq: r?.joinSeq });
+    this.broadcast({ t: 'left', id, name: r?.name, joinSeq: r?.joinSeq });
   }
 
   broadcastRoster() {
+    // Ensure host flag is consistent
+    for (const r of this.roster) r.host = this.isHost ? r.id === this.myId : !!r.host;
     this.broadcast({ t: 'roster', roster: this.roster });
   }
 
   // ---------------------------------------------------------------- client
-  join(code, name) {
+  join(code, name, opts = {}) {
     this.name = name;
     this.isHost = false;
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -212,7 +348,14 @@ export class Net {
         const conn = peer.connect(PREFIX + code, { reliable: true });
         this.hostConn = conn;
         conn.on('open', () => {
-          conn.send({ t: 'hello', name, ver: PROTOCOL_VERSION });
+          conn.send({
+            t: 'hello',
+            name,
+            ver: PROTOCOL_VERSION,
+            rejoin: !!opts.rejoin,
+            prevId: opts.prevId || null,
+            joinSeq: opts.joinSeq ?? null,
+          });
         });
         conn.on('data', (msg) => {
           if (!msg || typeof msg !== 'object') return;
@@ -222,6 +365,7 @@ export class Net {
             this.code = code;
             this.connected = true;
             this.roster = msg.roster;
+            this.locked = !!msg.locked;
             this.emit('roster', this.roster);
             resolve(code);
             return;
@@ -236,14 +380,120 @@ export class Net {
             this.emit('roster', this.roster);
             return;
           }
+          if (msg.t === 'lobby') {
+            this.roster = msg.roster || this.roster;
+            this.locked = false;
+            this.emit('lobby', msg);
+            this.emit('roster', this.roster);
+            return;
+          }
+          if (msg.t === 'hostHandOff') {
+            this.emit('hostHandOff', msg);
+            return;
+          }
           this.emit(msg.t, msg, msg.from || 'host');
         });
         conn.on('close', () => {
+          if (this.closed || this._migrating) return;
           this.connected = false;
           this.emit('hostLost', {});
         });
         conn.on('error', (e) => fail(e));
       });
+    });
+  }
+
+  /** Deliberate leave: host announces successor first when possible. */
+  async leave({ announce = true } = {}) {
+    if (this._claimTimer) {
+      clearTimeout(this._claimTimer);
+      this._claimTimer = null;
+    }
+    if (announce && this.isHost && this.connected) {
+      const succ = this.successorId(this.myId);
+      if (succ) {
+        try {
+          this.broadcast({
+            t: 'hostHandOff',
+            nextId: succ,
+            nextJoinSeq: this.roster.find((r) => r.id === succ)?.joinSeq ?? null,
+            code: this.code,
+            roster: this.roster.filter((r) => r.id !== this.myId).map((r) => ({
+              ...r,
+              host: r.id === succ,
+            })),
+            deliberate: true,
+          });
+        } catch (_) { /* ignore */ }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    }
+    this.closed = true;
+    try {
+      for (const c of this.conns.values()) c.close();
+      if (this.hostConn) this.hostConn.close();
+      if (this.peer) this.peer.destroy();
+    } catch (e) {
+      /* ignore */
+    }
+    this.conns.clear();
+    this.connected = false;
+    this.peer = null;
+    this.isHost = false;
+  }
+
+  /**
+   * After hostLost: race to claim the room code by joinSeq rank.
+   * Resolves with { becameHost: boolean } or rejects if party must dissolve.
+   */
+  beginHostClaimRace({ name, code, roster, onProgress } = {}) {
+    if (this._migrating) return Promise.reject(new Error('Already migrating'));
+    this._migrating = true;
+    const mySeq = this.me()?.joinSeq ?? 99;
+    const remaining = (roster || this.roster || [])
+      .filter((r) => r.id !== this.myId || true)
+      .slice();
+    // Prefer stored roster without old host entries that are gone.
+    const sorted = [...remaining].sort((a, b) => (a.joinSeq ?? 99) - (b.joinSeq ?? 99));
+    const rank = Math.max(0, sorted.findIndex((r) => r.id === this.myId || r.joinSeq === mySeq));
+    const delay = CLAIM_BASE_MS + rank * CLAIM_STEP_MS;
+    const roomCode = code || this.code;
+    const prevId = this.myId;
+    const joinSeq = mySeq;
+    const rosterSeed = sorted.map((r) => ({ ...r, host: false }));
+
+    return new Promise((resolve, reject) => {
+      this._claimTimer = setTimeout(async () => {
+        this._claimTimer = null;
+        // Destroy old peer before claiming the shared id.
+        try {
+          if (this.hostConn) this.hostConn.close();
+          if (this.peer) this.peer.destroy();
+        } catch (_) { /* ignore */ }
+        this.peer = null;
+        this.hostConn = null;
+        this.conns.clear();
+
+        try {
+          onProgress?.('claiming');
+          await this.claimHost(roomCode, name || this.name, rosterSeed);
+          this._migrating = false;
+          resolve({ becameHost: true, code: roomCode });
+        } catch (err) {
+          // Someone else likely claimed — reconnect as client.
+          try {
+            onProgress?.('rejoining');
+            this.isHost = false;
+            this.closed = false;
+            await this.join(roomCode, name || this.name, { rejoin: true, prevId, joinSeq });
+            this._migrating = false;
+            resolve({ becameHost: false, code: roomCode });
+          } catch (e2) {
+            this._migrating = false;
+            reject(e2);
+          }
+        }
+      }, delay);
     });
   }
 
@@ -255,7 +505,6 @@ export class Net {
     }
   }
 
-  // Host: send to every client (optionally excluding one). Client: send to host.
   broadcast(msg, except = null) {
     if (this.isHost) {
       for (const [id, c] of this.conns) {
@@ -269,7 +518,6 @@ export class Net {
     }
   }
 
-  // Convenience for game code: a client sends to host; a host broadcasts to all.
   send(msg) {
     this.broadcast(msg);
   }
@@ -284,11 +532,35 @@ export class Net {
   }
 
   setReady(ready) {
-    if (this.isHost) return;
-    this.send({ t: 'ready', ready });
+    if (this.isHost) {
+      const me = this.me();
+      if (me) me.ready = !!ready;
+      this.broadcastRoster();
+      this.emit('roster', this.roster);
+      return;
+    }
+    this.send({ t: 'ready', ready: !!ready });
+    const me = this.me();
+    if (me) me.ready = !!ready;
+    this.emit('roster', this.roster);
   }
 
-  /** Update local display name and sync to the room roster (host or client). */
+  /** Transfer host to another roster member (lobby or mid-raid). */
+  transferHost(targetId) {
+    if (!this.isHost || !targetId || targetId === this.myId) return false;
+    const target = this.roster.find((r) => r.id === targetId);
+    if (!target) return false;
+    this.broadcast({
+      t: 'hostHandOff',
+      nextId: targetId,
+      nextJoinSeq: target.joinSeq,
+      code: this.code,
+      roster: this.roster.map((r) => ({ ...r, host: r.id === targetId })),
+      deliberate: true,
+    });
+    return true;
+  }
+
   setName(name) {
     const clean = String(name || 'Crawler').trim().slice(0, 14) || 'Crawler';
     this.name = clean;
@@ -301,36 +573,23 @@ export class Net {
       this.emit('name', { id: this.myId, name: clean }, this.myId);
     } else {
       this.send({ t: 'name', name: clean });
-      // Optimistic local roster update until host echoes
       const me = this.me();
       if (me) me.name = clean;
       this.emit('roster', this.roster);
     }
     return clean;
   }
-
-  leave() {
-    this.closed = true;
-    try {
-      for (const c of this.conns.values()) c.close();
-      if (this.hostConn) this.hostConn.close();
-      if (this.peer) this.peer.destroy();
-    } catch (e) {
-      /* ignore */
-    }
-    this.conns.clear();
-    this.connected = false;
-    this.peer = null;
-  }
 }
 
 export let net = null;
 export function createNet() {
-  if (net) net.leave();
+  if (net) net.leave({ announce: false });
   net = new Net();
   return net;
 }
 export function clearNet() {
-  if (net) net.leave();
+  if (net) {
+    try { net.leave({ announce: false }); } catch (_) { /* ignore */ }
+  }
   net = null;
 }

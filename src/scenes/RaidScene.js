@@ -26,10 +26,11 @@ import { Hud } from '../ui/hud.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
-import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay } from '../ui/dom.js';
+import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
 import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../systems/keybinds.js';
+import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 
 const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
 const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
@@ -86,6 +87,14 @@ export default class RaidScene extends Phaser.Scene {
     this.time_ = 0;
     this.ended = false;
     this.finished = false;
+    this.spectating = false;
+    this.deathResolved = false;
+    this.spectateIndex = 0;
+    this.spectateHud = null;
+    this.deathPanel = null;
+    this.lastWorldSnap = null;
+    this.lastWorldSnapAt = 0;
+    this._migratingHost = false;
     this.rng = new Rng(this.seed ^ 0x5bd1e995);
     this.hostRng = new Rng((this.seed + 77) >>> 0);
     // Hand-built maps or gen overrides (solo / host-sent). Guests receive genOverrides on start.
@@ -594,10 +603,19 @@ export default class RaidScene extends Phaser.Scene {
       e.preventDefault();
       e.stopPropagation();
       try { document.activeElement?.blur?.(); } catch (_) { /* ignore */ }
-      if (this.time_ - (this.lastTab || -1) > 0.15) {
-        this.lastTab = this.time_;
+      if (this.finished || this.spectating || hasOverlay()) return;
+      // Debounce with wall clock — this.time_ freezes while paused.
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : (e.timeStamp || Date.now());
+      if (now - (this.lastTabMs || 0) > 150) {
+        this.lastTabMs = now;
+        if (this.paused) this.togglePause();
         this.raidInv?.toggle();
       }
+      return;
+    }
+    if (this.spectating && (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      e.preventDefault();
+      this.cycleSpectate(e.code === 'KeyD' || e.code === 'ArrowRight' ? 1 : -1);
       return;
     }
     if (eventMatchesBind(e, 'pause')) {
@@ -739,9 +757,26 @@ export default class RaidScene extends Phaser.Scene {
       }
     });
     on('hostLost', () => {
+      if (this.finished || this._migratingHost) return;
+      this.beginHostMigration({ deliberate: false });
+    });
+    on('hostHandOff', (m) => {
       if (this.finished) return;
-      this.hud.message('Host left: raid closed', 'red');
-      this.time.delayedCall(800, () => this.finishRaid('extracted', 'host closed the room'));
+      this.beginHostMigration({ deliberate: true, handOff: m });
+    });
+    on('worldSnap', (m) => {
+      this.lastWorldSnap = m;
+      this.lastWorldSnapAt = this.time_;
+    });
+    on('becameHost', () => {
+      this.isAuthority = true;
+      if (this.lastWorldSnap) {
+        try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn('snap apply', e); }
+      }
+      toast(`You are now the host`);
+    });
+    on('lobby', () => {
+      // Result / party UI listens via stash; raid ignores.
     });
   }
 
@@ -1900,20 +1935,29 @@ export default class RaidScene extends Phaser.Scene {
 
   // ================================================================ update loop
   update(time, delta) {
-    if (this.finished && !this.hostSpectating) return;
+    if (this.finished) return;
     let dt = Math.min(0.05, delta / 1000);
     if (this.paused) dt = 0;
     this.fx.update();
     if (this.fx.hitStopUntil) dt *= 0.05;
     this.time_ += dt;
     const me = this.me;
-    if (this.finished) {
-      // Host keeps simulating for the remaining crawlers behind the result screen.
+    if (this.spectating) {
+      this.handleSpectateInput();
       this.updateEntities(dt);
-      this.authorityTick(dt);
+      if (this.isAuthority) this.authorityTick(dt);
       this.updateZones(dt);
+      this.updateSpecialRooms(dt);
+      this.updatePickups(dt);
+      this.updateCamera(dt);
+      this.updateVision();
+      this.updateVisibility();
+      this.drawBars();
+      this.objectiveText = questHudText(this.quest) || '';
+      this.hud.update(me, this);
       this.netTick();
       this.cleanupTemp();
+      this.checkSpectateRaidEnd();
       return;
     }
     this.wheelInput();
@@ -2076,18 +2120,22 @@ export default class RaidScene extends Phaser.Scene {
       if (this.solo) this.physics.world.resume();
       return;
     }
+    if (this.spectating || this.finished) return;
     this.paused = true;
     if (this.solo) this.physics.world.pause();
-    const el = h('div.pause',
+    const kids = [
       h('h1.title', { style: { fontSize: '28px' } }, this.solo ? 'PAUSED' : 'MENU'),
       this.solo ? null : h('div.muted.small', 'The raid keeps running in multiplayer.'),
       btn('Resume', () => this.togglePause(), 'primary big'),
-      this.training
-        ? btn('End training', () => { this.togglePause(); this.endTraining(); }, 'danger')
-        : btn('Abandon raid (counts as death)', () => {
-          modal('Abandon the raid?', [h('p', 'You lose everything you carry except the Safe Pocket.')], [['Stay'], ['Abandon', () => { this.togglePause(); this.onLocalDeath('abandoned the raid'); }, 'danger']]);
-        }, 'danger'),
-    );
+    ];
+    if (this.training) {
+      kids.push(btn('End training', () => { this.togglePause(); this.endTraining(); }, 'danger'));
+    } else if (!this.spectating) {
+      kids.push(btn('Abandon raid (counts as death)', () => {
+        modal('Abandon the raid?', [h('p', 'You lose everything you carry except the Safe Pocket.')], [['Stay'], ['Abandon', () => { this.togglePause(); this.onLocalDeath('abandoned the raid'); }, 'danger']]);
+      }, 'danger'));
+    }
+    const el = h('div.pause', ...kids);
     ui().appendChild(el);
     this.pauseEl = el;
   }
@@ -2815,10 +2863,6 @@ export default class RaidScene extends Phaser.Scene {
       for (const en of this.enemies.values()) if (!en.dead) e.push(en.snapshot());
       this.net.broadcast({ t: 'snap', e, time: +t.toFixed(2) });
     }
-    // host-side: all remote players finished and host finished -> close
-    if (this.hostSpectating && ![...this.remote.values()].some((r) => !r.dead && !r.extracted)) {
-      this.hostSpectating = false;
-    }
   }
 
   // ------------------------------------------------------------ vision & lighting
@@ -2829,7 +2873,7 @@ export default class RaidScene extends Phaser.Scene {
     const fov = useCone ? (84 * Math.PI) / 180 : Math.PI * 2;
     const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul;
     const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul;
-    const observer = me.dead && !this.solo ? this.spectateTarget() : me;
+    const observer = (me.dead || this.spectating) && !this.solo ? this.spectateTarget() : me;
     this._visionObserver = observer;
     this._visionHalo = halo;
     this.vision.compute(observer.x, observer.y, observer === me ? me.aim : observer.aim || 0, fov, range, halo);
@@ -2895,9 +2939,174 @@ export default class RaidScene extends Phaser.Scene {
     for (const o of this.remote.values()) if (!o.dead && !o.extracted && (o.team === me.team || o.visible)) drawLight({ x: o.x, y: o.y, r: o.lightRadius * 1.1 });
   }
 
+  livingSpectateTargets() {
+    // Alive or downed teammates (not extracted / not fully dead).
+    return [...this.remote.values()].filter((r) => !r.dead && !r.extracted);
+  }
+
   spectateTarget() {
-    for (const r of this.remote.values()) if (!r.dead && !r.extracted) return r;
-    return this.me;
+    const list = this.livingSpectateTargets();
+    if (!list.length) return this.me;
+    if (this.spectateIndex < 0 || this.spectateIndex >= list.length) this.spectateIndex = 0;
+    return list[this.spectateIndex] || list[0] || this.me;
+  }
+
+  cycleSpectate(dir = 1) {
+    const list = this.livingSpectateTargets();
+    if (list.length < 2) return;
+    this.spectateIndex = (this.spectateIndex + dir + list.length * 10) % list.length;
+    this.refreshSpectateHud();
+    const t = this.spectateTarget();
+    if (t?.avatar?.body) this.cameras.main.startFollow(t.avatar.body, true, 0.15, 0.15);
+  }
+
+  handleSpectateInput() {
+    const p = this.input.activePointer;
+    if (p.leftButtonDown() && !this._specClickL) {
+      this._specClickL = true;
+      this.cycleSpectate(-1);
+    } else if (!p.leftButtonDown()) this._specClickL = false;
+    if (p.rightButtonDown() && !this._specClickR) {
+      this._specClickR = true;
+      this.cycleSpectate(1);
+    } else if (!p.rightButtonDown()) this._specClickR = false;
+    // Auto-switch if current target is gone
+    const list = this.livingSpectateTargets();
+    const cur = list[this.spectateIndex];
+    if (!cur || cur.dead && !cur.downed || cur.extracted) {
+      this.spectateIndex = 0;
+      this.refreshSpectateHud();
+      const t = this.spectateTarget();
+      if (t?.avatar?.body) this.cameras.main.startFollow(t.avatar.body, true, 0.15, 0.15);
+    }
+  }
+
+  refreshSpectateHud() {
+    this.spectateHud?.remove();
+    this.spectateHud = null;
+    if (!this.spectating) return;
+    const t = this.spectateTarget();
+    const name = t?.name || '—';
+    const el = h('div.spectate-hud',
+      h('div.spectate-title', 'SPECTATING'),
+      h('div.spectate-name', name),
+      h('div.muted.small', 'A/D or click · cycle targets'),
+      btn('Leave', () => this.leaveSpectateToParty(), 'small danger'),
+    );
+    ui().appendChild(el);
+    this.spectateHud = el;
+  }
+
+  showDeathSummaryPanel(result) {
+    this.deathPanel?.remove();
+    const panel = h('div.death-panel',
+      h('h3', 'You died'),
+      h('div.small.muted', result.cause || 'Lost in the dark'),
+      h('div.small', `XP +${result.xp || 0} · Deaths recorded`),
+      result.lostItems?.length
+        ? h('div.small', `Lost ${result.lostItems.length} item${result.lostItems.length === 1 ? '' : 's'} (safe pocket kept)`)
+        : h('div.small', 'Safe pocket kept'),
+      btn('Dismiss', () => { this.deathPanel?.remove(); this.deathPanel = null; }, 'small'),
+    );
+    ui().appendChild(panel);
+    this.deathPanel = panel;
+  }
+
+  anyoneStillInRaid() {
+    if ([...this.remote.values()].some((r) => !r.extracted && (!r.dead || r.downed))) return true;
+    if (this.me && !this.me.extracted && (!this.me.dead || this.me.downed)) return true;
+    return false;
+  }
+
+  checkSpectateRaidEnd() {
+    if (!this.spectating || this.finished) return;
+    const others = this.livingSpectateTargets();
+    if (others.length) return;
+    // Nobody left alive/downed — end for spectators with normal flow (already applied death result).
+    this.leaveSpectateRaidEnded();
+  }
+
+  leaveSpectateToParty() {
+    if (this.finished) return;
+    this.spectating = false;
+    this.spectateHud?.remove();
+    this.spectateHud = null;
+    this.deathPanel?.remove();
+    this.deathPanel = null;
+    this.shutdownRaid();
+    // Stay in party; unlock lobby on host.
+    if (this.net?.isHost) {
+      this.net.resetReadyFlags?.();
+      this.net.unlockLobby?.();
+    } else {
+      this.net?.send?.({ t: 'ready', ready: false });
+    }
+    app.endRaidToParty?.(this._deathResult || {
+      outcome: 'died', biome: this.biome, kills: this.me?.kills || 0, credits: 0, xp: 0,
+      levelsGained: 0, keptItems: [], lostItems: [], time: this.time_, multiplayer: true,
+    });
+    this.scene.stop();
+  }
+
+  leaveSpectateRaidEnded() {
+    if (this.finished) return;
+    this.spectating = false;
+    this.spectateHud?.remove();
+    this.deathPanel?.remove();
+    this.shutdownRaid();
+    if (this.net?.isHost) {
+      this.net.resetReadyFlags?.();
+      this.net.unlockLobby?.();
+    }
+    app.endRaidToParty?.(this._deathResult || {
+      outcome: 'died', biome: this.biome, kills: this.me?.kills || 0, credits: 0, xp: 0,
+      levelsGained: 0, keptItems: [], lostItems: [], time: this.time_, multiplayer: true,
+      cause: 'raid ended',
+    });
+    this.scene.stop();
+  }
+
+  async beginHostMigration({ deliberate = false, handOff = null } = {}) {
+    if (this._migratingHost || this.solo || !this.net) return;
+    this._migratingHost = true;
+    const code = handOff?.code || this.net.code;
+    const roster = handOff?.roster || this.net.roster;
+    const name = save.data.name;
+    this.hud?.message?.('Host migrating…', '');
+    try {
+      // Prefer announced successor: if we're not next, still race by joinSeq after delay.
+      if (handOff?.nextId && handOff.nextId !== this.net.myId && deliberate) {
+        // Wait briefly so the successor can claim first.
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const result = await this.net.beginHostClaimRace({
+        name,
+        code,
+        roster,
+        onProgress: () => {},
+      });
+      this.isAuthority = !!result.becameHost;
+      if (result.becameHost && this.lastWorldSnap) {
+        try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn(e); }
+      }
+      // Re-bind net handlers after peer rebuild
+      for (const off of this.netHandlers) try { off(); } catch (_) { /* ignore */ }
+      this.netHandlers = [];
+      this.buildNet();
+      const hostName = this.net.roster.find((r) => r.host)?.name || 'host';
+      toast(`Host migrated to ${hostName}`);
+      // Re-announce local player state
+      try { this.net.send(this.me.netState()); } catch (_) { /* ignore */ }
+    } catch (err) {
+      console.warn('host migration failed', err);
+      toast('Could not migrate host — returning to stash');
+      this.shutdownRaid();
+      app.leaveMultiplayer();
+      app.stash('deploy');
+      this.scene.stop();
+    } finally {
+      this._migratingHost = false;
+    }
   }
 
   updateVisibility() {
@@ -2952,13 +3161,13 @@ export default class RaidScene extends Phaser.Scene {
   updateCamera(dt) {
     const cam = this.cameras.main;
     const me = this.me;
-    const look = me.dead ? 0 : 22;
+    const look = (me.dead || this.spectating) ? 0 : 22;
     const ox = Math.cos(me.aim) * look;
     const oy = Math.sin(me.aim) * look;
     cam.setFollowOffset(-ox, -oy);
-    if (me.dead && !this.solo) {
+    if ((me.dead || this.spectating) && !this.solo) {
       const t = this.spectateTarget();
-      if (t !== me) cam.startFollow(t.avatar.body, true, 0.1, 0.1);
+      if (t && t !== me && t.avatar?.body) cam.startFollow(t.avatar.body, true, 0.1, 0.1);
     }
   }
 
@@ -2980,9 +3189,20 @@ export default class RaidScene extends Phaser.Scene {
     if (!this.net) return;
     if (this.time_ - this.lastPs > 0.05) {
       this.lastPs = this.time_;
-      const st = this.me.netState();
-      if (this.isAuthority) this.net.broadcast({ ...st, from: this.myId });
-      else this.net.send(st);
+      if (!this.me.dead || this.spectating) {
+        const st = this.me.netState();
+        if (this.isAuthority) this.net.broadcast({ ...st, from: this.myId });
+        else this.net.send(st);
+      }
+    }
+    // Host broadcasts a compact world snapshot for migration (~1.5s).
+    if (this.isAuthority && this.time_ - (this.lastWorldSnapAt || 0) > 1.5) {
+      this.lastWorldSnapAt = this.time_;
+      try {
+        const snap = buildWorldSnapshot(this);
+        this.lastWorldSnap = snap;
+        this.net.broadcast(snap);
+      } catch (e) { /* ignore */ }
     }
   }
 
@@ -3020,6 +3240,8 @@ export default class RaidScene extends Phaser.Scene {
     this.hud.prompt(null);
     this.wheel.hide();
     this.raidInv.hide();
+    this.pauseEl?.remove();
+    this.paused = false;
     me.avatar.setVisual(me.x, me.y, me.aim, false, null, true);
     // Drop everything but safe-pocket items on the floor (lootable by others)
     const lost = [];
@@ -3032,7 +3254,79 @@ export default class RaidScene extends Phaser.Scene {
         this.ev('log', { text: `${me.name} died` });
       } else this.net.send({ t: 'died', x: me.x, y: me.y, items, credits: me.credits });
     }
+    const othersAlive = this.net && this.livingSpectateTargets().length > 0;
+    if (othersAlive) {
+      // Apply death result once now; enter spectate instead of finishing the raid.
+      const result = this.applyDeathResult(cause, lost);
+      this._deathResult = result;
+      this.showDeathSummaryPanel(result);
+      this.time.delayedCall(400, () => this.enterSpectate());
+      return;
+    }
     this.time.delayedCall(1400, () => this.finishRaid('died', cause, lost));
+  }
+
+  applyDeathResult(detail, lostItems = []) {
+    if (this.deathResolved) return this._deathResult;
+    this.deathResolved = true;
+    const me = this.me;
+    const d = save.data;
+    const inv = me.inv;
+    const keptItems = [];
+    const loadout = { bag: [] };
+    for (const s of EQUIP_SLOTS) loadout[s] = null;
+    for (const s of SAFE_SLOTS) {
+      const it = inv.eq[s];
+      if (it && !it.loaner) {
+        loadout[s] = { ...it };
+        keptItems.push(loadout[s]);
+      }
+    }
+    d.loadout = loadout;
+    d.stats.deaths++;
+    d.freeKit = false;
+    d.stats.raids++;
+    let gained = me.xp + RULES.xp.deathFlat;
+    d.xp += gained;
+    let levels = 0;
+    while (d.xp >= xpForLevel(d.level)) {
+      d.xp -= xpForLevel(d.level);
+      d.level++;
+      d.attrPoints++;
+      levels++;
+    }
+    if (levels) sfx.play('levelup');
+    save.commit();
+    const result = {
+      outcome: 'died',
+      biome: this.biome,
+      kills: me.kills,
+      credits: me.credits,
+      xp: gained,
+      levelsGained: levels,
+      keptItems,
+      lostItems: lostItems.filter((i) => !i.loaner),
+      time: this.time_,
+      extractType: null,
+      cause: detail,
+      loreFound: this.loreFound || 0,
+      multiplayer: !!this.net,
+      spectate: true,
+    };
+    this._deathResult = result;
+    return result;
+  }
+
+  enterSpectate() {
+    if (this.solo || this.finished) return;
+    this.spectating = true;
+    this.spectateIndex = 0;
+    this.raidInv?.hide();
+    this.wheel?.hide();
+    this.hud.root.style.display = '';
+    this.refreshSpectateHud();
+    const t = this.spectateTarget();
+    if (t?.avatar?.body) this.cameras.main.startFollow(t.avatar.body, true, 0.15, 0.15);
   }
 
   extractLocal(type) {
@@ -3072,13 +3366,23 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     this.finished = true;
+    this.spectating = false;
+    this.spectateHud?.remove();
+    this.deathPanel?.remove();
     const me = this.me;
     const d = save.data;
     const inv = me.inv;
     const win = outcome === 'extracted';
-    const keptItems = [];
-    if (win) {
-      // bag goes to stash, equipment stays in the loadout. Loaners are returned.
+    let keptItems = [];
+    let gained = 0;
+    let levels = 0;
+    // Death result may already have been applied when entering spectate.
+    if (outcome === 'died' && this.deathResolved && this._deathResult) {
+      keptItems = this._deathResult.keptItems || [];
+      gained = this._deathResult.xp || 0;
+      levels = this._deathResult.levelsGained || 0;
+      lostItems = this._deathResult.lostItems || lostItems;
+    } else if (win) {
       const bagToStash = inv.bag.filter((i) => i && !i.loaner);
       d.stash.push(...bagToStash);
       keptItems.push(...bagToStash);
@@ -3092,43 +3396,50 @@ export default class RaidScene extends Phaser.Scene {
       d.credits += me.credits;
       d.stats.creditsEarned += me.credits;
       d.stats.extractions++;
-    } else {
-      const loadout = { bag: [] };
-      for (const s of EQUIP_SLOTS) loadout[s] = null;
-      for (const s of SAFE_SLOTS) {
-        const it = inv.eq[s];
-        if (it && !it.loaner) {
-          loadout[s] = { ...it };
-          keptItems.push(loadout[s]);
-        }
+      d.freeKit = false;
+      d.stats.raids++;
+      gained = me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond);
+      d.xp += gained;
+      while (d.xp >= xpForLevel(d.level)) {
+        d.xp -= xpForLevel(d.level);
+        d.level++;
+        d.attrPoints++;
+        levels++;
       }
-      d.loadout = loadout;
-      d.stats.deaths++;
+      if (levels) sfx.play('levelup');
+      save.commit();
+    } else {
+      const result = this.applyDeathResult(detail, lostItems);
+      keptItems = result.keptItems;
+      gained = result.xp;
+      levels = result.levelsGained;
+      lostItems = result.lostItems;
     }
-    d.freeKit = false;
-    d.stats.raids++;
-    // XP
-    let gained = me.xp + (win ? RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond) : RULES.xp.deathFlat);
-    d.xp += gained;
-    let levels = 0;
-    while (d.xp >= xpForLevel(d.level)) {
-      d.xp -= xpForLevel(d.level);
-      d.level++;
-      d.attrPoints++;
-      levels++;
-    }
-    if (levels) sfx.play('levelup');
-    save.commit();
-    const result = { outcome, biome: this.biome, kills: me.kills, credits: me.credits, xp: gained, levelsGained: levels, keptItems, lostItems: lostItems.filter((i) => !i.loaner), time: this.time_, extractType: win ? detail : null, cause: win ? null : detail, loreFound: this.loreFound || 0, multiplayer: !!this.net };
-    if (this.net && this.isAuthority && [...this.remote.values()].some((r) => !r.dead && !r.extracted)) {
-      // Keep hosting for the others; the result overlay sits on top.
-      this.hostSpectating = true;
-      this.hud.root.style.display = 'none';
-      app.endRaid(result);
-      return;
-    }
+    const result = {
+      outcome,
+      biome: this.biome,
+      kills: me.kills,
+      credits: me.credits,
+      xp: gained,
+      levelsGained: levels,
+      keptItems,
+      lostItems: (lostItems || []).filter((i) => !i.loaner),
+      time: this.time_,
+      extractType: win ? detail : null,
+      cause: win ? null : detail,
+      loreFound: this.loreFound || 0,
+      multiplayer: !!this.net,
+    };
     this.shutdownRaid();
-    app.endRaid(result);
+    if (this.net?.connected) {
+      if (this.net.isHost) {
+        this.net.resetReadyFlags?.();
+        this.net.unlockLobby?.();
+      }
+      app.endRaidToParty?.(result);
+    } else {
+      app.endRaid(result);
+    }
     this.scene.stop();
   }
 

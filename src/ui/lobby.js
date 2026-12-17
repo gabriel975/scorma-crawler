@@ -52,14 +52,15 @@ export function showLobby(mode, code = '') {
     panel.appendChild(bs);
 
     const actions = h('div.actions.mt');
+    actions.appendChild(btn(me?.ready ? 'Not ready' : 'Ready', () => {
+      net.setReady(!me.ready);
+      render();
+    }, me?.ready ? '' : 'primary'));
     if (net.isHost) {
-      const allReady = net.roster.every((r) => r.host || r.ready);
       actions.appendChild(btn(`Start raid (${net.roster.length} crawler${net.roster.length > 1 ? 's' : ''})`, () => {
-        if (!allReady) { toast('Not everyone is ready'); return; }
+        if (!net.allReady?.()) { toast('Everyone must ready up before deploying'); return; }
         startRaid();
       }, 'primary big'));
-    } else {
-      actions.appendChild(btn(me?.ready ? 'Not ready' : 'Ready', () => net.setReady(!me.ready), me?.ready ? '' : 'primary big'));
     }
     actions.appendChild(btn('Leave', () => leave()));
     panel.appendChild(actions);
@@ -72,13 +73,20 @@ export function showLobby(mode, code = '') {
 
   const startRaid = () => {
     if (started) return;
+    if (!net.allReady?.()) {
+      toast('Everyone must ready up before deploying');
+      return;
+    }
     started = true;
     net.locked = true;
+    net.resetReadyFlags?.();
     const seed = randomSeed();
     const training = biome === 'training';
     const hasBoss = training ? false : Math.random() < 0.2;
     // Raids are co-op only — no team selection in this flow.
-    const roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: 1, index: r.index }));
+    const roster = net.roster.map((r) => ({
+      id: r.id, name: r.name, team: 1, index: r.index, joinSeq: r.joinSeq,
+    }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
     net.broadcast({ t: 'start', seed, biome, hasBoss, roster, genOverrides, presetRooms });

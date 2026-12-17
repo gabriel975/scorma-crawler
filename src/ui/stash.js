@@ -2,7 +2,7 @@ import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
-import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, crowbarItem, isQuickSlot } from '../systems/inventory.js';
+import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot } from '../systems/inventory.js';
 import { CROWBAR_ID } from '../data/items.js';
 import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType } from '../data/items.js';
 import { computeStats } from '../systems/stats.js';
@@ -268,17 +268,42 @@ class StashScreen {
       return row;
     }
     for (const p of roster) {
-      const ready = !!(p.host || p.ready);
+      const ready = !!p.ready;
       const isYou = p.id === net.myId;
+      const kids = [
+        h('span.party-peer-name', p.name || 'Crawler'),
+        p.host ? h('span.tiny.muted', 'host') : '',
+        h('span.party-ready', { cls: ready ? 'on' : '' }, ready ? '✓' : '○'),
+      ];
+      if (net.isHost && !p.host && p.id !== net.myId) {
+        kids.push(btn('Make host', () => {
+          modal('Transfer host?', [h('p', `Make ${p.name || 'this player'} the host?`)], [['Cancel'], ['Transfer', () => {
+            if (net.transferHost(p.id)) {
+              // After announcing, leave hosting and rejoin as client.
+              const code = net.code;
+              const name = save.data.name;
+              const joinSeq = net.me()?.joinSeq;
+              const prevId = net.myId;
+              net.leave({ announce: false }).then(() => {
+                // Successor claims; we reconnect as guest.
+                setTimeout(() => {
+                  createNet().join(code, name, { rejoin: true, prevId, joinSeq }).then(() => {
+                    this.bindNet(liveNet);
+                    this.deployView = 'party';
+                    this.render();
+                    toast(`Host transferred to ${p.name || 'player'}`);
+                  }).catch((e) => toast(e.message || 'Transfer failed'));
+                }, 600);
+              });
+            }
+          }, 'danger']]);
+        }, 'tiny ghost'));
+      }
       row.appendChild(h('div.party-peer', {
         cls: isYou ? 'you' : '',
         style: { borderColor: TEAM_COLORS[(p.team || 1) - 1] },
         title: ready ? 'Ready' : 'Not ready',
-      },
-        h('span.party-peer-name', p.name || 'Crawler'),
-        p.host ? h('span.tiny.muted', 'host') : '',
-        h('span.party-ready', { cls: ready ? 'on' : '' }, ready ? '✓' : '○'),
-      ));
+      }, ...kids));
     }
     if (roster.length < 4) {
       row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting…')));
@@ -463,13 +488,10 @@ class StashScreen {
 
   renderLoadoutSections(inv, sel) {
     const wrap = h('div.loadout-sections');
-    // Crowbar (fixed) + weapons
+    // Crowbar is HUD-only — never shown on stash/loadout screens.
     const weapons = h('div.loadout-block');
     weapons.appendChild(h('div.loadout-label', 'Weapons'));
     const wrow = h('div.loadout');
-    wrow.appendChild(itemSlot(crowbarItem(), {
-      big: true, label: 'Crowbar (V)', locked: true,
-    }));
     for (const slot of WEAPON_SLOTS) wrow.appendChild(this.renderEquipSlot(inv, slot, sel));
     weapons.appendChild(wrow);
     wrap.appendChild(weapons);
@@ -1409,15 +1431,21 @@ class StashScreen {
           });
         }), 'primary big deploy-go');
       }
-      if (net?.isHost) {
-        return btn('Deploy', () => {
-          const allReady = net.roster.every((r) => r.host || r.ready);
-          if (!allReady) { toast('Not everyone is ready'); return; }
-          this.guardDeploy(() => this.startPartyRaid());
-        }, 'primary big deploy-go');
-      }
       const me = net?.me();
-      return btn(me?.ready ? 'Not ready' : 'Ready', () => { net.setReady(!me.ready); this.render(); }, me?.ready ? 'big' : 'primary big deploy-go');
+      const readyToggle = btn(me?.ready ? 'Not ready' : 'Ready', () => {
+        net.setReady(!me.ready);
+        this.render();
+      }, me?.ready ? 'big' : 'primary big');
+      if (net?.isHost) {
+        const wrap = h('div.deploy-go-wrap');
+        wrap.appendChild(readyToggle);
+        wrap.appendChild(btn('Deploy', () => {
+          if (!net.allReady?.()) { toast('Everyone must ready up before deploying'); return; }
+          this.guardDeploy(() => this.startPartyRaid());
+        }, 'primary big deploy-go'));
+        return wrap;
+      }
+      return readyToggle;
     })();
     row.appendChild(deployBtn);
     return row;
@@ -1473,6 +1501,32 @@ class StashScreen {
   bindNet(net) {
     this._clearNetHandlers();
     this._netUnsubs.push(net.on('roster', () => { if (!this.partyStarted) this.render(); }));
+    this._netUnsubs.push(net.on('lobby', () => {
+      this.partyStarted = false;
+      net.locked = false;
+      this.deployView = 'party';
+      this.render();
+    }));
+    this._netUnsubs.push(net.on('hostHandOff', (m) => {
+      // Lobby-side handoff while viewing stash/party.
+      if (this.partyStarted) return;
+      const code = m.code || net.code;
+      const name = save.data.name;
+      const joinSeq = net.me()?.joinSeq;
+      const prevId = net.myId;
+      net.beginHostClaimRace({ name, code, roster: m.roster }).then((res) => {
+        this.bindNet(liveNet);
+        this.deployView = 'party';
+        this.render();
+        toast(res.becameHost ? 'You are now the host' : `Host migrated`);
+      }).catch(() => {
+        toast('Host migration failed — left the party');
+        this.leaveParty();
+        this.deployView = 'hub';
+        this.render();
+      });
+      void prevId; void joinSeq;
+    }));
     this._netUnsubs.push(net.on('biome', (m) => { this.biome = m.biome; if (!this.partyStarted) this.render(); }));
     this._netUnsubs.push(net.on('trainOpts', (m) => {
       this.trainingMonsters = !!m.monsters;
@@ -1483,6 +1537,7 @@ class StashScreen {
     this._netUnsubs.push(net.on('start', (m) => {
       if (this.partyStarted || net.isHost) return;
       this.partyStarted = true;
+      net.resetReadyFlags?.();
       const training = m.biome === 'training';
       app.startRaid({
         biome: BIOMES[m.biome],
@@ -1549,6 +1604,7 @@ class StashScreen {
 
   leaveParty() {
     this._clearNetHandlers();
+    if (liveNet) liveNet.leave({ announce: true });
     clearNet();
     this.partyStatus = '';
     this.partyStarted = false;
@@ -1557,12 +1613,19 @@ class StashScreen {
   startPartyRaid() {
     const net = liveNet;
     if (!net?.isHost || this.partyStarted) return;
+    if (!net.allReady?.()) {
+      toast('Everyone must ready up before deploying');
+      return;
+    }
     this.partyStarted = true;
     net.locked = true;
+    net.resetReadyFlags?.();
     const training = this.biome === 'training';
     const seed = randomSeed();
     const hasBoss = training ? false : Math.random() < 0.2;
-    let roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: r.team, index: r.index }));
+    let roster = net.roster.map((r) => ({
+      id: r.id, name: r.name, team: r.team, index: r.index, joinSeq: r.joinSeq,
+    }));
     if (!training) roster = roster.map((r) => ({ ...r, team: 1 }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
