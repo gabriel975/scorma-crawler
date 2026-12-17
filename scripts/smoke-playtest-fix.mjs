@@ -102,14 +102,18 @@ await page.waitForTimeout(400);
 
 const party = await page.evaluate(() => {
   const peers = Array.from(document.querySelectorAll('.party-peer:not(.empty)')).map((el) => el.textContent.trim());
+  const labels = Array.from(document.querySelectorAll('button')).map((b) => (b.textContent || '').trim());
   return {
     peers,
-    hasClose: !!Array.from(document.querySelectorAll('button')).find((b) => /Close room|Close/i.test(b.textContent || '')),
+    hasTopClose: labels.some((t) => t === 'Close'),
+    hasCloseRoom: labels.some((t) => /Close room/i.test(t)),
+    closeInPartyCode: !!document.querySelector('.party-code button.danger, .party-code .btn.danger'),
   };
 });
 console.log('party', party);
 if (!party.peers.some((p) => /Anthony/i.test(p))) throw new Error('host missing from party roster');
-if (!party.hasClose) throw new Error('missing Close room control');
+if (!party.hasTopClose) throw new Error('missing top-bar Close control');
+if (party.hasCloseRoom) throw new Error('duplicate Close room button still present');
 
 await page.keyboard.press('Escape');
 await page.waitForTimeout(400);

@@ -161,7 +161,7 @@ class StashScreen {
       this.render();
       return;
     }
-    // In a multiplayer room, Esc must NOT leave/close the room — only Leave/Close Room does.
+    // In a multiplayer room, Esc must NOT leave/close the room — only the top-bar Close/Leave does.
     if (liveNet?.connected || this.deployView === 'party') {
       showSettings(() => this.render());
       return;
@@ -1236,12 +1236,10 @@ class StashScreen {
     const party = this.deployView === 'party';
     const net = liveNet;
     const training = this.biome === 'training';
-    // Party roster + room code live in the lobby top bar; Deploy keeps Leave/Close or back.
+    // Party roster + Close/Leave live in the lobby top bar (with confirm). Deploy only needs ✕ back in solo.
     const root = h('div.deploy-play.slim-top');
     const top = h('div.deploy-top.slim');
-    if (party) {
-      top.appendChild(btn(liveNet?.isHost ? 'Close room' : 'Leave room', () => this.confirmLeaveParty(), 'small danger deploy-back'));
-    } else {
+    if (!party) {
       top.appendChild(btn('✕', () => {
         this.deployView = 'hub';
         this.render();
