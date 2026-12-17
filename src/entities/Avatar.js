@@ -68,6 +68,10 @@ export class Avatar {
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 4.5);
   }
 
+  setLabel(text) {
+    if (this.label) this.label.setText(String(text || ''));
+  }
+
   setVisible(v) {
     this.body.setVisible(v);
     this.held.setVisible(v && this.held.visible);

@@ -606,11 +606,40 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
+  applyRosterNames(roster) {
+    if (!roster?.length) return;
+    for (const r of roster) {
+      if (r.id === this.myId) {
+        if (this.me) this.me.name = r.name;
+        continue;
+      }
+      const rp = this.remote.get(r.id);
+      if (rp && r.name && rp.name !== r.name) rp.setName(r.name);
+    }
+    // Keep cfg roster in sync for any mid-raid consumers.
+    if (this.roster) {
+      for (const r of roster) {
+        const slot = this.roster.find((x) => x.id === r.id);
+        if (slot) slot.name = r.name;
+      }
+    }
+  }
+
   // ================================================================ networking
   buildNet() {
     const net = this.net;
     if (!net) return;
     const on = (t, fn) => this.netHandlers.push(net.on(t, fn));
+    on('roster', (roster) => this.applyRosterNames(roster));
+    on('name', (m) => {
+      if (!m?.id) return;
+      if (m.id === this.myId) {
+        if (this.me) this.me.name = m.name;
+        return;
+      }
+      const rp = this.remote.get(m.id);
+      if (rp) rp.setName(m.name);
+    });
     on('ps', (m, from) => {
       const rp = this.remote.get(from);
       if (!rp) return;

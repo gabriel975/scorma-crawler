@@ -177,6 +177,7 @@ class StashScreen {
   render() {
     killTooltip();
     clear(this.root);
+    this.d = save.data;
     const d = this.d;
     const tabs = [
       ['loadout', 'Stash & Loadout'],
@@ -328,6 +329,16 @@ class StashScreen {
     );
   }
 
+  /** Persist display name, refresh top bar, and sync multiplayer roster when in a room. */
+  applyPlayerName(raw) {
+    const clean = String(raw ?? '').trim().slice(0, 14) || 'Crawler';
+    save.data.name = clean;
+    this.d = save.data;
+    save.commit();
+    if (liveNet?.connected) liveNet.setName(clean);
+    return clean;
+  }
+
   renderProfilePanel() {
     const d = this.d;
     const need = xpForLevel(d.level);
@@ -346,22 +357,25 @@ class StashScreen {
         h('div', h('b', st.creditsEarned || 0), h('span', 'credits earned')),
       ),
     );
+    const saveAndClose = () => {
+      this.applyPlayerName(nameInput.value);
+      this.profileOpen = false;
+      this.render();
+    };
     const root = h('div.screen.transparent.profile-overlay', { style: { zIndex: 35 } });
     const panel = h('div.panel', { style: { width: '420px' } },
       h('h2', 'Profile'),
       body,
       h('div.actions',
-        btn('Save', () => {
-          d.name = nameInput.value.trim().slice(0, 14) || 'Crawler';
-          save.commit();
-          this.profileOpen = false;
-          this.render();
-        }, 'primary'),
-        btn('Close', () => { this.profileOpen = false; this.render(); }),
+        btn('Save', saveAndClose, 'primary'),
+        btn('Close', saveAndClose),
       ),
     );
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveAndClose(); }
+    });
     root.appendChild(panel);
-    root.addEventListener('click', (e) => { if (e.target === root) { this.profileOpen = false; this.render(); } });
+    root.addEventListener('click', (e) => { if (e.target === root) saveAndClose(); });
     return root;
   }
 
