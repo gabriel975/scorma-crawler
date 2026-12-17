@@ -25,6 +25,7 @@ export const DEFAULT_BINDS = Object.freeze({
   pause: 'ESC',
   weapon1: 'ONE',
   weapon2: 'TWO',
+  weapon3: 'THREE',
 });
 
 export const BIND_ACTIONS = [
@@ -37,12 +38,13 @@ export const BIND_ACTIONS = [
   { id: 'interact', label: 'Interact', group: 'Actions' },
   { id: 'quickUse', label: 'Quick-use', group: 'Actions' },
   { id: 'inventory', label: 'Inventory', group: 'Actions' },
-  { id: 'melee', label: 'Melee', group: 'Actions' },
+  { id: 'melee', label: 'Bash (gun)', group: 'Actions' },
   { id: 'reload', label: 'Reload', group: 'Actions' },
   { id: 'map', label: 'Map', group: 'Actions' },
   { id: 'pause', label: 'Pause', group: 'Actions' },
   { id: 'weapon1', label: 'Weapon 1', group: 'Actions' },
   { id: 'weapon2', label: 'Weapon 2', group: 'Actions' },
+  { id: 'weapon3', label: 'Melee weapon', group: 'Actions' },
 ];
 
 const DISPLAY = {

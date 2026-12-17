@@ -9,7 +9,7 @@ export const BIOMES = {
     boss: 'drill_colossus',
     lootBonus: 0,
     enemyCount: 30,
-    size: 96,
+    size: 78,
     fill: 0.455,
     hazard: 'cavein',
     // Cool gray stone — lamp/ore accent stays warm so props & cracks read.
@@ -36,7 +36,7 @@ export const BIOMES = {
     boss: 'rootmother',
     lootBonus: 0.12,
     enemyCount: 36,
-    size: 104,
+    size: 84,
     fill: 0.47,
     hazard: 'flood',
     // Mossy green floors, darker green-brown walls.
@@ -63,7 +63,7 @@ export const BIOMES = {
     boss: 'tomb_lich',
     lootBonus: 0.25,
     enemyCount: 42,
-    size: 110,
+    size: 90,
     fill: 0.48,
     hazard: 'miasma',
     // Sand / sandstone — warm dark bg; gold accent so loot & doors pop.

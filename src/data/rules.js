@@ -91,8 +91,11 @@ export const RULES_DEFAULTS = {
     spawnIntervalPerSecond: 1 / 12,
     spawnIntervalMin: 35,
     spawnEnemyCap: 55,
-    darkWarnFrom: 600,
-    darkEndAt: 840,
+    // 10:00 countdown; warn with 2:00 left; at 0 → existing dark-end death.
+    duration: 600,
+    warnRemaining: 120,
+    darkWarnFrom: 480,
+    darkEndAt: 600,
   },
   hazard: {
     startByBiome: { mines: 300, roots: 270, tombs: 210 },
@@ -127,9 +130,9 @@ export const RULES_DEFAULTS = {
     luckQualityMul: 2,
     vaultKeyCrate: 0.003,
     vaultKeyMain: 0.008,
-    hatchKeyMain: 0.08,
-    hatchKeyBreach: 0.12,
-    hatchKeyEnemy: 0.04,
+    hatchKeyMain: 0.02,
+    hatchKeyBreach: 0.03,
+    hatchKeyEnemy: 0.01,
     weaponContainerChance: 0.35,
   },
   containers: {

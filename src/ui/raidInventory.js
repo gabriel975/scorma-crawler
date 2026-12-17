@@ -1,4 +1,4 @@
-import { h, btn, clear, itemSlot, statLines, tierColor, typeName, killTooltip, ui } from './dom.js';
+import { h, btn, clear, itemSlot, itemDropZone, statLines, tierColor, typeName, killTooltip, ui } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem } from '../data/items.js';
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
 import { TIER_NAMES } from '../config.js';
@@ -35,6 +35,43 @@ export class RaidInventory {
     this.el = null;
   }
 
+  handleDragDrop(payload, target) {
+    if (!payload?.uid) return;
+    const inv = this.p.inv;
+    const f = inv.find(payload.uid);
+    if (!f) return;
+    const { item, where } = f;
+
+    if (target.type === 'drop') {
+      this.cb.drop(item, item.qty);
+      this.selected = null;
+      this.render();
+      return;
+    }
+    if (target.type === 'equip') {
+      const slot = target.slot;
+      if (!slotAccepts(slot, item) || slot === 'kit') return;
+      if (slot === 'safe' && this.p.noSafePocket) return;
+      if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
+      if (where === 'bag') {
+        inv.equip(item.uid, slot);
+        this.p.onEquipChanged();
+        this.render();
+        this.cb.changed?.();
+      }
+      return;
+    }
+    if (target.type === 'bag') {
+      if (where !== 'bag' && where !== 'kit') {
+        if (inv.bag.length >= inv.slots()) return;
+        inv.unequip(where);
+        this.p.onEquipChanged();
+        this.render();
+        this.cb.changed?.();
+      }
+    }
+  }
+
   render() {
     if (!this.el) return;
     killTooltip();
@@ -51,15 +88,27 @@ export class RaidInventory {
     for (const slot of EQUIP_SLOTS) {
       const it = inv.eq[slot];
       const locked = slot === 'safe' && this.p.noSafePocket;
-      lo.appendChild(itemSlot(it, { big: true, label: SLOT_NAMES[slot], locked, selected: this.selected && it && this.selected === it.uid, onClick: () => { if (it) { this.selected = it.uid; this.render(); } } }));
+      lo.appendChild(itemSlot(it, {
+        big: true, label: SLOT_NAMES[slot], locked,
+        selected: this.selected && it && this.selected === it.uid,
+        dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+        onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
+      }));
     }
     main.appendChild(lo);
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
-      bag.appendChild(itemSlot(it, { selected: this.selected && it && this.selected === it.uid, onClick: () => { if (it) { this.selected = it.uid; this.render(); } } }));
+      bag.appendChild(itemSlot(it, {
+        selected: this.selected && it && this.selected === it.uid,
+        dragPayload: it ? { uid: it.uid, from: 'bag' } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
+        onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
+      }));
     }
     main.appendChild(bag);
+    main.appendChild(itemDropZone('Drop', (payload) => this.handleDragDrop(payload, { type: 'drop' })));
 
     const f = this.selected ? inv.find(this.selected) : null;
     if (!f) {
@@ -79,12 +128,11 @@ export class RaidInventory {
         if (!slotAccepts(slot, item)) continue;
         if (slot === 'safe' && this.p.noSafePocket) continue;
         if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) continue;
-        if (slot === 'kit') continue; // kits are swapped only at the stash
+        if (slot === 'kit') continue;
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small primary'));
       }
       if (d.type === 'consumable') actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
       if (d.type === 'lore') actions.appendChild(btn('Read', () => { this.cb.use(item); this.render(); }, 'small primary'));
-      // fit mods/runes into equipped weapons
       if (d.type === 'mod' || d.type === 'rune') {
         for (const slot of ['primary', 'secondary', 'tool1', 'tool2']) {
           const w = inv.eq[slot];

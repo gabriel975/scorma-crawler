@@ -233,10 +233,10 @@ function pickTemplate(type, biomeId, rng, usedIds) {
  */
 export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, presets = [] }) {
   const R = G.roomMode || {};
-  const targetRooms = Math.max(16, R.roomCount ?? 20);
-  const minNormals = Math.max(4, R.minNormalRooms ?? 6);
-  // Grow the map with room count so 30 rooms stay room+hallway, not open floor.
-  const mapScale = Math.max(1, 0.9 + targetRooms / 28);
+  const targetRooms = Math.max(18, R.roomCount ?? 28);
+  const minNormals = Math.max(6, R.minNormalRooms ?? 10);
+  // Tighter footprint: more rooms on a smaller canvas (Round 4).
+  const mapScale = Math.max(0.85, 0.62 + targetRooms / 55);
   const W = Math.round(biome.size * mapScale);
   const H = Math.round(biome.size * mapScale);
   const editorPresets = (presets || []).map((p) => normalizePresetGrid(p, biome.id));
@@ -256,6 +256,27 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       if (x < p.x + p.w + pad && x + w + pad > p.x && y < p.y + p.h + pad && y + h + pad > p.y) return true;
     }
     return x < 2 || y < 2 || x + w >= W - 2 || y + h >= H - 2;
+  }
+
+  /** Mark a 2-tile-wide doorway on the room perimeter. */
+  function openDoorway(wx, wy, dir) {
+    if (!inb(wx, wy)) return;
+    grid[idx(wx, wy)] = T.FLOOR;
+    doorOpen[idx(wx, wy)] = 1;
+    roomMask[idx(wx, wy)] = 1;
+    const along = (dir === 'n' || dir === 's')
+      ? [[1, 0], [-1, 0]]
+      : [[0, 1], [0, -1]];
+    for (const [dx, dy] of along) {
+      const nx = wx + dx;
+      const ny = wy + dy;
+      if (!inb(nx, ny) || !roomMask[idx(nx, ny)]) continue;
+      // Prefer expanding onto a wall/edge tile of the same room.
+      grid[idx(nx, ny)] = T.FLOOR;
+      doorOpen[idx(nx, ny)] = 1;
+      roomMask[idx(nx, ny)] = 1;
+      break;
+    }
   }
 
   function stamp(preset, x, y, meta = {}) {
@@ -285,9 +306,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     for (const d of allDoors) {
       if (!inb(d.wx, d.wy)) continue;
       if (keep.has(`${d.wx},${d.wy}`)) {
-        grid[idx(d.wx, d.wy)] = T.FLOOR;
-        doorOpen[idx(d.wx, d.wy)] = 1;
-        roomMask[idx(d.wx, d.wy)] = 1;
+        // Doorways are 2 tiles wide along the wall.
+        openDoorway(d.wx, d.wy, d.dir);
       } else {
         grid[idx(d.wx, d.wy)] = T.WALL;
         doorOpen[idx(d.wx, d.wy)] = 0;
@@ -515,14 +535,59 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   function connectDoors(da, db) {
     const width = hallwayWidth();
-    const style = rng.weighted({
-      straight: R.wStraight ?? 0.35,
-      L: R.wL ?? 0.4,
-      winding: R.wWinding ?? 0.25,
-    });
-    if (style === 'straight') carveWidth(da.wx, da.wy, db.wx, db.wy, width);
-    else if (style === 'L') carveL(da.wx, da.wy, db.wx, db.wy, width);
-    else carveWinding(da.wx, da.wy, db.wx, db.wy, width);
+    const maxLen = R.hallwayMaxLength ?? 16;
+    const dist = Math.max(Math.abs(db.wx - da.wx), Math.abs(db.wy - da.wy));
+    // Cap hallway length by inserting midpoints along an L path when doors are far apart.
+    const points = [[da.wx, da.wy]];
+    if (dist > maxLen) {
+      const midX = Math.round((da.wx + db.wx) / 2);
+      const midY = Math.round((da.wy + db.wy) / 2);
+      if (rng.chance(0.5)) {
+        points.push([midX, da.wy]);
+        points.push([midX, midY]);
+        points.push([db.wx, midY]);
+      } else {
+        points.push([da.wx, midY]);
+        points.push([midX, midY]);
+        points.push([midX, db.wy]);
+      }
+    } else {
+      const style = rng.weighted({
+        straight: R.wStraight ?? 0.35,
+        L: R.wL ?? 0.4,
+        winding: R.wWinding ?? 0.25,
+      });
+      if (style === 'straight') {
+        carveWidth(da.wx, da.wy, db.wx, db.wy, width);
+        return;
+      }
+      if (style === 'L') {
+        carveL(da.wx, da.wy, db.wx, db.wy, width);
+        return;
+      }
+      carveWinding(da.wx, da.wy, db.wx, db.wy, width);
+      return;
+    }
+    points.push([db.wx, db.wy]);
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x0, y0] = points[i];
+      const [x1, y1] = points[i + 1];
+      // Subdivide any remaining long segment.
+      const seg = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      if (seg <= maxLen) carveWidth(x0, y0, x1, y1, width);
+      else {
+        const steps = Math.ceil(seg / maxLen);
+        for (let s = 0; s < steps; s++) {
+          const t0 = s / steps;
+          const t1 = (s + 1) / steps;
+          carveWidth(
+            Math.round(x0 + (x1 - x0) * t0), Math.round(y0 + (y1 - y0) * t0),
+            Math.round(x0 + (x1 - x0) * t1), Math.round(y0 + (y1 - y0) * t1),
+            width,
+          );
+        }
+      }
+    }
   }
 
   const edges = [];
@@ -987,12 +1052,12 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       continue;
     }
     if (p.roomType === 'vault') {
-      // Vault: vault caches only — never weapon racks.
-      for (const s of (p.spots.containers || []).slice(0, 3)) addContainer(s.x, s.y, 'vault', { vault: p.id, quality: 2 });
+      // Vault: vault caches only — never weapon racks. Cap 1 per vault room.
+      for (const s of (p.spots.containers || []).slice(0, 1)) addContainer(s.x, s.y, 'vault', { vault: p.id, quality: 2 });
       continue;
     }
     if (p.roomType === 'breach') {
-      for (const s of (p.spots.containers || []).slice(0, 2)) addContainer(s.x, s.y, 'breach', { breach: p.id, quality: 1 });
+      for (const s of (p.spots.containers || []).slice(0, 1)) addContainer(s.x, s.y, 'breach', { breach: p.id, quality: 1 });
       continue;
     }
     if (p.roomType === 'reliquary') {
@@ -1028,17 +1093,23 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       }
       continue;
     }
-    // BIG main containers in rooms (no weapons from spots in vault/ammo_depot — already continued)
+    // Skip auto main_big from every room spot — fill to budget below (Round 4 ~16 total).
     for (const s of p.spots.containers || []) {
       if (s.kind === 'ammo') addContainer(s.x, s.y, 'ammo');
-      else if (s.kind === 'weapon') continue; // rare weapons placed below
-      else addContainer(s.x, s.y, 'main_big');
+      // weapon / main handled by fill targets
     }
   }
 
-  // Ammo containers — fill to ~ammoPerMap across all biomes
-  const ammoTarget = C.ammoPerMap ?? 3;
-  for (let tries = 0; containers.filter((c) => c.kind === 'ammo').length < ammoTarget && tries < 80; tries++) {
+  const isSmall = (k) => k === 'ammo' || k === 'main_small';
+  const isBig = (k) => k === 'main_big' || k === 'breach' || k === 'vault' || k === 'weapon';
+  const smallCap = C.smallCap ?? 8;
+  const bigCap = C.bigCap ?? 8;
+  const countSmall = () => containers.filter((c) => isSmall(c.kind)).length;
+  const countBig = () => containers.filter((c) => isBig(c.kind)).length;
+
+  // Ammo containers — fill toward small budget
+  const ammoTarget = Math.min(C.ammoPerMap ?? 3, smallCap);
+  for (let tries = 0; containers.filter((c) => c.kind === 'ammo').length < ammoTarget && countSmall() < smallCap && tries < 80; tries++) {
     const ammoRooms = placed.filter((p) => ['normal', 'ammo_depot', 'crypt_candles', 'nest_chamber', 'foreman_office'].includes(p.roomType));
     const room = (ammoRooms.length ? rng.pick(ammoRooms) : rng.pick(placed.filter((p) => p.roomType === 'normal')));
     if (!room) break;
@@ -1052,15 +1123,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   // SMALL mains in hallways only
-  const smallTarget = C.mainSmallBase ?? 8;
-  for (let i = 0; i < smallTarget; i++) {
+  const smallTarget = Math.min(C.mainSmallBase ?? 5, smallCap);
+  for (let i = containers.filter((c) => c.kind === 'main_small').length; i < smallTarget && countSmall() < smallCap; i++) {
     const c = pickFloor((c) => farFrom(containerCells, C.minDist ?? 5)(c) && farFrom(spawns, 8)(c) && !nearQuest(c[0], c[1], 2), 200, hallCells.length ? hallCells : floorCells);
     if (c) addContainer(c[0], c[1], 'main_small');
   }
 
-  // BIG mains fill in rooms
-  const bigTarget = C.mainBigBase ?? 10;
-  for (let i = containers.filter((c) => c.kind === 'main_big').length; i < bigTarget; i++) {
+  // BIG mains fill in rooms (budget remaining after vault/breach)
+  const bigTarget = C.mainBigBase ?? 4;
+  for (let i = containers.filter((c) => c.kind === 'main_big').length; i < bigTarget && countBig() < bigCap; i++) {
     const roomsPool = placed.filter((p) => ['normal', 'foreman_office', 'nest_chamber', 'crypt_candles'].includes(p.roomType));
     const room = roomsPool.length ? rng.pick(roomsPool) : rng.pick(placed);
     if (!room) break;
@@ -1086,7 +1157,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   weaponCandidates.sort((a, b) => (b.roomType === 'foreman_office' ? 1 : 0) - (a.roomType === 'foreman_office' ? 1 : 0));
   let extraWeapons = 0;
   for (const p of weaponCandidates) {
-    if (extraWeapons >= 1) break;
+    if (extraWeapons >= 1 || countBig() >= bigCap) break;
     const chance = p.roomType === 'foreman_office' ? foremanChance : weaponChance;
     if (!rng.chance(chance)) continue;
     const freeSpot = (p.spots.containers || []).find((s) => !cellTaken(s.x, s.y));
@@ -1199,6 +1270,29 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     containers.splice(i, 1);
     return true;
   }
+
+  // Trim to ~8 small / ~8 big if special rooms overshot the budget.
+  function trimContainers(pred, cap) {
+    while (containers.filter((c) => pred(c.kind)).length > cap) {
+      // Prefer removing fill kinds over vault/breach/weapon.
+      const order = ['main_big', 'main_small', 'ammo', 'weapon', 'breach', 'vault'];
+      let removed = false;
+      for (const kind of order) {
+        if (!pred(kind)) continue;
+        const i = containers.findIndex((c) => c.kind === kind);
+        if (i < 0) continue;
+        const c = containers[i];
+        const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
+        if (ci >= 0) containerCells.splice(ci, 1);
+        containers.splice(i, 1);
+        removed = true;
+        break;
+      }
+      if (!removed) break;
+    }
+  }
+  trimContainers(isSmall, smallCap);
+  trimContainers(isBig, bigCap);
 
   let seenC = floodWithContainers();
   // Pass 1: reopen critical routes; Pass 2: clear any sealed-off floor tiles.
@@ -1326,11 +1420,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         grid[idx(d.wx, d.wy)] = T.CRACK;
         doorOpen[idx(d.wx, d.wy)] = 0;
       } else {
-        grid[idx(d.wx, d.wy)] = T.FLOOR;
-        doorOpen[idx(d.wx, d.wy)] = 1;
+        openDoorway(d.wx, d.wy, d.dir);
       }
     }
   }
+
+  // Fix dead-end hallways / orphan doorways: every doorway must lead into a hallway or room.
+  fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng);
+  // Final seal pass matching validateHallwayConnectivity rules.
+  sealHallwayDeadEnds(grid, W, H, roomMask);
 
   return {
     w: W, h: H, grid, spawns, rooms,
@@ -1343,11 +1441,171 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       weaponEligible: p.weaponEligible,
       altarSpot: p.altarSpot || null,
       spots: p.spots || null,
+      doors: (p.doors || []).map((d) => ({ x: d.wx, y: d.wy, dir: d.dir })),
     })),
     miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] },
     seed,
     genMode: 'rooms',
   };
+}
+
+/** Seal hallway cells with ≤1 walkable neighbor that do not abut a room tile. */
+function sealHallwayDeadEnds(grid, W, H, roomMask) {
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  for (let pass = 0; pass < 32; pass++) {
+    let changed = false;
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        if (!isWalk(grid[idx(x, y)]) || roomMask[idx(x, y)]) continue;
+        let n = 0;
+        let touchesRoom = false;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx; const ny = y + dy;
+          if (!inb(nx, ny)) continue;
+          if (isWalk(grid[idx(nx, ny)])) {
+            n++;
+            if (roomMask[idx(nx, ny)]) touchesRoom = true;
+          }
+        }
+        if (n === 0 || (n <= 1 && !touchesRoom)) {
+          grid[idx(x, y)] = T.WALL;
+          changed = true;
+        }
+      }
+    if (!changed) break;
+  }
+}
+
+/** Walkable for dead-end checks (floor-like tiles). */
+function isWalk(t) {
+  return t === T.FLOOR || t === T.PAD || t === T.RUBBLE || t === T.WATER || t === T.VAULT_FLOOR || t === T.CRACK || t === T.VAULT_DOOR;
+}
+
+/**
+ * Validate hallway connectivity: no hallway stub ends in nothing.
+ * A degree-1 hallway cell is allowed only when it abuts a room-edge floor (doorway).
+ * Returns { ok, deadEnds }.
+ */
+export function validateHallwayConnectivity(level) {
+  const { w: W, h: H, grid, placedRooms = [] } = level;
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  // Prefer exact room footprints (walkable tiles inside placed room bounds).
+  const roomMask = new Uint8Array(W * H);
+  for (const p of placedRooms) {
+    for (let y = p.y; y < p.y + p.h; y++)
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (!inb(x, y)) continue;
+        if (isWalk(grid[idx(x, y)])) roomMask[idx(x, y)] = 1;
+      }
+  }
+  const deadEnds = [];
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      if (!isWalk(grid[idx(x, y)]) || roomMask[idx(x, y)]) continue;
+      let n = 0;
+      let touchesRoom = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx; const ny = y + dy;
+        if (!inb(nx, ny)) continue;
+        if (isWalk(grid[idx(nx, ny)])) {
+          n++;
+          if (roomMask[idx(nx, ny)]) touchesRoom = true;
+        }
+      }
+      if (n === 0 || (n <= 1 && !touchesRoom)) deadEnds.push([x, y]);
+    }
+  // Every recorded doorway must have an outward hallway or room floor.
+  const orphanDoors = [];
+  for (const p of placedRooms) {
+    for (const d of p.doors || []) {
+      const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+      const [dx, dy] = dirs[d.dir] || [0, -1];
+      const ox = d.x + dx; const oy = d.y + dy;
+      if (!inb(d.x, d.y) || !isWalk(grid[idx(d.x, d.y)])) {
+        orphanDoors.push([d.x, d.y]);
+        continue;
+      }
+      if (!inb(ox, oy) || !isWalk(grid[idx(ox, oy)])) orphanDoors.push([d.x, d.y]);
+    }
+  }
+  return { ok: deadEnds.length === 0 && orphanDoors.length === 0, deadEnds, orphanDoors };
+}
+
+function fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng) {
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
+
+  // Ensure every doorway has an outward floor step into hallway space.
+  for (const p of placed) {
+    for (const d of p.doors || []) {
+      const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+      const [dx, dy] = dirs[d.dir] || [0, -1];
+      for (let step = 1; step <= 3; step++) {
+        const nx = d.wx + dx * step;
+        const ny = d.wy + dy * step;
+        if (!inb(nx, ny) || nx <= 1 || ny <= 1 || nx >= W - 2 || ny >= H - 2) break;
+        if (roomMask[idx(nx, ny)] && !doorOpen[idx(nx, ny)]) break;
+        if (!walk(nx, ny)) {
+          grid[idx(nx, ny)] = T.FLOOR;
+        }
+      }
+      // Also extend the second doorway tile outward.
+      const along = (d.dir === 'n' || d.dir === 's') ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+      for (const [ax, ay] of along) {
+        const sx = d.wx + ax; const sy = d.wy + ay;
+        if (inb(sx, sy) && doorOpen[idx(sx, sy)]) {
+          const ox = sx + dx; const oy = sy + dy;
+          if (inb(ox, oy) && !roomMask[idx(ox, oy)] && !walk(ox, oy)) grid[idx(ox, oy)] = T.FLOOR;
+          break;
+        }
+      }
+    }
+  }
+
+  // Seal hallway stubs (≤1 walkable neighbor) unless they abut a doorway.
+  for (let pass = 0; pass < 24; pass++) {
+    let changed = false;
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        if (!walk(x, y) || roomMask[idx(x, y)]) continue;
+        let n = 0;
+        let touchesDoor = doorOpen[idx(x, y)];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx; const ny = y + dy;
+          if (!inb(nx, ny)) continue;
+          if (doorOpen[idx(nx, ny)]) touchesDoor = true;
+          if (walk(nx, ny)) n++;
+        }
+        if (n > 1) continue;
+        if (touchesDoor && n >= 1) continue; // legitimate hallway terminus at a door
+        // Try one-step carve toward a nearby door first.
+        let carved = false;
+        for (const p of placed) {
+          for (const d of p.doors || []) {
+            const dist = Math.abs(d.wx - x) + Math.abs(d.wy - y);
+            if (dist > 10 || dist < 1) continue;
+            const sx = Math.sign(d.wx - x);
+            const sy = Math.sign(d.wy - y);
+            if (sx && inb(x + sx, y) && (!roomMask[idx(x + sx, y)] || doorOpen[idx(x + sx, y)])) {
+              if (!walk(x + sx, y)) { grid[idx(x + sx, y)] = T.FLOOR; carved = true; break; }
+            }
+            if (sy && inb(x, y + sy) && (!roomMask[idx(x, y + sy)] || doorOpen[idx(x, y + sy)])) {
+              if (!walk(x, y + sy)) { grid[idx(x, y + sy)] = T.FLOOR; carved = true; break; }
+            }
+          }
+          if (carved) break;
+        }
+        if (!carved) {
+          grid[idx(x, y)] = T.WALL;
+          changed = true;
+        } else changed = true;
+      }
+    if (!changed) break;
+  }
+  void rng;
 }
 
 /**

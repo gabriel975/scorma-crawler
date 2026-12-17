@@ -32,13 +32,22 @@ assert.strictEqual(traderSection(ITEMS.melee_crowbar), 'tools');
 assert.strictEqual(traderSection(ITEMS.mod_suppressor), 'weapons');
 
 assert.ok(!RECIPES.some((r) => r.cat === 'Gear'));
-assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_trap'), ITEMS.tool_trap), 'Tools');
+assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_trap'), ITEMS.tool_trap), 'Other');
+assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_frag'), ITEMS.c_frag), 'Throwables');
+assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_flare'), ITEMS.c_flare), 'Throwables');
+assert.ok(RECIPES.some((r) => r.id === 'r_smoke' && r.out.id === 'c_smoke'));
+assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_smoke'), ITEMS.c_smoke), 'Throwables');
 assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_shield1'), ITEMS.shield_1), 'Shields');
 assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_pistol2'), ITEMS.gun_pistol_2), 'Weapons');
 
+const byCat = Object.fromEntries(CRAFT_CATS.map((c) => [c, []]));
 for (const r of RECIPES) {
   const cat = craftCategoryForRecipe(r, ITEMS[r.out.id]);
   assert.ok(CRAFT_CATS.includes(cat), `${r.id} → ${cat}`);
+  byCat[cat].push(r.id);
 }
+assert.ok(byCat.Throwables.length >= 3, 'Throwables should list frag/flare/smoke');
+assert.ok(byCat.Other.length >= 1, 'Other should list Spike Trap');
+assert.ok(!byCat.Supplies.includes('r_frag') && !byCat.Supplies.includes('r_flare'));
 
 console.log('test-categories: ok');

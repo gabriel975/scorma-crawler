@@ -1,4 +1,4 @@
-import { h, btn, clear, credits, itemSlot, toast, modal, statLines, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
+import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
@@ -316,6 +316,8 @@ class StashScreen {
       lo.appendChild(itemSlot(inv.eq[slot], {
         big: true, label: SLOT_NAMES[slot], locked,
         selected: sel && sel.where === slot,
+        dragPayload: inv.eq[slot] ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
         onClick: () => {
           if (locked) { toast('No Safe Pocket with loaner gear'); return; }
           if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
@@ -331,7 +333,12 @@ class StashScreen {
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
-      bag.appendChild(itemSlot(it, { selected: sel && it && sel.item.uid === it.uid, onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } } }));
+      bag.appendChild(itemSlot(it, {
+        selected: sel && it && sel.item.uid === it.uid,
+        dragPayload: it ? { uid: it.uid, from: 'bag' } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
+        onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
+      }));
     }
     main.appendChild(bag);
     if (this.hasLoaner()) main.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
@@ -340,12 +347,58 @@ class StashScreen {
     main.appendChild(h('h2.mt', { style: { marginTop: '22px' } }, `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
     main.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     const grid = h('div.grid');
-    for (const it of filtered) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
+    for (const it of filtered) {
+      grid.appendChild(itemSlot(it, {
+        selected: sel && sel.item.uid === it.uid,
+        dragPayload: { uid: it.uid, from: 'stash' },
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash' }),
+        onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
+      }));
+    }
     main.appendChild(grid);
+    main.appendChild(itemDropZone('Drop here → stash', (payload) => this.handleDragDrop(payload, { type: 'stash' })));
     if (!this.d.stash.length) main.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
     else if (!filtered.length) main.appendChild(h('div.muted.small', 'No items in this category.'));
 
     side.appendChild(this.renderDetail(sel, 'loadout'));
+  }
+
+  handleDragDrop(payload, target) {
+    if (!payload?.uid) return;
+    const inv = this.inv;
+    // Resolve source item
+    let from = payload.from;
+    let item = null;
+    if (from === 'stash') {
+      item = this.d.stash.find((i) => i.uid === payload.uid);
+    } else {
+      const f = inv.find(payload.uid);
+      if (f) { item = f.item; from = f.where === 'bag' ? 'bag' : 'equip'; }
+    }
+    if (!item) return;
+
+    if (target.type === 'equip') {
+      const slot = target.slot;
+      if (!slotAccepts(slot, item)) return;
+      if (slot === 'safe' && this.hasLoaner()) return;
+      if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
+      if (from === 'stash') this.equipFromStash(item, slot);
+      else { inv.equip(item.uid, slot); this.normalize(); this.render(); }
+      return;
+    }
+    if (target.type === 'bag') {
+      if (from === 'stash') this.stashToBag(item);
+      else if (from === 'equip') { inv.unequip(inv.find(item.uid)?.where); this.normalize(); this.render(); }
+      return;
+    }
+    if (target.type === 'stash') {
+      if (from === 'stash') return;
+      const it = inv.removeUid(item.uid);
+      if (it) this.d.stash.push(it);
+      this.selected = it ? { uid: it.uid, where: 'stash' } : null;
+      this.normalize();
+      this.render();
+    }
   }
 
   renderDetail(sel, context) {

@@ -34,7 +34,7 @@ const CAVE_SLIDERS = [
 
 const ROOM_SLIDERS = [
   // Min covers spawn+waypoint+hatch+specials+quest helpers+vaults/breaches+≥6 normals.
-  ['roomMode.roomCount', 16, 30, 1],
+  ['roomMode.roomCount', 16, 36, 1],
   ['roomMode.minNormalRooms', 4, 12, 1],
   ['roomMode.padding', 2, 10, 1],
   ['roomMode.fillerWMin', 4, 12, 1],
