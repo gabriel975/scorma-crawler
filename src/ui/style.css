@@ -129,7 +129,7 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item .p { color: var(--gold); white-space: nowrap; }
 .list-item.disabled { opacity: 0.5; }
 /* Gap must clear the 3px button outline rings so borders never overlap at 1280×800. */
-.filter-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
+.filter-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0 10px; }
 .filter-row .btn { flex: 0 0 auto; }
 .filter-row .btn.active { color: var(--gold); box-shadow: 0 0 0 2px #0b0a0e, 0 0 0 3px var(--gold); }
 .biomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
