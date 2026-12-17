@@ -424,6 +424,7 @@ export default class RaidScene extends Phaser.Scene {
     this.specialRooms = special.map((r) => ({
       ...r,
       type: r.type || r.roomType,
+      altarSpot: r.altarSpot || null,
       nextPulse: 2 + Math.random() * 2,
       telegraphing: false,
     }));
@@ -474,15 +475,18 @@ export default class RaidScene extends Phaser.Scene {
     }
     const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
     if (altar) {
-      const wx = (altar.x + altar.w / 2) * TILE;
-      const wy = (altar.y + altar.h / 2) * TILE;
+      const spot = altar.altarSpot;
+      const wx = spot ? spot.x * TILE + 8 : (altar.x + altar.w / 2) * TILE;
+      const wy = spot ? spot.y * TILE + 8 : (altar.y + altar.h / 2) * TILE;
       this.questSprites.altar = this.add.image(wx, wy, 'offering_altar').setDepth(wy + 2);
+      altar.interactX = wx;
+      altar.interactY = wy;
     }
-    // Mines ore cart / elevator visual at foreman reward spot
+    // Mines ore-line reward elevator (own sprite)
     if (q?.rewardSpot) {
       const wx = q.rewardSpot.x * TILE + 8;
       const wy = q.rewardSpot.y * TILE + 8;
-      this.questSprites.oreLift = this.add.image(wx, wy, 'waypoint').setDepth(wy + 1).setTint(0xc08a3a);
+      this.questSprites.oreLift = this.add.image(wx, wy, 'ore_elevator').setDepth(wy + 1);
     }
   }
 
@@ -1982,8 +1986,8 @@ export default class RaidScene extends Phaser.Scene {
     if (!action) {
       const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
       if (altar) {
-        const ax = (altar.x + altar.w / 2) * TILE;
-        const ay = (altar.y + altar.h / 2) * TILE;
+        const ax = altar.interactX ?? (altar.altarSpot ? altar.altarSpot.x * TILE + 8 : (altar.x + altar.w / 2) * TILE);
+        const ay = altar.interactY ?? (altar.altarSpot ? altar.altarSpot.y * TILE + 8 : (altar.y + altar.h / 2) * TILE);
         if (near(ax, ay, 28)) {
           if (this.altarUsed) {
             prompt = '<b>Offering Altar</b> · already accepted an offering this raid';
@@ -2369,8 +2373,8 @@ export default class RaidScene extends Phaser.Scene {
     if (!this.isAuthority || this.altarUsed) return;
     const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
     if (!altar) return;
-    const ax = (altar.x + altar.w / 2) * TILE;
-    const ay = (altar.y + altar.h / 2) * TILE;
+    const ax = altar.interactX ?? (altar.altarSpot ? altar.altarSpot.x * TILE + 8 : (altar.x + altar.w / 2) * TILE);
+    const ay = altar.interactY ?? (altar.altarSpot ? altar.altarSpot.y * TILE + 8 : (altar.y + altar.h / 2) * TILE);
     this.altarUsed = true;
     const { item, band, tier } = rollOfferingReward(this.hostRng, sellValue | 0);
     const px = ax + (this.hostRng.next() - 0.5) * 12;

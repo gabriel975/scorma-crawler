@@ -629,6 +629,13 @@ export const WAYPOINT = [
   '.0m2n0m00m0n2m0.', '.0m2n0mmmm0n2m0.', '.0m2n000000n2m0.', '.0m2nnnnnnnn2m0.',
   '.0m2222222222m0.', '.0mmmmmmmmmmmm0.', '..000000000000..', '................',
 ];
+// Mines ore-line reward elevator (distinct from Waypoint).
+export const ORE_ELEVATOR = [
+  '................', '..000000000000..', '.0vvvvvvvvvvvv0.', '.0vttttttttttv0.',
+  '.0vt00000000tv0.', '.0vt0kkkkkk0tv0.', '.0vt0kttttk0tv0.', '.0vt0kt00tk0tv0.',
+  '.0vt0kt00tk0tv0.', '.0vt0kttttk0tv0.', '.0vt0kkkkkk0tv0.', '.0vt00000000tv0.',
+  '.0vttttttttttv0.', '.0vvvvvvvvvvvv0.', '..000000000000..', '................',
+];
 export const LAMP_POST = [
   '................', '......0000......', '.....0mmmm0.....', '.....0mnnm0.....',
   '.....0mmmm0.....', '......0000......', '.......00.......', '.......00.......',

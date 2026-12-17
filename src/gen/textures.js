@@ -239,7 +239,7 @@ export function bakeAllTextures(scene) {
     seed_pod: S.SEED_POD, power_switch_off: S.POWER_SWITCH_OFF, power_switch_on: S.POWER_SWITCH_ON,
     heart_tree: S.HEART_TREE, heart_tree_bloom: S.HEART_TREE_BLOOM,
     seal_plate: S.SEAL_PLATE, seal_plate_lit: S.SEAL_PLATE_LIT, plaque: S.PLAQUE,
-    offering_altar: S.OFFERING_ALTAR, waypoint: S.WAYPOINT,
+    offering_altar: S.OFFERING_ALTAR, waypoint: S.WAYPOINT, ore_elevator: S.ORE_ELEVATOR,
   };
   for (const [k, rows] of Object.entries(props)) bakeSprite(scene, k, rows);
   bakeSheet(scene, 'chest', [S.CHEST_CLOSED, S.CHEST_OPEN, S.CHEST_LOCKED], 16, 16);

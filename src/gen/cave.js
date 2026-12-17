@@ -1,7 +1,7 @@
 import { Rng } from '../systems/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { resolveGen } from '../data/genParams.js';
-import { generateRoomsLevel } from './rooms.js';
+import { generateRoomsLevel, buildCaveQuests } from './rooms.js';
 
 // Tile kinds stored in the level grid.
 export const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
@@ -447,9 +447,40 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     }
   }
 
+  // Best-effort quest objects on reachable floor (caves has no room stamps).
+  const reachSeen = (() => {
+    const seen = new Uint8Array(W * H);
+    const [sx, sy] = spawns[0];
+    const stack = [[sx, sy]];
+    seen[idx(sx, sy)] = 1;
+    while (stack.length) {
+      const [cx, cy] = stack.pop();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx; const ny = cy + dy;
+        if (!inb(nx, ny) || seen[idx(nx, ny)]) continue;
+        if (isSolid(grid[idx(nx, ny)])) continue;
+        seen[idx(nx, ny)] = 1;
+        stack.push([nx, ny]);
+      }
+    }
+    return seen;
+  })();
+  const walkOk = (x, y) => inb(x, y) && !!reachSeen[idx(x, y)] && !isSolid(grid[idx(x, y)]);
+  const pickWalkGlobal = (avoid) => {
+    const c = pickFloor((c) => walkOk(c[0], c[1]) && !avoid.has(`${c[0]},${c[1]}`), 600);
+    return c ? { x: c[0], y: c[1] } : null;
+  };
+  const quests = buildCaveQuests(biome.id, rng, {
+    pickWalkInRoom: () => null,
+    pickWalkGlobal,
+    walkOk,
+  });
+
   return {
     w: W, h: H, grid, spawns, rooms, extracts, generator, portalSpots, containers, props, enemies, lore,
+    quests,
     miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] }, seed,
     genWarning,
+    genMode: 'caves',
   };
 }

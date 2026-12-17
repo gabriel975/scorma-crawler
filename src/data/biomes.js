@@ -49,7 +49,7 @@ export const BIOMES = {
       water: '#1a3a3a',
       miasma: '#9a7acb',
     },
-    propSet: ['mushroom', 'root', 'bones', 'pod', 'glowshroom'],
+    propSet: ['mushroom', 'root', 'bones', 'glowshroom'],
   },
   tombs: {
     id: 'tombs',
