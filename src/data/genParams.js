@@ -19,8 +19,9 @@ export const GEN_DEFAULTS = {
     hallwayWidthMin: 3,
     hallwayWidthMax: 4,
     hallwayMaxLength: 16,
-    corridorWMin: 1,
-    corridorWMax: 1,
+    // Legacy aliases — rooms mode always enforces ≥3 via hallwayWidthMin.
+    corridorWMin: 3,
+    corridorWMax: 4,
     wStraight: 0.3,
     wL: 0.45,
     wWinding: 0.25,

@@ -62,8 +62,14 @@ export class RaidInventory {
       return;
     }
     if (target.type === 'bag') {
+      if (where === 'bag' && typeof target.index === 'number') {
+        inv.moveBag(f.index, target.index);
+        this.render();
+        this.cb.changed?.();
+        return;
+      }
       if (where !== 'bag' && where !== 'kit') {
-        if (inv.bag.length >= inv.slots()) return;
+        if (inv.firstFreeBagSlot() < 0) return;
         inv.unequip(where);
         this.p.onEquipChanged();
         this.render();
@@ -77,13 +83,14 @@ export class RaidInventory {
     killTooltip();
     clear(this.el);
     const inv = this.p.inv;
+    inv.ensureBagSlots();
     const main = h('div.inv-main');
     const side = h('div.inv-side');
     this.el.append(main, side);
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     main.appendChild(h('h2', 'Inventory'));
-    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bag.length}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
+    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
     const lo = h('div.loadout', { style: { gridTemplateColumns: 'repeat(4, 60px)', gap: '22px 10px' } });
     for (const slot of EQUIP_SLOTS) {
       const it = inv.eq[slot];
@@ -102,7 +109,7 @@ export class RaidInventory {
       const it = inv.bag[i];
       bag.appendChild(itemSlot(it, {
         selected: this.selected && it && this.selected === it.uid,
-        dragPayload: it ? { uid: it.uid, from: 'bag' } : null,
+        dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
         onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
       }));
@@ -154,13 +161,13 @@ export class RaidInventory {
         }
       }
     } else {
-      if (where !== 'kit') actions.appendChild(btn('Unequip', () => { if (inv.bag.length >= inv.slots()) return; inv.unequip(where); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small'));
+      if (where !== 'kit') actions.appendChild(btn('Unequip', () => { if (inv.firstFreeBagSlot() < 0) return; inv.unequip(where); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small'));
       if ((d.type === 'gun' || d.type === 'magic') && (item.mods?.some(Boolean) || item.runes?.some(Boolean))) {
         const arr = d.type === 'gun' ? item.mods : item.runes;
         arr.forEach((mid, i) => {
           if (!mid) return;
           actions.appendChild(btn(`Remove ${ITEMS[mid].name}`, () => {
-            if (inv.bag.length >= inv.slots()) return;
+            if (inv.firstFreeBagSlot() < 0) return;
             arr[i] = null;
             inv.add(makeItem(mid));
             this.p.onEquipChanged();

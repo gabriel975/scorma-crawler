@@ -170,7 +170,7 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .tree-svg.panning { cursor: grabbing; }
 .node { cursor: pointer; }
 .node circle { stroke-width: 2; }
-.node text { font-size: 7px; fill: #cfccd9; text-anchor: middle; pointer-events: none; font-family: inherit; }
+.node text { font-size: 9px; fill: #cfccd9; text-anchor: middle; pointer-events: none; font-family: inherit; }
 .branch-label { pointer-events: none; }
 .node.locked circle { fill: #15131b; stroke: #3a3546; }
 .node.available circle { fill: #2a2634; }
@@ -255,7 +255,8 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .mate { background: rgba(11,10,14,0.8); padding: 3px 8px; font-size: 11px; width: 150px; box-shadow: 0 0 0 1px #3a3546; }
 .mate .mbar { height: 4px; background: #c22a2a; margin-top: 2px; }
 .mate .msh { height: 3px; background: #3f6fa8; margin-top: 1px; }
-.hint { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; }
+/* Bottom-left above HP bars — stays clear of bottom-right weapon HUD at 1280×800. */
+.hint { position: absolute; left: 14px; bottom: 88px; max-width: 300px; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; line-height: 1.35; }
 
 /* radial wheel */
 .wheel { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; transform: translate(-50%, -50%); pointer-events: none !important; }

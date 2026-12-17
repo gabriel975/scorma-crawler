@@ -134,7 +134,7 @@ export class Hud {
     const weight = p.inv.totalWeight();
     const cap = p.inv.weightCap();
     this.weightEl.className = 'weight' + (weight > cap ? ' over' : '');
-    this.weightEl.textContent = `${weight.toFixed(1)}/${cap} kg · ${p.inv.bag.length}/${p.inv.slots()} slots${weight > cap ? ' · OVERWEIGHT' : ''}`;
+    this.weightEl.textContent = `${weight.toFixed(1)}/${cap} kg · ${p.inv.bagCount()}/${p.inv.slots()} slots${weight > cap ? ' · OVERWEIGHT' : ''}`;
 
     // Countdown from raid duration (default 10:00)
     const duration = RULES.raid.duration ?? 600;
