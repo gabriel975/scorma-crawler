@@ -1,7 +1,6 @@
-import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, tierColor, typeName, killTooltip, ui } from './dom.js';
+import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem } from '../data/items.js';
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
-import { TIER_NAMES } from '../config.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 
