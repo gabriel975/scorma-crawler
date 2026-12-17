@@ -301,11 +301,19 @@ export function fullTreeTotals() {
 }
 
 export function describeStats(stats) {
-  return Object.entries(stats).map(([k, v]) => {
+  return Object.entries(stats || {}).map(([k, v]) => {
     const info = STAT_INFO[k] || { name: k };
     const sign = v > 0 ? '+' : '';
     return info.pct ? `${sign}${Math.round(v * 100)}% ${info.name}` : `${sign}${v} ${info.name}`;
   });
+}
+
+/** Plain bonus text for a node (no flavor names). Core → "Core". */
+export function nodeStatLabel(nodeOrStats) {
+  const stats = nodeOrStats?.stats != null ? nodeOrStats.stats : nodeOrStats;
+  const lines = describeStats(stats || {});
+  if (!lines.length) return 'Core';
+  return lines.join(' · ');
 }
 
 export function xpForLevel(level) {

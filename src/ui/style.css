@@ -128,7 +128,9 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item .n { flex: 1; }
 .list-item .p { color: var(--gold); white-space: nowrap; }
 .list-item.disabled { opacity: 0.5; }
-.filter-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+/* Gap must clear the 3px button outline rings so borders never overlap at 1280×800. */
+.filter-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
+.filter-row .btn { flex: 0 0 auto; }
 .filter-row .btn.active { color: var(--gold); box-shadow: 0 0 0 2px #0b0a0e, 0 0 0 3px var(--gold); }
 .biomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .biome { background: var(--panel2); padding: 12px; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
@@ -144,9 +146,11 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .deploy-multi { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; position: relative; }
 .deploy-multi .deploy-back, .deploy-top .deploy-back { position: absolute; left: 12px; top: 12px; }
 .deploy-play { display: grid; grid-template-rows: auto 1fr auto; height: 100%; min-height: 0; position: relative; }
-.deploy-top { display: flex; align-items: flex-start; padding: 10px 12px; gap: 12px; min-height: 48px; }
-.deploy-slots { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-.deploy-slot { background: var(--panel2); padding: 6px 10px; min-width: 160px; font-size: 12px; box-shadow: 0 0 0 1px var(--line); }
+.deploy-top { display: flex; flex-direction: column; align-items: stretch; padding: 10px 12px 8px; gap: 10px; min-height: 48px; }
+.deploy-code-row { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 48px; }
+.deploy-code { font-size: 42px; letter-spacing: 12px; color: var(--gold); background: #0b0a0e; padding: 8px 22px; box-shadow: 0 0 0 2px var(--line); user-select: all; line-height: 1; }
+.deploy-slots { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; align-items: stretch; justify-content: center; width: 100%; }
+.deploy-slot { background: var(--panel2); padding: 8px 12px; min-width: 140px; flex: 1 1 140px; max-width: 220px; font-size: 12px; box-shadow: 0 0 0 1px var(--line); display: flex; align-items: center; gap: 6px; }
 .deploy-slot.empty { opacity: 0.45; }
 .deploy-cols { display: grid; grid-template-columns: 1fr 1.1fr 0.9fr; gap: 0; min-height: 0; overflow: hidden; border-top: 3px solid var(--line); }
 .deploy-col { padding: 10px 12px; overflow: auto; min-height: 0; border-right: 3px solid var(--line); }
