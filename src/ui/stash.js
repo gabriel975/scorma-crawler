@@ -11,12 +11,14 @@ import { NODES, EDGES, BRANCHES, canUnlock, describeStats, nodeStatLabel, sumSta
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
-import { iconUrl } from '../gen/textures.js';
+import { iconUrl, spriteUrl } from '../gen/textures.js';
+import { PLAYER } from '../gen/sprites.js';
 import { Rng, randomSeed } from '../systems/rng.js';
-import { showHelp, showSettings } from './menu.js';
+import { showSettings } from './menu.js';
 import { createNet, clearNet, net as liveNet } from '../net/net.js';
 import { TEAM_COLORS } from './lobby.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
+import { LOBBY_QUESTS } from '../systems/quests.js';
 import {
   STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
   matchesStashFilter, traderSection, craftCategoryForRecipe,
@@ -24,10 +26,26 @@ import {
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'material', 'lore'];
 const TRADER_STOCK_VER = 2;
+const NAV_TABS = [
+  ['lobby', 'Lobby'],
+  ['loadout', 'Stash'],
+  ['trader', 'Trader'],
+  ['crafting', 'Crafting'],
+  ['attributes', 'Skill Tree'],
+  ['journal', 'Journal'],
+  ['quests', 'Quests'],
+];
 
 let screen = null;
+let playerPortraitUrl = null;
+function playerPortrait() {
+  if (!playerPortraitUrl) playerPortraitUrl = spriteUrl(PLAYER.down, 6);
+  return playerPortraitUrl;
+}
 
-export function showStash(tab = 'loadout') {
+export function showStash(tab = 'lobby') {
+  // Legacy deploy tab → lobby home.
+  if (tab === 'deploy') tab = 'lobby';
   screen = new StashScreen(tab);
   screen.mount();
 }
@@ -45,7 +63,7 @@ export function detachStash() {
 
 class StashScreen {
   constructor(tab) {
-    this.tab = tab;
+    this.tab = tab || 'lobby';
     this.selected = null; // { uid, where: 'stash' | 'loadout' }
     this.d = save.data;
     this.inv = this.makeInventory();
@@ -56,22 +74,26 @@ class StashScreen {
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
     this.biome = 'mines';
     this.joinCode = '';
+    this.joinOpen = false;
     this.profileOpen = false;
+    this.mapSelectOpen = false;
+    this.preRaid = false;
+    this.peerMenu = null; // { id, x, y } host context menu on teammate
     this.stashFilter = 'all';
     this.sellFilter = 'all';
-    this.deployView = 'hub'; // hub | solo | multi | party
     this.trainingMonsters = false;
     this.trainingFriendlyFire = false;
     this.partyStatus = '';
     this.partyStarted = false;
     this.hoveredUid = null;
+    this.chatDraft = '';
     this._netUnsubs = [];
     this._onKey = (e) => this.onKey(e);
     this.normalize();
     // Resume an existing party session if net is still live (tab switches).
     if (liveNet?.connected) {
-      this.deployView = 'party';
       this.bindNet(liveNet);
+      liveNet.setLevel?.(this.d.level);
     }
   }
 
@@ -148,7 +170,7 @@ class StashScreen {
 
   onKey(e) {
     if (e.key !== 'Escape' || e.repeat) return;
-    // Overlays (Settings / How to Play / modals) are closed by the global capture handler.
+    // Overlays (Settings / modals) are closed by the global capture handler first.
     if (hasOverlay()) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
       e.target.blur();
@@ -156,22 +178,53 @@ class StashScreen {
       return;
     }
     e.preventDefault();
+    if (this.peerMenu) {
+      this.peerMenu = null;
+      this.render();
+      return;
+    }
     if (this.profileOpen) {
       this.profileOpen = false;
       this.render();
       return;
     }
-    // In a multiplayer room, Esc must NOT leave/close the room — only the top-bar Close/Leave does.
-    if (liveNet?.connected || this.deployView === 'party') {
-      showSettings(() => this.render());
-      return;
-    }
-    if (this.tab === 'deploy' && (this.deployView === 'solo' || this.deployView === 'multi')) {
-      this.deployView = 'hub';
+    if (this.mapSelectOpen) {
+      this.mapSelectOpen = false;
+      this.tab = 'lobby';
       this.render();
       return;
     }
-    app.menu();
+    if (this.joinOpen) {
+      this.joinOpen = false;
+      this.render();
+      return;
+    }
+    if (this.preRaid) {
+      this.preRaid = false;
+      this.tab = 'lobby';
+      this.render();
+      return;
+    }
+    // Esc on Lobby (no modal/popover/input): do nothing — never Settings, never title.
+    if (this.tab === 'lobby') return;
+    // Any other tab → Lobby. Spam Esc always lands on Lobby and stays.
+    this.tab = 'lobby';
+    this.profileOpen = false;
+    this.mapSelectOpen = false;
+    this.joinOpen = false;
+    this.preRaid = false;
+    this.peerMenu = null;
+    this.render();
+  }
+
+  goLobby() {
+    this.tab = 'lobby';
+    this.preRaid = false;
+    this.mapSelectOpen = false;
+    this.joinOpen = false;
+    this.peerMenu = null;
+    this.profileOpen = false;
+    this.render();
   }
 
   render() {
@@ -179,50 +232,54 @@ class StashScreen {
     clear(this.root);
     this.d = save.data;
     const d = this.d;
-    const tabs = [
-      ['loadout', 'Stash & Loadout'],
-      ['trader', 'Trader'],
-      ['crafting', 'Crafting'],
-      ['attributes', 'Skill Tree'],
-      ['journal', 'Field Journal'],
-      ['deploy', 'Deploy'],
-    ];
     const partyNet = liveNet?.connected ? liveNet : null;
-    const topKids = [h('span.brand', 'SCORMA')];
-    if (partyNet) {
-      topKids.push(this.renderPartyPeers(partyNet));
-      topKids.push(h('span.grow'));
-      topKids.push(this.renderPartyRoomCode(partyNet));
-    } else {
-      topKids.push(h('span.grow'));
-    }
-    topKids.push(
-      this.renderProfileChip(partyNet),
+    const nav = h('div.top-nav', NAV_TABS.map(([id, label]) => h('button.top-nav-tab', {
+      type: 'button',
+      cls: (!this.preRaid && !this.mapSelectOpen && this.tab === id) ? 'active' : '',
+      onClick: () => {
+        sfx.play('ui');
+        this.tab = id;
+        this.preRaid = false;
+        this.mapSelectOpen = false;
+        this.joinOpen = false;
+        this.peerMenu = null;
+        this.profileOpen = false;
+        this.render();
+      },
+    }, label)));
+    const topRight = h('div.top-right',
       credits(d.credits),
-      btn('?', () => showHelp(), 'small ghost'),
+      this.renderProfileChip(partyNet),
       btn('Settings', () => showSettings(() => this.render()), 'small ghost'),
     );
-    const top = h('div.topbar', { cls: partyNet ? 'party' : '' }, ...topKids);
-    const shell = h('div.stash-shell',
-      h('div.side-tabs', tabs.map(([id, label]) => h('div.side-tab', {
-        cls: this.tab === id ? 'active' : '',
-        onClick: () => { sfx.play('ui'); this.tab = id; this.profileOpen = false; this.render(); },
-      }, label))),
-      h('div.stash-content'),
+    const top = h('div.topbar',
+      h('span.brand', 'SCORMA'),
+      nav,
+      topRight,
     );
+    const shell = h('div.stash-shell', h('div.stash-content'));
     this.root.append(top, shell);
     const body = h('div.stash-body');
     shell.querySelector('.stash-content').appendChild(body);
-    switch (this.tab) {
-      case 'loadout': this.renderLoadout(body); break;
-      case 'trader': this.renderTrader(body); break;
-      case 'crafting': this.renderCrafting(body); break;
-      case 'attributes': this.renderAttributes(body); break;
-      case 'journal': this.renderJournal(body); break;
-      case 'deploy': this.renderDeploy(body); break;
-      default: break;
+
+    if (this.preRaid) {
+      this.renderPreRaid(body);
+    } else if (this.mapSelectOpen) {
+      this.renderMapSelect(body);
+    } else {
+      switch (this.tab) {
+        case 'lobby': this.renderLobby(body); break;
+        case 'loadout': this.renderLoadout(body); break;
+        case 'trader': this.renderTrader(body); break;
+        case 'crafting': this.renderCrafting(body); break;
+        case 'attributes': this.renderAttributes(body); break;
+        case 'journal': this.renderJournal(body); break;
+        case 'quests': this.renderQuestsTab(body); break;
+        default: this.renderLobby(body); break;
+      }
     }
     if (this.profileOpen) this.root.appendChild(this.renderProfilePanel());
+    if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
   }
 
   renderProfileChip(partyNet = null) {
@@ -259,58 +316,6 @@ class StashScreen {
     return h('div.profile-chip', name, circle);
   }
 
-  renderPartyPeers(net) {
-    // Full roster including host and local player, each with ready status.
-    const roster = net.roster || [];
-    const row = h('div.party-peers');
-    if (!roster.length) {
-      row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting for players…')));
-      return row;
-    }
-    for (const p of roster) {
-      const ready = !!p.ready;
-      const isYou = p.id === net.myId;
-      const kids = [
-        h('span.party-peer-name', p.name || 'Crawler'),
-        p.host ? h('span.tiny.muted', 'host') : '',
-        h('span.party-ready', { cls: ready ? 'on' : '' }, ready ? '✓' : '○'),
-      ];
-      if (net.isHost && !p.host && p.id !== net.myId) {
-        kids.push(btn('Make host', () => {
-          modal('Transfer host?', [h('p', `Make ${p.name || 'this player'} the host?`)], [['Cancel'], ['Transfer', () => {
-            if (net.transferHost(p.id)) {
-              // After announcing, leave hosting and rejoin as client.
-              const code = net.code;
-              const name = save.data.name;
-              const joinSeq = net.me()?.joinSeq;
-              const prevId = net.myId;
-              net.leave({ announce: false }).then(() => {
-                // Successor claims; we reconnect as guest.
-                setTimeout(() => {
-                  createNet().join(code, name, { rejoin: true, prevId, joinSeq }).then(() => {
-                    this.bindNet(liveNet);
-                    this.deployView = 'party';
-                    this.render();
-                    toast(`Host transferred to ${p.name || 'player'}`);
-                  }).catch((e) => toast(e.message || 'Transfer failed'));
-                }, 600);
-              });
-            }
-          }, 'danger']]);
-        }, 'tiny ghost'));
-      }
-      row.appendChild(h('div.party-peer', {
-        cls: isYou ? 'you' : '',
-        style: { borderColor: TEAM_COLORS[(p.team || 1) - 1] },
-        title: ready ? 'Ready' : 'Not ready',
-      }, ...kids));
-    }
-    if (roster.length < 4) {
-      row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting…')));
-    }
-    return row;
-  }
-
   confirmLeaveParty() {
     const isHost = !!liveNet?.isHost;
     const title = isHost ? 'Close room?' : 'Leave room?';
@@ -320,10 +325,63 @@ class StashScreen {
     const okLabel = isHost ? 'Close room' : 'Leave room';
     modal(title, [h('p', body)], [['Cancel'], [okLabel, () => {
       this.leaveParty();
-      this.deployView = 'hub';
-      this.tab = 'deploy';
+      this.goLobby();
+    }, 'danger']]);
+  }
+
+  promotePeer(p) {
+    const net = liveNet;
+    if (!net?.isHost || !p || p.id === net.myId) return;
+    modal('Transfer host?', [h('p', `Make ${p.name || 'this player'} the party leader?`)], [['Cancel'], ['Promote', () => {
+      if (!net.transferHost(p.id)) return;
+      const code = net.code;
+      const name = save.data.name;
+      const joinSeq = net.me()?.joinSeq;
+      const prevId = net.myId;
+      const level = save.data.level;
+      net.leave({ announce: false }).then(() => {
+        setTimeout(() => {
+          createNet().join(code, name, { rejoin: true, prevId, joinSeq, level }).then(() => {
+            this.bindNet(liveNet);
+            this.peerMenu = null;
+            this.goLobby();
+            toast(`Host transferred to ${p.name || 'player'}`);
+          }).catch((e) => toast(e.message || 'Transfer failed'));
+        }, 600);
+      });
+    }, 'danger']]);
+  }
+
+  kickPeer(p) {
+    const net = liveNet;
+    if (!net?.isHost || !p || p.id === net.myId) return;
+    modal('Kick from party?', [h('p', `Remove ${p.name || 'this player'} from the room?`)], [['Cancel'], ['Kick', () => {
+      net.kick(p.id);
+      this.peerMenu = null;
+      toast(`Kicked ${p.name || 'player'}`);
       this.render();
     }, 'danger']]);
+  }
+
+  renderPeerMenu() {
+    const net = liveNet;
+    const menu = this.peerMenu;
+    if (!menu || !net?.isHost) return h('div');
+    const p = net.roster.find((r) => r.id === menu.id);
+    if (!p || p.id === net.myId) return h('div');
+    const root = h('div.peer-menu-backdrop', {
+      onClick: () => { this.peerMenu = null; this.render(); },
+    });
+    const panel = h('div.peer-menu', {
+      style: { left: `${Math.min(window.innerWidth - 200, Math.max(8, menu.x))}px`, top: `${Math.min(window.innerHeight - 100, Math.max(8, menu.y))}px` },
+      onClick: (e) => e.stopPropagation(),
+    },
+      h('div.peer-menu-title', p.name || 'Crawler'),
+      btn('Promote to party leader', () => this.promotePeer(p), 'small'),
+      btn('Kick from party', () => this.kickPeer(p), 'small danger'),
+    );
+    root.appendChild(panel);
+    return root;
   }
 
   renderPartyRoomCode(net) {
@@ -360,7 +418,10 @@ class StashScreen {
     save.data.name = clean;
     this.d = save.data;
     save.commit();
-    if (liveNet?.connected) liveNet.setName(clean);
+    if (liveNet?.connected) {
+      liveNet.setName(clean);
+      liveNet.setLevel?.(this.d.level);
+    }
     return clean;
   }
 
@@ -1231,68 +1292,369 @@ class StashScreen {
     }
   }
 
-  // ------------------------------------------------------------ Deploy
-  renderDeploy(body) {
-    body.classList.add('deploy-body');
+  // ------------------------------------------------------------ Lobby / Quests / Pre-raid
+  renderQuestsTab(body) {
+    body.classList.add('lobby-body');
     body.style.gridTemplateColumns = '1fr';
-    if (this.deployView === 'hub') this.renderDeployHub(body);
-    else if (this.deployView === 'multi') this.renderDeployMulti(body);
-    else this.renderDeployLoadout(body); // solo + party
-  }
-
-  renderDeployHub(body) {
-    const wrap = h('div.deploy-hub');
-    wrap.appendChild(btn('Single Player', () => { this.deployView = 'solo'; sfx.play('ui'); this.render(); }, 'primary big deploy-hub-btn'));
-    wrap.appendChild(btn('Multiplayer', () => { this.deployView = 'multi'; sfx.play('ui'); this.render(); }, 'primary big deploy-hub-btn'));
+    const wrap = h('div.quests-tab');
+    wrap.appendChild(h('h2', 'Raid Quests'));
+    wrap.appendChild(h('p.muted.small', 'Each biome carries one raid quest. Completing it unlocks a reward cache or vault.'));
+    wrap.appendChild(this.renderQuestCards(true));
     body.appendChild(wrap);
   }
 
-  renderDeployMulti(body) {
-    const wrap = h('div.deploy-multi');
-    wrap.appendChild(btn('✕', () => { this.deployView = 'hub'; this.render(); }, 'small ghost deploy-back'));
-    if (this.partyStatus) wrap.appendChild(h('div.muted.mt', this.partyStatus));
-    const code = h('input.field', {
-      value: this.joinCode,
-      placeholder: 'Enter code',
-      maxLength: 5,
-      style: { width: '200px' },
-      onInput: (e) => { this.joinCode = e.target.value.toUpperCase(); },
-      onKeyDown: (e) => {
+  renderQuestCards(detailed = false) {
+    const list = h('div.quest-cards');
+    for (const q of LOBBY_QUESTS) {
+      const biome = BIOMES[q.biomeId];
+      list.appendChild(h('div.quest-card',
+        h('div.quest-card-title', q.title),
+        h('div.quest-card-biome', biome?.name || q.biomeId),
+        h('div.quest-card-diff', biome ? `${biome.diffName}` : ''),
+        h('div.quest-card-blurb', detailed ? q.blurb : (q.blurb.split('.')[0] + '.')),
+      ));
+    }
+    return list;
+  }
+
+  renderLobby(body) {
+    body.classList.add('lobby-body');
+    body.style.gridTemplateColumns = '1fr';
+    const net = liveNet?.connected ? liveNet : null;
+    const root = h('div.lobby-root');
+
+    const topActions = h('div.lobby-top-actions');
+    topActions.appendChild(h('div.lobby-room-btns',
+      btn('Host Room', () => { sfx.play('ui'); this.hostParty(); }, 'primary'),
+      btn('Join Room', () => { sfx.play('ui'); this.joinOpen = !this.joinOpen; this.render(); }),
+    ));
+    if (this.joinOpen && !net) {
+      const code = h('input.field', {
+        value: this.joinCode,
+        placeholder: 'CODE',
+        maxLength: 5,
+        style: { width: '140px', letterSpacing: '3px', textTransform: 'uppercase' },
+        onInput: (e) => { this.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); },
+        onKeyDown: (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') this.joinParty();
+          if (e.key === 'Escape') { this.joinOpen = false; this.render(); }
+        },
+      });
+      topActions.appendChild(h('div.lobby-join-row',
+        code,
+        btn('Join', () => this.joinParty(), 'primary'),
+        btn('Cancel', () => { this.joinOpen = false; this.render(); }, 'small ghost'),
+      ));
+      queueMicrotask(() => code.focus());
+    }
+    if (this.partyStatus) topActions.appendChild(h('div.muted.small', this.partyStatus));
+    if (net) topActions.appendChild(this.renderPartyRoomCode(net));
+    root.appendChild(topActions);
+
+    const main = h('div.lobby-main');
+    const quests = h('div.lobby-quests',
+      h('h3', 'Quests'),
+      this.renderQuestCards(false),
+    );
+    main.appendChild(quests);
+    main.appendChild(this.renderLobbyStage(net));
+    root.appendChild(main);
+
+    const bottom = h('div.lobby-bottom');
+    bottom.appendChild(this.renderLobbyChat(net));
+    bottom.appendChild(this.renderLobbyActions(net));
+    root.appendChild(bottom);
+    body.appendChild(root);
+  }
+
+  renderLobbyStage(net) {
+    const stage = h('div.lobby-stage');
+    stage.appendChild(h('h3.lobby-stage-title', 'Party'));
+    const row = h('div.lobby-stage-row');
+    const local = {
+      id: net?.myId || 'local',
+      name: this.d.name,
+      level: this.d.level,
+      ready: !!net?.me()?.ready,
+      host: !!(net && net.isHost),
+      team: net?.me()?.team || 1,
+      isLocal: true,
+    };
+    const others = (net?.roster || []).filter((p) => p.id !== net.myId);
+    // Flank: left half, local center, right half.
+    const left = others.slice(0, Math.ceil(others.length / 2));
+    const right = others.slice(Math.ceil(others.length / 2));
+    for (const p of left) row.appendChild(this.renderLobbyFigure(p, net, false));
+    row.appendChild(this.renderLobbyFigure(local, net, true));
+    for (const p of right) row.appendChild(this.renderLobbyFigure(p, net, false));
+    if (!others.length) {
+      // Empty flank slots for visual balance when alone.
+      row.insertBefore(h('div.lobby-figure.empty', h('div.lobby-figure-slot', '—')), row.firstChild);
+      row.appendChild(h('div.lobby-figure.empty', h('div.lobby-figure-slot', '—')));
+    }
+    stage.appendChild(row);
+    return stage;
+  }
+
+  renderLobbyFigure(p, net, highlight) {
+    const ready = !!p.ready;
+    const fig = h('div.lobby-figure', {
+      cls: (highlight ? 'local ' : '') + (p.host ? 'host ' : '') + (ready ? 'ready' : ''),
+      onClick: (e) => {
+        if (!net?.isHost || p.isLocal || p.id === net.myId) return;
         e.stopPropagation();
-        if (e.key === 'Enter') this.joinParty();
+        sfx.play('ui');
+        this.peerMenu = { id: p.id, x: e.clientX, y: e.clientY };
+        this.render();
       },
     });
-    wrap.appendChild(h('div.row.mt', { style: { gap: '10px', alignItems: 'center' } },
-      code,
-      btn('Join', () => this.joinParty(), 'big'),
+    if (p.host) fig.appendChild(h('div.lobby-crown', { title: 'Party leader' }, '♛'));
+    const sprite = h('img.lobby-sprite', {
+      src: playerPortrait(),
+      alt: '',
+      width: highlight ? 96 : 72,
+      height: highlight ? 96 : 72,
+      draggable: false,
+    });
+    fig.appendChild(h('div.lobby-sprite-wrap', { cls: highlight ? 'big' : '' },
+      h('div.lobby-shadow'),
+      sprite,
     ));
-    wrap.appendChild(h('div.row.mt', btn('Host room', () => this.hostParty(), 'primary big')));
+    const lv = p.level != null ? p.level : (p.isLocal ? this.d.level : 1);
+    fig.appendChild(h('div.lobby-figure-name', `${p.name || 'Crawler'} · Lv ${lv}`));
+    if (net) {
+      fig.appendChild(h('div.lobby-figure-ready', { cls: ready ? 'on' : '' }, ready ? '✓ Ready' : 'Not Ready'));
+    }
+    return fig;
+  }
+
+  renderLobbyChat(net) {
+    const box = h('div.lobby-chat');
+    box.appendChild(h('h3', 'Party Chat'));
+    const log = h('div.lobby-chat-log');
+    const entries = net?.chatLog || [];
+    if (!net) {
+      log.appendChild(h('div.muted.small', 'Host or join a room to chat.'));
+    } else if (!entries.length) {
+      log.appendChild(h('div.muted.small', 'No messages yet.'));
+    } else {
+      for (const m of entries) {
+        log.appendChild(h('div.lobby-chat-line',
+          h('span.lobby-chat-name', m.name || 'Crawler'),
+          h('span.lobby-chat-text', m.text),
+        ));
+      }
+    }
+    box.appendChild(log);
+    queueMicrotask(() => { log.scrollTop = log.scrollHeight; });
+    if (net) {
+      const input = h('input.field.lobby-chat-input', {
+        value: this.chatDraft,
+        placeholder: 'Message…',
+        maxLength: 120,
+        onInput: (e) => { this.chatDraft = e.target.value; },
+        onKeyDown: (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            this.sendLobbyChat();
+          }
+        },
+      });
+      box.appendChild(h('div.lobby-chat-row',
+        input,
+        btn('Send', () => this.sendLobbyChat(), 'small'),
+      ));
+    }
+    return box;
+  }
+
+  sendLobbyChat() {
+    const net = liveNet;
+    if (!net?.connected) return;
+    const text = this.chatDraft;
+    this.chatDraft = '';
+    net.sendChat(text);
+    this.render();
+  }
+
+  renderLobbyActions(net) {
+    const col = h('div.lobby-actions');
+    const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
+    const mapName = map?.name || this.biome;
+
+    if (!net || net.isHost) {
+      col.appendChild(btn(`Select Map · ${mapName}`, () => {
+        sfx.play('ui');
+        this.mapSelectOpen = true;
+        this.render();
+      }, 'big lobby-action-mid'));
+    } else {
+      col.appendChild(btn('Stash Management', () => {
+        sfx.play('ui');
+        this.tab = 'loadout';
+        this.render();
+      }, 'big lobby-action-mid'));
+    }
+
+    const meReady = !!net?.me()?.ready;
+    if (net && meReady) {
+      col.appendChild(btn('Unready', () => {
+        net.setReady(false);
+        this.render();
+      }, 'big lobby-action-ready'));
+    } else {
+      col.appendChild(btn('Ready Up', () => {
+        sfx.play('ui');
+        this.preRaid = true;
+        this.mapSelectOpen = false;
+        this.joinOpen = false;
+        this.render();
+      }, 'primary big lobby-action-ready'));
+    }
+
+    if (net?.isHost && net.allReady?.()) {
+      col.appendChild(btn('Deploy', () => {
+        this.guardDeploy(() => this.startPartyRaid());
+      }, 'primary big lobby-action-deploy'));
+    }
+    return col;
+  }
+
+  renderMapSelect(body) {
+    body.classList.add('lobby-body');
+    body.style.gridTemplateColumns = '1fr';
+    const net = liveNet?.connected ? liveNet : null;
+    const wrap = h('div.map-select');
+    wrap.appendChild(h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } },
+      h('h2', 'Select Map'),
+      btn('Back', () => { this.mapSelectOpen = false; this.tab = 'lobby'; this.render(); }, 'small ghost'),
+    ));
+    const finishMapSelect = () => {
+      this.mapSelectOpen = false;
+      this.tab = 'lobby';
+      this.render();
+    };
+    const cards = h('div.map-select-grid');
+    for (const m of DEPLOY_MAPS) {
+      cards.appendChild(h('div.biome', {
+        cls: this.biome === m.id ? 'active' : '',
+        onClick: () => {
+          if (net && !net.isHost) return;
+          this.biome = m.id;
+          sfx.play('ui');
+          if (net?.isHost) {
+            net.broadcast({ t: 'biome', biome: m.id });
+            if (m.id === 'training') {
+              net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
+            }
+          }
+          // Training stays open for Monsters / Friendly Fire toggles; other maps return to Lobby.
+          if (m.id === 'training') this.render();
+          else finishMapSelect();
+        },
+      }, h('div.bn', m.name), h('div.bd', m.blurb)));
+    }
+    wrap.appendChild(cards);
+    if (this.biome === 'training') {
+      if (!net || net.isHost) {
+        const opts = h('div.deploy-training.mt');
+        opts.appendChild(btn(this.trainingMonsters ? 'Monsters: On' : 'Monsters: Off', () => {
+          this.trainingMonsters = !this.trainingMonsters;
+          if (net?.isHost) net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
+          this.render();
+        }, 'small'));
+        if (net) {
+          opts.appendChild(btn(this.trainingFriendlyFire ? 'Friendly Fire: On' : 'Friendly Fire: Off', () => {
+            this.trainingFriendlyFire = !this.trainingFriendlyFire;
+            if (net.isHost) net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
+            this.render();
+          }, 'small'));
+          const me = net.me();
+          if (me) {
+            const pick = h('div.team-pick');
+            for (let t = 1; t <= 4; t++) {
+              pick.appendChild(h('div.team-dot', {
+                cls: me.team === t ? 'on' : '',
+                style: { background: TEAM_COLORS[t - 1] },
+                title: `Team ${t}`,
+                onClick: () => { net.setTeam(t); sfx.play('ui'); this.render(); },
+              }));
+            }
+            opts.appendChild(pick);
+          }
+        }
+        wrap.appendChild(h('h3.mt', 'Training options'));
+        wrap.appendChild(opts);
+      } else {
+        const me = net.me();
+        if (me) {
+          const pick = h('div.team-pick.mt');
+          for (let t = 1; t <= 4; t++) {
+            pick.appendChild(h('div.team-dot', {
+              cls: me.team === t ? 'on' : '',
+              style: { background: TEAM_COLORS[t - 1] },
+              title: `Team ${t}`,
+              onClick: () => { net.setTeam(t); sfx.play('ui'); this.render(); },
+            }));
+          }
+          wrap.appendChild(h('h3.mt', 'Your team'));
+          wrap.appendChild(pick);
+        }
+      }
+      wrap.appendChild(h('div.actions.mt', btn('Done', finishMapSelect, 'primary')));
+    }
     body.appendChild(wrap);
   }
 
-  renderDeployLoadout(body) {
-    const party = this.deployView === 'party';
-    const net = liveNet;
-    const training = this.biome === 'training';
-    // Party roster + Close/Leave live in the lobby top bar (with confirm). Deploy only needs ✕ back in solo.
-    const root = h('div.deploy-play.slim-top');
-    const top = h('div.deploy-top.slim');
-    if (!party) {
-      top.appendChild(btn('✕', () => {
-        this.deployView = 'hub';
-        this.render();
-      }, 'small ghost deploy-back'));
-    }
+  renderPreRaid(body) {
+    body.classList.add('deploy-body');
+    body.style.gridTemplateColumns = '1fr';
+    const net = liveNet?.connected ? liveNet : null;
+    const party = !!net;
+    const root = h('div.deploy-play.slim-top pre-raid');
+    const top = h('div.deploy-top.slim', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px' } },
+      btn('← Lobby', () => { this.preRaid = false; this.tab = 'lobby'; this.render(); }, 'small ghost'),
+      h('span.muted.small', 'Pre-raid stash — Ready Up when your loadout is set'),
+    );
     root.appendChild(top);
 
-    const cols = h('div.deploy-cols');
+    const cols = h('div.deploy-cols pre-raid-cols');
     cols.appendChild(this.renderDeployStashCol());
     cols.appendChild(this.renderDeployInvCol());
-    cols.appendChild(this.renderDeployMapsCol(party, net, training));
+    const detail = h('div.deploy-col');
+    detail.appendChild(h('h3', 'Item'));
+    const itemInfo = h('div.deploy-box.item-info', { id: 'deploy-item-info' });
+    this.fillItemInfo(itemInfo);
+    detail.appendChild(itemInfo);
+    detail.appendChild(h('div.mt', btn('Free Kit', () => this.takeFreeKit(), 'big')));
+    cols.appendChild(detail);
     root.appendChild(cols);
 
-    root.appendChild(this.renderDeployBottom(party, net, training));
+    const bottom = h('div.deploy-bottom pre-raid-bottom');
+    bottom.appendChild(h('div'));
+    bottom.appendChild(h('div'));
+    const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
+    bottom.appendChild(readyBtn);
+    root.appendChild(bottom);
     body.appendChild(root);
+  }
+
+  onPreRaidReady(party, net) {
+    this.guardDeploy(() => {
+      if (!party) {
+        app.soloRaid(this.biome, {
+          training: this.biome === 'training',
+          trainingMonsters: this.trainingMonsters,
+        });
+        return;
+      }
+      net.setReady(true);
+      this.preRaid = false;
+      this.tab = 'lobby';
+      this.render();
+    });
   }
 
   renderDeployStashCol() {
@@ -1520,26 +1882,27 @@ class StashScreen {
     this._netUnsubs.push(net.on('lobby', () => {
       this.partyStarted = false;
       net.locked = false;
-      this.deployView = 'party';
+      this.tab = 'lobby';
+      this.preRaid = false;
       this.render();
     }));
     this._netUnsubs.push(net.on('hostHandOff', (m) => {
-      // Lobby-side handoff while viewing stash/party.
       if (this.partyStarted) return;
       const code = m.code || net.code;
       const name = save.data.name;
       const joinSeq = net.me()?.joinSeq;
       const prevId = net.myId;
+      const level = save.data.level;
       net.beginHostClaimRace({ name, code, roster: m.roster }).then((res) => {
         this.bindNet(liveNet);
-        this.deployView = 'party';
+        liveNet.setLevel?.(level);
+        this.tab = 'lobby';
         this.render();
-        toast(res.becameHost ? 'You are now the host' : `Host migrated`);
+        toast(res.becameHost ? 'You are now the host' : 'Host migrated');
       }).catch(() => {
         toast('Host migration failed — left the party');
         this.leaveParty();
-        this.deployView = 'hub';
-        this.render();
+        this.goLobby();
       });
       void prevId; void joinSeq;
     }));
@@ -1550,6 +1913,12 @@ class StashScreen {
       if (!this.partyStarted) this.render();
     }));
     this._netUnsubs.push(net.on('left', (m) => { toast(`${m.name || 'A crawler'} left`); }));
+    this._netUnsubs.push(net.on('chat', () => { if (!this.partyStarted && this.tab === 'lobby' && !this.preRaid) this.render(); }));
+    this._netUnsubs.push(net.on('kicked', (m) => {
+      toast(m?.reason || 'Removed from the party by the host.');
+      this.leaveParty();
+      this.goLobby();
+    }));
     this._netUnsubs.push(net.on('start', (m) => {
       if (this.partyStarted || net.isHost) return;
       this.partyStarted = true;
@@ -1574,21 +1943,21 @@ class StashScreen {
       if (this.partyStarted) return;
       toast('Lost connection to host');
       this.leaveParty();
-      this.deployView = 'hub';
-      this.render();
+      this.goLobby();
     }));
     this._netUnsubs.push(net.on('error', (e) => console.warn('net error', e)));
   }
 
   hostParty() {
+    this.joinOpen = false;
     this.partyStatus = 'Creating room...';
     this.partyStarted = false;
+    this.tab = 'lobby';
     this.render();
     const net = createNet();
     this.bindNet(net);
-    net.host(save.data.name).then(() => {
+    net.host(save.data.name, save.data.level).then(() => {
       this.partyStatus = '';
-      this.deployView = 'party';
       this.render();
     }).catch((err) => {
       this.partyStatus = `Could not connect: ${err?.message || err}`;
@@ -1603,12 +1972,14 @@ class StashScreen {
     if (code.length < 4) { toast('Enter a room code'); return; }
     this.partyStatus = `Joining ${code.toUpperCase()}...`;
     this.partyStarted = false;
+    this.tab = 'lobby';
     this.render();
     const net = createNet();
     this.bindNet(net);
-    net.join(code, save.data.name).then(() => {
+    net.join(code, save.data.name, { level: save.data.level }).then(() => {
       this.partyStatus = '';
-      this.deployView = 'party';
+      this.joinOpen = false;
+      this.joinCode = '';
       this.render();
     }).catch((err) => {
       this.partyStatus = `Could not connect: ${err?.message || err}`;
@@ -1624,6 +1995,7 @@ class StashScreen {
     clearNet();
     this.partyStatus = '';
     this.partyStarted = false;
+    this.chatDraft = '';
   }
 
   startPartyRaid() {

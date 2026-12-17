@@ -1,0 +1,40 @@
+/**
+ * Static checks for the Lobby UI rework (nav tabs, Esc policy markers, net kick/chat/level).
+ */
+import './stub-location.mjs';
+import assert from 'assert';
+import fs from 'fs';
+import { LOBBY_QUESTS, QUEST_DEFS } from '../src/systems/quests.js';
+
+const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+const net = fs.readFileSync('src/net/net.js', 'utf8');
+const menu = fs.readFileSync('src/ui/menu.js', 'utf8');
+const css = fs.readFileSync('src/ui/style.css', 'utf8');
+const result = fs.readFileSync('src/ui/result.js', 'utf8');
+
+assert.ok(stash.includes("['lobby', 'Lobby']"), 'Lobby nav tab');
+assert.ok(stash.includes("['quests', 'Quests']"), 'Quests nav tab');
+assert.ok(stash.includes('top-nav'), 'centered top nav');
+assert.ok(!stash.includes('side-tabs'), 'side tabs removed');
+assert.ok(!stash.includes("showHelp()"), 'How to Play removed from top bar');
+assert.ok(stash.includes('renderLobby'), 'lobby screen');
+assert.ok(stash.includes('renderLobbyChat'), 'party chat');
+assert.ok(stash.includes('lobby-crown'), 'host crown');
+assert.ok(stash.includes('PLAYER.down') || stash.includes('playerPortrait'), 'player sprite');
+assert.ok(stash.includes('onPreRaidReady'), 'pre-raid Ready Up');
+assert.ok(stash.includes("if (this.tab === 'lobby') return"), 'Esc noop on lobby');
+assert.ok(menu.includes("app.stash('lobby')"), 'Start opens Lobby');
+assert.ok(result.includes("app.returnToParty('lobby')") || result.includes("app.stash('lobby')"), 'return to lobby');
+assert.ok(net.includes('sendChat'), 'chat relay');
+assert.ok(net.includes('kick('), 'kick API');
+assert.ok(net.includes('setLevel'), 'level sync');
+assert.ok(css.includes('.top-nav'), 'top nav styles');
+assert.ok(css.includes('.lobby-stage'), 'lobby stage styles');
+assert.ok(!css.includes('.side-tabs {'), 'side-tabs CSS removed');
+
+assert.strictEqual(LOBBY_QUESTS.length, 3);
+assert.ok(QUEST_DEFS.mines.title.includes('Ore'));
+assert.ok(QUEST_DEFS.roots.title.includes('Heart'));
+assert.ok(QUEST_DEFS.tombs.title.includes('Seals'));
+
+console.log('test-lobby-nav: ok');

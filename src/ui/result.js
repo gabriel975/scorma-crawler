@@ -47,16 +47,16 @@ export function showResult(r) {
     }, 'primary');
     actions.appendChild(readyBtn);
     actions.appendChild(btn('Back to party', () => {
-      app.returnToParty(r.levelsGained > 0 ? 'attributes' : 'deploy');
+      app.returnToParty('lobby');
     }, 'big'));
     actions.appendChild(btn('Leave party', () => {
       app.leaveMultiplayer();
-      app.stash(r.levelsGained > 0 ? 'attributes' : 'loadout');
+      app.stash('lobby');
     }, 'small danger'));
   } else {
-    actions.appendChild(btn('Back to the stash', () => {
+    actions.appendChild(btn('Back to lobby', () => {
       app.leaveMultiplayer();
-      app.stash(r.levelsGained > 0 ? 'attributes' : 'loadout');
+      app.stash('lobby');
     }, 'primary big'));
   }
   panel.appendChild(actions);
