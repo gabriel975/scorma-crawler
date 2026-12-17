@@ -128,6 +128,8 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item .n { flex: 1; }
 .list-item .p { color: var(--gold); white-space: nowrap; }
 .list-item.disabled { opacity: 0.5; }
+.filter-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+.filter-row .btn.active { color: var(--gold); box-shadow: 0 0 0 2px #0b0a0e, 0 0 0 3px var(--gold); }
 .biomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .biome { background: var(--panel2); padding: 12px; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
 .biome:hover { box-shadow: 0 0 0 2px var(--gold); }

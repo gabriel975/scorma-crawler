@@ -180,7 +180,7 @@ const TOOLS = [
   { id: 'tool_rope', name: 'Climbing Rope', tier: 'common', toolType: 'rope', weight: 1.2, value: 70, desc: 'Needed for shaft exits. Also lets you drop down ledges.' },
   { id: 'tool_trap', name: 'Spike Trap', tier: 'uncommon', toolType: 'trap', weight: 1.0, value: 120, desc: 'Place with the quick wheel. Roots and wounds the first enemy to step on it. 3 charges.', charges: 3 },
 ];
-TOOLS.forEach((t) => def({ type: 'tool', icon: `t_${t.toolType}`, slots: ['toolmod'], ...t }));
+TOOLS.forEach((t) => def({ type: 'tool', icon: `t_${t.toolType}`, slots: ['toolmod'], tags: ['tool'], ...t }));
 
 // ---------------------------------------------------------------- Kits (backpacks)
 export const KIT_TYPES = {
@@ -232,17 +232,17 @@ export function rebuildDerivedItems() {
 
 // ---------------------------------------------------------------- Consumables (quick-use)
 const CONSUMABLES = [
-  { id: 'c_bandage', name: 'Bandage', tier: 'common', weight: 0.2, value: 25, stack: 5, use: { healOverTime: 30, time: 4 }, desc: 'Heals 30 over 4 seconds.' },
-  { id: 'c_medkit', name: 'Medkit', tier: 'uncommon', weight: 0.6, value: 90, stack: 3, use: { heal: 70 }, desc: 'Heals 70 instantly.' },
-  { id: 'c_cell_s', name: 'Shield Cell', tier: 'common', weight: 0.3, value: 45, stack: 5, use: { shield: 40 }, desc: 'Refills 40 shield.' },
-  { id: 'c_cell_l', name: 'Heavy Shield Cell', tier: 'rare', weight: 0.5, value: 130, stack: 3, use: { shield: 100 }, desc: 'Refills 100 shield.' },
-  { id: 'c_stim', name: 'Stim Shot', tier: 'uncommon', weight: 0.2, value: 60, stack: 4, use: { stamina: 100, haste: 6 }, desc: 'Full stamina and +25% speed for 6 seconds.' },
-  { id: 'c_mana', name: 'Mana Vial', tier: 'uncommon', weight: 0.3, value: 55, stack: 5, use: { mana: 60 }, desc: 'Restores 60 mana.' },
-  { id: 'c_frag', name: 'Frag Grenade', tier: 'uncommon', weight: 0.5, value: 70, stack: 4, use: { throw: 'frag' }, desc: 'Throw toward the cursor. Big boom, very loud.' },
-  { id: 'c_flare', name: 'Flare', tier: 'common', weight: 0.2, value: 20, stack: 6, use: { throw: 'flare' }, desc: 'Lights an area for 20s. Enemies investigate it.' },
-  { id: 'c_antidote', name: 'Antidote', tier: 'uncommon', weight: 0.2, value: 50, stack: 4, use: { antidote: 30 }, desc: 'Immune to miasma for 30 seconds.' },
-  { id: 'c_smoke', name: 'Smoke Bomb', tier: 'rare', weight: 0.4, value: 95, stack: 3, use: { throw: 'smoke' }, desc: 'Cloud that blocks sight for 10s.' },
-  { id: 'c_heartbloom', name: 'Heartbloom', tier: 'rare', weight: 0.35, value: 160, stack: 2, use: { healOverTime: 120, time: 60 }, desc: 'Blooming root nectar. Heals 2 HP per second for 60 seconds.' },
+  { id: 'c_bandage', name: 'Bandage', tier: 'common', weight: 0.2, value: 25, stack: 5, use: { healOverTime: 30, time: 4 }, tags: ['consumable'], desc: 'Heals 30 over 4 seconds.' },
+  { id: 'c_medkit', name: 'Medkit', tier: 'uncommon', weight: 0.6, value: 90, stack: 3, use: { heal: 70 }, tags: ['consumable'], desc: 'Heals 70 instantly.' },
+  { id: 'c_cell_s', name: 'Shield Cell', tier: 'common', weight: 0.3, value: 45, stack: 5, use: { shield: 40 }, tags: ['consumable'], desc: 'Refills 40 shield.' },
+  { id: 'c_cell_l', name: 'Heavy Shield Cell', tier: 'rare', weight: 0.5, value: 130, stack: 3, use: { shield: 100 }, tags: ['consumable'], desc: 'Refills 100 shield.' },
+  { id: 'c_stim', name: 'Stim Shot', tier: 'uncommon', weight: 0.2, value: 60, stack: 4, use: { stamina: 100, haste: 6 }, tags: ['consumable'], desc: 'Full stamina and +25% speed for 6 seconds.' },
+  { id: 'c_mana', name: 'Mana Vial', tier: 'uncommon', weight: 0.3, value: 55, stack: 5, use: { mana: 60 }, tags: ['consumable'], desc: 'Restores 60 mana.' },
+  { id: 'c_frag', name: 'Frag Grenade', tier: 'uncommon', weight: 0.5, value: 70, stack: 4, use: { throw: 'frag' }, tags: ['throwable'], desc: 'Throw toward the cursor. Big boom, very loud.' },
+  { id: 'c_flare', name: 'Flare', tier: 'common', weight: 0.2, value: 20, stack: 6, use: { throw: 'flare' }, tags: ['throwable'], desc: 'Lights an area for 20s. Enemies investigate it.' },
+  { id: 'c_antidote', name: 'Antidote', tier: 'uncommon', weight: 0.2, value: 50, stack: 4, use: { antidote: 30 }, tags: ['consumable'], desc: 'Immune to miasma for 30 seconds.' },
+  { id: 'c_smoke', name: 'Smoke Bomb', tier: 'rare', weight: 0.4, value: 95, stack: 3, use: { throw: 'smoke' }, tags: ['throwable'], desc: 'Cloud that blocks sight for 10s.' },
+  { id: 'c_heartbloom', name: 'Heartbloom', tier: 'rare', weight: 0.35, value: 160, stack: 2, use: { healOverTime: 120, time: 60 }, tags: ['consumable'], desc: 'Blooming root nectar. Heals 2 HP per second for 60 seconds.' },
 ];
 CONSUMABLES.forEach((c) => def({ type: 'consumable', icon: `c_${c.id.slice(2)}`, ...c }));
 
