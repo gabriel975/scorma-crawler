@@ -335,7 +335,7 @@ export default class RaidScene extends Phaser.Scene {
       const wx = l.x * TILE + 8;
       const wy = l.y * TILE + 8;
       const sprite = this.add.image(wx, wy, 'lorepage').setDepth(wy);
-      this.lorePickups.push({ id: l.id, x: wx, y: wy, sprite, taken: false });
+      this.lorePickups.push({ id: l.id, x: wx, y: wy, sprite, taken: false, room: l.room || null });
     }
     // Hand maps may still place a generator; rooms gen leaves it null.
     if (lvl.generator && Number.isFinite(lvl.generator.x) && Number.isFinite(lvl.generator.y)) {
@@ -1567,11 +1567,16 @@ export default class RaidScene extends Phaser.Scene {
     this.unlockLore();
   }
 
-  unlockLore() {
+  unlockLore(opts = {}) {
     const d = save.data;
     const pool = LORE.filter((l) => !d.lore.includes(l.id));
-    const biomeFirst = pool.filter((l) => l.map === this.biome.id);
-    const pick = (biomeFirst.length ? biomeFirst : pool)[0];
+    let candidates = pool.filter((l) => l.map === this.biome.id);
+    if (opts.room) {
+      const roomMatch = candidates.filter((l) => l.room === opts.room);
+      if (roomMatch.length) candidates = roomMatch;
+    }
+    if (!candidates.length) candidates = pool;
+    const pick = candidates[0];
     if (!pick) {
       this.hud.message('A page you already know', '');
       return;
@@ -2215,7 +2220,7 @@ export default class RaidScene extends Phaser.Scene {
       if (l.taken || !near(l.x, l.y, Ix.loreRadius ?? 14)) continue;
       l.taken = true;
       l.sprite.destroy();
-      this.unlockLore();
+      this.unlockLore({ room: l.room || null });
     }
     // jammed doors (breach cracks) — Hold E with melee
     {
