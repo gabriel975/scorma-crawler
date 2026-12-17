@@ -170,14 +170,22 @@ class StashScreen {
       ['journal', 'Field Journal'],
       ['deploy', 'Deploy'],
     ];
-    const top = h('div.topbar',
-      h('span.brand', 'SCORMA'),
-      h('span.grow'),
-      this.renderProfileChip(),
+    const partyNet = liveNet?.connected ? liveNet : null;
+    const topKids = [h('span.brand', 'SCORMA')];
+    if (partyNet) {
+      topKids.push(this.renderPartyPeers(partyNet));
+      topKids.push(h('span.grow'));
+      topKids.push(this.renderPartyRoomCode(partyNet));
+    } else {
+      topKids.push(h('span.grow'));
+    }
+    topKids.push(
+      this.renderProfileChip(partyNet),
       credits(d.credits),
       btn('?', () => showHelp(), 'small ghost'),
       btn('Settings', () => showSettings(() => this.render()), 'small ghost'),
     );
+    const top = h('div.topbar', { cls: partyNet ? 'party' : '' }, ...topKids);
     const shell = h('div.stash-shell',
       h('div.side-tabs', tabs.map(([id, label]) => h('div.side-tab', {
         cls: this.tab === id ? 'active' : '',
@@ -200,7 +208,7 @@ class StashScreen {
     if (this.profileOpen) this.root.appendChild(this.renderProfilePanel());
   }
 
-  renderProfileChip() {
+  renderProfileChip(partyNet = null) {
     const d = this.d;
     const need = xpForLevel(d.level);
     const pct = need > 0 ? Math.min(1, d.xp / need) : 0;
@@ -228,10 +236,63 @@ class StashScreen {
       onClick: () => { sfx.play('ui'); this.tab = 'attributes'; this.profileOpen = false; this.render(); },
     }, svg, lvl);
     if (d.attrPoints > 0) circle.appendChild(h('span.xp-badge', String(d.attrPoints)));
+    const nameKids = [d.name];
+    if (partyNet) {
+      const me = partyNet.roster.find((p) => p.id === partyNet.myId);
+      const ready = !!(me && (me.host || me.ready));
+      nameKids.push(h('span.party-ready', { cls: ready ? 'on' : '', title: ready ? 'Ready' : 'Not ready' }, ready ? '✓' : '○'));
+    }
     const name = h('button.profile-name', {
       onClick: (e) => { e.currentTarget.blur(); sfx.play('ui'); this.profileOpen = !this.profileOpen; this.render(); },
-    }, d.name);
+    }, ...nameKids);
     return h('div.profile-chip', name, circle);
+  }
+
+  renderPartyPeers(net) {
+    const peers = (net.roster || []).filter((p) => p.id !== net.myId);
+    const row = h('div.party-peers');
+    if (!peers.length) {
+      row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting for players…')));
+      return row;
+    }
+    for (const p of peers) {
+      const ready = !!(p.host || p.ready);
+      row.appendChild(h('div.party-peer', {
+        style: { borderColor: TEAM_COLORS[(p.team || 1) - 1] },
+        title: ready ? 'Ready' : 'Not ready',
+      },
+        h('span.party-peer-name', p.name || 'Crawler'),
+        h('span.party-ready', { cls: ready ? 'on' : '' }, ready ? '✓' : '○'),
+      ));
+    }
+    return row;
+  }
+
+  renderPartyRoomCode(net) {
+    const code = String(net.code || '');
+    const copy = () => {
+      const done = () => toast('Copied room code');
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).then(done).catch(() => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = code;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            done();
+          } catch (e) { toast(code); }
+        });
+      } else {
+        toast(code);
+      }
+    };
+    return h('div.party-code',
+      h('span.party-code-label', 'ROOM'),
+      h('span.party-code-val', code),
+      btn('Copy', copy, 'small'),
+    );
   }
 
   renderProfilePanel() {
@@ -1073,39 +1134,14 @@ class StashScreen {
     const party = this.deployView === 'party';
     const net = liveNet;
     const training = this.biome === 'training';
-    const root = h('div.deploy-play');
-
-    const top = h('div.deploy-top');
+    // Party roster + room code live in the lobby top bar; Deploy only keeps a back control.
+    const root = h('div.deploy-play.slim-top');
+    const top = h('div.deploy-top.slim');
     top.appendChild(btn('✕', () => {
       if (party) this.leaveParty();
       this.deployView = 'hub';
       this.render();
     }, 'small ghost deploy-back'));
-    if (party && net?.code) {
-      top.appendChild(h('div.deploy-code-row',
-        h('div.deploy-code', net.code),
-        btn('Copy', () => {
-          const text = String(net.code || '');
-          const done = () => toast('Copied room code');
-          if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(() => {
-              try {
-                const ta = document.createElement('textarea');
-                ta.value = text;
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                ta.remove();
-                done();
-              } catch (e) { toast(text); }
-            });
-          } else {
-            toast(text);
-          }
-        }, 'small'),
-      ));
-    }
-    top.appendChild(this.renderPlayerSlots(party ? net : null));
     root.appendChild(top);
 
     const cols = h('div.deploy-cols');
@@ -1116,28 +1152,6 @@ class StashScreen {
 
     root.appendChild(this.renderDeployBottom(party, net, training));
     body.appendChild(root);
-  }
-
-  renderPlayerSlots(net) {
-    const box = h('div.deploy-slots');
-    if (!net) {
-      box.appendChild(h('div.deploy-slot', h('span', 'Player 1 — Ready')));
-      return box;
-    }
-    for (let i = 0; i < 4; i++) {
-      const p = net.roster[i];
-      if (!p) {
-        box.appendChild(h('div.deploy-slot.empty', h('span.muted', `Player ${i + 1}`)));
-        continue;
-      }
-      const ready = p.host || p.ready;
-      const label = `Player ${i + 1} — ${ready ? 'Ready' : 'Not ready'}`;
-      const row = h('div.deploy-slot', {
-        style: { borderLeft: `3px solid ${TEAM_COLORS[(p.team || 1) - 1]}` },
-      }, h('span', label), p.host ? h('span.tiny.muted', ' host') : '', p.id === net.myId ? h('span.tiny.muted', ' you') : '');
-      box.appendChild(row);
-    }
-    return box;
   }
 
   renderDeployStashCol() {
