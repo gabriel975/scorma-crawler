@@ -506,23 +506,25 @@ class StashScreen {
 
   renderLoadout(body) {
     const inv = this.inv;
-    const main = h('div.stash-main');
+    body.classList.add('loadout-body');
+    const loadoutPane = h('div.loadout-pane');
+    const stashPane = h('div.stash-pane');
     const side = h('div.stash-side');
-    body.append(main, side);
+    body.append(loadoutPane, stashPane, side);
     const stats = computeStats(this.d, inv);
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     const sel = this.findSelected();
 
-    main.appendChild(h('h2', 'Loadout'));
-    main.appendChild(h('div.bars',
+    loadoutPane.appendChild(h('h2', 'Loadout'));
+    loadoutPane.appendChild(h('div.bars',
       h('span', 'Kit: ', h('b', inv.kitDef().name)),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
-    main.appendChild(this.renderLoadoutSections(inv, sel));
-    main.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
+    loadoutPane.appendChild(this.renderLoadoutSections(inv, sel));
+    loadoutPane.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
       h('span.grow'),
       btn('Unpack all', () => {
@@ -546,13 +548,13 @@ class StashScreen {
         onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
       }));
     }
-    main.appendChild(bag);
-    if (this.hasLoaner()) main.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
+    loadoutPane.appendChild(bag);
+    if (this.hasLoaner()) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
     const filtered = this.sortedStash(this.stashFilter);
-    main.appendChild(h('h2.mt', { style: { marginTop: '22px' } }, `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
-    main.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
-    main.appendChild(this.filterRow(
+    stashPane.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
+    stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
+    stashPane.appendChild(this.filterRow(
       [{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }],
       this.stashOrder,
       (id) => this.setStashOrder(id),
@@ -566,10 +568,10 @@ class StashScreen {
         onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
       }));
     }
-    main.appendChild(grid);
-    main.appendChild(itemDropZone('Drop here → stash', (payload) => this.handleDragDrop(payload, { type: 'stash' })));
-    if (!this.d.stash.length) main.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
-    else if (!filtered.length) main.appendChild(h('div.muted.small', 'No items in this category.'));
+    stashPane.appendChild(grid);
+    stashPane.appendChild(itemDropZone('Drop here → stash', (payload) => this.handleDragDrop(payload, { type: 'stash' })));
+    if (!this.d.stash.length) stashPane.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
+    else if (!filtered.length) stashPane.appendChild(h('div.muted.small', 'No items in this category.'));
 
     side.appendChild(this.renderDetail(sel, 'loadout'));
   }

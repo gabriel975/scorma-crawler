@@ -86,7 +86,18 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .side-tab.active { color: var(--gold); border-left-color: var(--gold); background: var(--panel3); }
 .stash-content { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .stash-body { display: grid; grid-template-columns: 1fr 340px; gap: 0; min-height: 0; flex: 1; }
+.stash-body.loadout-body {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(260px, 300px);
+}
 .stash-main { padding: 14px; overflow: auto; min-height: 0; }
+.loadout-pane,
+.stash-pane {
+  padding: 14px;
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+}
+.stash-pane { border-left: 3px solid var(--line); }
 .stash-side { background: var(--panel); border-left: 3px solid var(--line); padding: 14px; overflow: auto; min-height: 0; }
 
 .profile-chip { display: inline-flex; align-items: center; gap: 10px; }
