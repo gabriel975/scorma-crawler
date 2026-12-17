@@ -166,7 +166,8 @@ export function renderMapTab(root) {
     const toolButtons = [];
 
     function paintRoom() {
-      drawRoom(canvas, room, 14, previewBiomeId);
+      const scale = fitRoomScale(room);
+      drawRoom(canvas, room, scale, previewBiomeId);
     }
 
     function setTool(nextPlaceMode, nextBrush = brush) {
@@ -189,7 +190,7 @@ export function renderMapTab(root) {
     }
 
     function onPaint(ev) {
-      const { tx, ty } = canvasTile(canvas, ev, 14);
+      const { tx, ty } = canvasTile(canvas, ev, room);
       if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return;
       if (placeMode === 'erase_marker') {
         eraseMarkerAt(room, tx, ty);
@@ -241,6 +242,10 @@ export function renderMapTab(root) {
     markerRow.appendChild(addToolBtn('Doorway', () => placeMode === 'door', () => setTool('door'),
       'Doorways go on the room edge only'));
     markerRow.appendChild(addToolBtn('Spawn', () => placeMode === 'spawn', () => setTool('spawn')));
+    markerRow.appendChild(addToolBtn('hatch', () => placeMode === 'hatch', () => setTool('hatch'),
+      'Preferred hatch extract position (key + 30s open)'));
+    markerRow.appendChild(addToolBtn('exit_small', () => placeMode === 'exit_small', () => setTool('exit_small'),
+      'Additional extract spot'));
     for (const m of CONTAINER_KINDS) {
       markerRow.appendChild(addToolBtn(m, () => placeMode === m, () => setTool(m)));
     }
@@ -315,7 +320,15 @@ export function renderMapTab(root) {
       el('h3', {}, 'Markers'),
       markerRow,
       noteEl,
-      canvas,
+      el('div', {
+        class: 'ed-canvas-wrap',
+        style: {
+          maxHeight: 'min(320px, 42vh)',
+          overflow: 'auto',
+          border: '1px solid #3a3546',
+          background: '#0b0a0e',
+        },
+      }, canvas),
       meta,
       el('div', { class: 'ed-row' },
         btn('Save preset room', () => {
@@ -470,14 +483,34 @@ function hydrate(data) {
   return { ...structuredClone(data), grid: grid instanceof Uint8Array ? grid : Uint8Array.from(grid) };
 }
 
-function canvasTile(canvas, ev, scale) {
+/** Map pointer to tile. Pass room (or {w,h}) so CSS-scaled canvas stays accurate. */
+function canvasTile(canvas, ev, roomOrScale) {
   const rect = canvas.getBoundingClientRect();
+  if (roomOrScale && typeof roomOrScale === 'object' && roomOrScale.w) {
+    const tw = rect.width / roomOrScale.w;
+    const th = rect.height / roomOrScale.h;
+    return {
+      tx: Math.floor((ev.clientX - rect.left) / tw),
+      ty: Math.floor((ev.clientY - rect.top) / th),
+    };
+  }
+  const scale = roomOrScale || 2;
   const sx = canvas.width / rect.width;
   const sy = canvas.height / rect.height;
   return {
     tx: Math.floor(((ev.clientX - rect.left) * sx) / scale),
     ty: Math.floor(((ev.clientY - rect.top) * sy) / scale),
   };
+}
+
+/** Pick a tile scale so the room preview fits the editor panel. */
+function fitRoomScale(room) {
+  const body = document.querySelector('#scorma-editor .ed-body');
+  const availW = Math.max(120, (body?.clientWidth || 420) - 28);
+  const availH = Math.max(100, Math.min(300, Math.floor((body?.clientHeight || 700) * 0.38)));
+  const sx = Math.floor(availW / Math.max(1, room.w));
+  const sy = Math.floor(availH / Math.max(1, room.h));
+  return Math.max(6, Math.min(14, sx, sy));
 }
 
 function bindPaint(canvas, fn) {

@@ -168,6 +168,7 @@ export function transformPreset(preset, rot, flipX) {
     containers: remapList(preset.containers),
     props: remapList(preset.props),
     enemies: remapList(preset.enemies),
+    exits: remapList(preset.exits),
     spawns: (preset.spawns || spots.spawns || []).map((s) => {
       const pt = Array.isArray(s) ? s : [s.x, s.y];
       const [x, y] = mapPoint(pt[0], pt[1]);
@@ -309,6 +310,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       containers: (preset.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
       props: (preset.props || []).map((p) => ({ ...p, x: x + p.x, y: y + p.y })),
       enemies: (preset.enemies || []).map((e) => ({ ...e, x: x + e.x, y: y + e.y })),
+      exits: (preset.exits || []).map((e) => ({ ...e, x: x + e.x, y: y + e.y, type: e.type || 'exit_small' })),
       spawns: (preset.spawns || []).map((s) => [x + s[0], y + s[1]]),
     };
     placed.push(entry);
@@ -781,9 +783,22 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     extracts.push({ id: 'waypoint0', type: 'waypoint', x: ex[0], y: ex[1] });
   }
 
+  // Preset hatch markers are preferred positions (still only one hatch).
+  const hatchPrefs = [];
+  const exitSmallMarks = [];
+  for (const p of placed) {
+    for (const e of p.exits || []) {
+      if (e.type === 'hatch') hatchPrefs.push({ x: e.x, y: e.y, room: p });
+      else if (e.type === 'exit_small') exitSmallMarks.push({ x: e.x, y: e.y, room: p });
+    }
+  }
+
   let hatchCell = null;
   const hatchForbidden = new Set(['spawn', 'waypoint', 'foreman_office', 'heart_tree', 'reliquary', 'vault', 'breach', 'boss']);
-  if (hatchRoom && !hatchForbidden.has(hatchRoom.roomType)) {
+  if (hatchPrefs.length) {
+    const pick = hatchPrefs.find((h) => !hatchForbidden.has(h.room.roomType)) || hatchPrefs[0];
+    hatchCell = [pick.x, pick.y];
+  } else if (hatchRoom && !hatchForbidden.has(hatchRoom.roomType)) {
     const qx = hatchRoom.spots.quest?.[0];
     hatchCell = qx ? [qx.x, qx.y] : [hatchRoom.x + Math.floor(hatchRoom.w / 2), hatchRoom.y + Math.floor(hatchRoom.h / 2)];
   } else {
@@ -796,13 +811,29 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
   if (hatchCell) {
     if (!reachable(hatchCell[0], hatchCell[1])) {
-      const host = hatchRoom || placed.find((p) => p.x <= hatchCell[0] && hatchCell[0] < p.x + p.w && p.y <= hatchCell[1] && hatchCell[1] < p.y + p.h) || originRoom;
+      const host = hatchRoom
+        || placed.find((p) => p.x <= hatchCell[0] && hatchCell[0] < p.x + p.w && p.y <= hatchCell[1] && hatchCell[1] < p.y + p.h)
+        || originRoom;
       const pair = doorPair(originRoom, host);
       connectDoors(pair.da, pair.db);
       seen = floodFrom(spawns[0][0], spawns[0][1]);
     }
     grid[idx(hatchCell[0], hatchCell[1])] = T.FLOOR;
     extracts.push({ id: 'hatch0', type: 'hatch', x: hatchCell[0], y: hatchCell[1] });
+  }
+
+  // exit_small markers → additional extract spots (not extra hatches).
+  let exitSmallId = 0;
+  for (const m of exitSmallMarks) {
+    // Skip if it coincides with the hatch we already placed.
+    if (hatchCell && m.x === hatchCell[0] && m.y === hatchCell[1]) continue;
+    if (!reachable(m.x, m.y)) {
+      const host = m.room || placed.find((p) => m.x >= p.x && m.x < p.x + p.w && m.y >= p.y && m.y < p.y + p.h) || originRoom;
+      forceConnectRoom(host, seen);
+      seen = floodFrom(spawns[0][0], spawns[0][1]);
+    }
+    grid[idx(m.x, m.y)] = T.FLOOR;
+    extracts.push({ id: `exit_small${exitSmallId++}`, type: 'exit_small', x: m.x, y: m.y });
   }
 
   // Final reachability pass: reconnect rooms that own extracts/quest spots via doorways

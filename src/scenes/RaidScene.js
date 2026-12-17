@@ -413,8 +413,9 @@ export default class RaidScene extends Phaser.Scene {
       if (e.type === 'lift') continue;
       const x = e.x * TILE + 8;
       const y = e.y * TILE + 8;
-      const tex = e.type === 'waypoint' ? 'waypoint' : 'hatch';
+      const tex = e.type === 'waypoint' ? 'waypoint' : 'hatch'; // exit_small uses hatch pad art
       const sprite = this.add.image(x, y, tex).setDepth(2);
+      if (e.type === 'exit_small') sprite.setTint(0xa0d0ff);
       this.extractPoints.push({ id: e.id, type: e.type, tx: e.x, ty: e.y, x, y, sprite, active: false, timer: 0, used: false, waveT: 0 });
     }
   }
@@ -1601,7 +1602,7 @@ export default class RaidScene extends Phaser.Scene {
     e.used = false;
     e.timer = e.type === 'waypoint' ? (this.solo ? Ex.waypointSolo : Ex.waypointMp) : (Ex.hatchOpen ?? 30);
     e.waveT = 0;
-    if (e.type === 'hatch') this.hatchOpenUntil = this.time_ + e.timer;
+    if (e.type === 'hatch' || e.type === 'exit_small') this.hatchOpenUntil = this.time_ + e.timer;
     this.applyExtractState({ id, active: true, timer: e.timer });
     this.ev('extract', { id, active: true, timer: e.timer });
     if (e.type === 'waypoint') {
@@ -1615,6 +1616,10 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
+  isHatchLike(e) {
+    return e && (e.type === 'hatch' || e.type === 'exit_small');
+  }
+
   applyExtractState(m) {
     const e = this.extractPoints.find((x) => x.id === m.id);
     if (!e) return;
@@ -1622,21 +1627,21 @@ export default class RaidScene extends Phaser.Scene {
     e.timer = m.timer;
     e.startT = this.time_;
     if (m.active) {
-      if (e.type === 'hatch') this.hatchOpenUntil = this.time_ + m.timer;
+      if (this.isHatchLike(e)) this.hatchOpenUntil = this.time_ + m.timer;
       sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
       this.hud.message(
         e.type === 'waypoint' ? 'WAYPOINT ACTIVATED: hold the zone' : 'HATCH OPEN: anyone can extract',
         e.type === 'waypoint' ? 'big red' : 'codex',
       );
-      e.sprite.setTint(e.type === 'hatch' ? 0x7fd0ff : 0xffd35a);
+      e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0xffd35a);
     }
   }
 
   extractDone(id, fromNet = false) {
     const e = this.extractPoints.find((x) => x.id === id);
     if (!e) return;
-    // Hatch uses closeHatch (reusable); waypoint remains spent after countdown.
-    if (e.type === 'hatch') {
+    // Hatch / exit_small use closeHatch (reusable); waypoint remains spent after countdown.
+    if (this.isHatchLike(e)) {
       this.closeHatch(id, fromNet);
       return;
     }
@@ -1653,13 +1658,14 @@ export default class RaidScene extends Phaser.Scene {
 
   closeHatch(id, fromNet = false) {
     const e = this.extractPoints.find((x) => x.id === id);
-    if (!e || e.type !== 'hatch') return;
+    if (!this.isHatchLike(e)) return;
     e.active = false;
     e.used = false;
     e.sprite.clearTint();
+    if (e.type === 'exit_small') e.sprite.setTint(0xa0d0ff);
     this.hatchOpenUntil = 0;
     if (!fromNet && this.isAuthority) this.ev('hatchClose', { id });
-    this.hud.log('The hatch seals shut');
+    this.hud.log(e.type === 'exit_small' ? 'The exit seals shut' : 'The hatch seals shut');
   }
 
   openPortal(/* id, tx, ty, ttl, fromNet */) {
@@ -2059,7 +2065,7 @@ export default class RaidScene extends Phaser.Scene {
       if (e.used && e.type === 'waypoint') { prompt = 'This exit is spent'; break; }
       if (e.active) {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
-        if (e.type === 'hatch') {
+        if (this.isHatchLike(e)) {
           prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>E</b> to extract`;
           action = () => this.extractLocal('escape hatch');
         } else {
@@ -2067,7 +2073,7 @@ export default class RaidScene extends Phaser.Scene {
         }
         break;
       }
-      if (e.type === 'hatch') {
+      if (this.isHatchLike(e)) {
         const hasKey = me.inv.allItems().some((i) => i.id === 'key_hatch');
         holdTime = Ex.hatchActivate ?? 1.5;
         prompt = hasKey ? 'Hold <b>E</b> to open the hatch (uses a hatch key)' : '<b>Escape hatch</b> · needs a hatch key';
@@ -2473,7 +2479,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     // hatch open window: soft light while active
     for (const e of this.extractPoints) {
-      if (e.type === 'hatch' && e.active) this.lights.push({ x: e.x, y: e.y, r: 36, until: this.time_ + 0.01 });
+      if (this.isHatchLike(e) && e.active) this.lights.push({ x: e.x, y: e.y, r: 36, until: this.time_ + 0.01 });
     }
     // miasma
     const tx = Math.floor(me.x / TILE);
@@ -2577,7 +2583,7 @@ export default class RaidScene extends Phaser.Scene {
         if (!this.solo && inZone >= 2) e.timer -= dt * 0.5; // squads speed it up a little
       }
       if (t - e.startT >= e.timer) {
-        if (e.type === 'hatch') this.closeHatch(e.id);
+        if (this.isHatchLike(e)) this.closeHatch(e.id);
         else this.extractDone(e.id);
       }
     }

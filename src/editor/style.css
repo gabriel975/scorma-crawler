@@ -43,7 +43,11 @@
 #scorma-editor .ed-list { max-height: 180px; overflow: auto; border: 1px solid #3a3546; background: #0b0a0e; }
 #scorma-editor .ed-list div { padding: 3px 6px; cursor: pointer; }
 #scorma-editor .ed-list div:hover, #scorma-editor .ed-list div.on { background: #2a2634; color: #ffd35a; }
-#scorma-editor canvas.ed-preview { width: 100%; image-rendering: pixelated; background: #0b0a0e; border: 1px solid #3a3546; cursor: crosshair; }
+#scorma-editor canvas.ed-preview {
+  max-width: 100%; height: auto; image-rendering: pixelated;
+  background: #0b0a0e; border: 0; cursor: crosshair; display: block;
+}
+#scorma-editor .ed-canvas-wrap { margin: 6px 0; }
 #scorma-editor h3 { margin: 10px 0 6px; color: #ffd35a; font-size: 12px; letter-spacing: 1px; }
 #scorma-editor .ed-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #scorma-editor-pick, [data-ed-pick] { outline: 2px solid #ffd35a !important; }
