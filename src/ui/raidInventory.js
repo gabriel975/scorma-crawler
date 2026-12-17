@@ -1,4 +1,4 @@
-import { h, btn, clear, itemSlot, itemDropZone, statLines, tierColor, typeName, killTooltip, ui } from './dom.js';
+import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, tierColor, typeName, killTooltip, ui } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem } from '../data/items.js';
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
 import { TIER_NAMES } from '../config.js';
@@ -125,10 +125,9 @@ export class RaidInventory {
     const { item, where } = f;
     const d = itemDef(item);
     const det = h('div.detail');
-    det.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
-    det.appendChild(h('div.type', `${TIER_NAMES[d.tier] || ''} ${typeName(d)}`));
-    for (const [k, v] of statLines(item)) det.appendChild(h('div.stat', h('span', k), h('b', v)));
-    if (d.desc) det.appendChild(h('div.desc', d.desc));
+    const body = h('div.item-info-body');
+    fillItemBody(body, item, { tierPrefix: true, desc: true });
+    det.appendChild(body);
     const actions = h('div.actions');
     if (where === 'bag') {
       for (const slot of EQUIP_SLOTS) {

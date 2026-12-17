@@ -1,4 +1,4 @@
-import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
+import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
@@ -467,10 +467,9 @@ class StashScreen {
     const d = itemDef(item);
     const inv = this.inv;
     const el = h('div.detail');
-    el.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
-    el.appendChild(h('div.type', `${TIER_NAMES[d.tier] || ''} ${typeName(d)}${item.loaner ? ' · loaner' : ''}`));
-    if (d.desc) el.appendChild(h('div.desc', d.desc));
-    for (const [k, v] of statLines(item)) el.appendChild(h('div.stat', h('span', k), h('b', v)));
+    const body = h('div.item-info-body');
+    fillItemBody(body, item, { tierPrefix: true, loaner: true, desc: true });
+    el.appendChild(body);
 
     // Mod / rune slots
     if (d.type === 'gun' || d.type === 'magic' || d.type === 'tool') {
@@ -793,7 +792,9 @@ class StashScreen {
       det.appendChild(h('div.name', { style: { color: tierColor(out) } }, `${out.name} x${r.out.qty}`));
       det.appendChild(h('div.type', typeName(out)));
       det.appendChild(h('div.desc', out.desc || ''));
-      for (const [id, q] of Object.entries(r.in)) det.appendChild(h('div.stat', h('span', ITEMS[id].name), h('b', { cls: this.countInStash(id) >= q ? 'green' : 'red' }, `${this.countInStash(id)} / ${q}`)));
+      for (const [id, q] of Object.entries(r.in)) {
+        det.appendChild(statRow(ITEMS[id].name, `${this.countInStash(id)} / ${q}`, this.countInStash(id) >= q ? 'green' : 'red'));
+      }
       det.appendChild(h('div.actions', btn('Craft', () => {
         if (!can) { sfx.play('deny'); return; }
         for (const [id, q] of Object.entries(r.in)) this.removeFromStash(id, q);
@@ -1294,7 +1295,7 @@ class StashScreen {
 
   renderDeployBottom(party, net, training) {
     const row = h('div.deploy-bottom');
-    const itemInfo = h('div.deploy-box', { id: 'deploy-item-info' });
+    const itemInfo = h('div.deploy-box.item-info', { id: 'deploy-item-info' });
     this.fillItemInfo(itemInfo);
     row.appendChild(itemInfo);
 
@@ -1338,14 +1339,9 @@ class StashScreen {
       const sel = this.findSelected();
       item = sel?.item;
     }
-    if (!item) {
-      el.appendChild(h('div.muted.small', '—'));
-      return;
-    }
-    const d = itemDef(item);
-    el.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
-    el.appendChild(h('div.type', typeName(d)));
-    for (const [k, v] of statLines(item).slice(0, 4)) el.appendChild(h('div.stat', h('span', k), h('b', v)));
+    const body = h('div.item-info-body');
+    fillItemBody(body, item, { maxStats: 6, empty: '—' });
+    el.appendChild(body);
   }
 
   fillOtherInfo(el) {

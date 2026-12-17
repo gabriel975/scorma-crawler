@@ -106,12 +106,15 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .slot.big { width: 60px; height: 60px; }
 .slot.big img { width: 44px; height: 44px; }
 .loadout { display: grid; grid-template-columns: repeat(4, 60px); gap: 22px 12px; margin: 8px 0 24px; }
-.detail { background: var(--panel2); padding: 12px; box-shadow: 0 0 0 1px var(--line); }
-.detail .name { font-weight: bold; font-size: 15px; }
-.detail .type { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
-.detail .desc { margin: 8px 0; color: #c9c6d4; font-size: 12px; }
-.stat { display: flex; justify-content: space-between; font-size: 12px; padding: 1px 0; border-bottom: 1px dotted #2a2634; }
-.stat b { color: #fff; font-weight: normal; }
+.detail { background: var(--panel2); padding: 12px; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow: hidden; }
+.detail .name, .item-info .name, .deploy-box .name { font-weight: bold; font-size: 15px; flex: 0 0 auto; }
+.detail .type, .item-info .type, .deploy-box .type { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; flex: 0 0 auto; }
+.detail .desc { margin: 8px 0; color: #c9c6d4; font-size: 12px; flex: 0 0 auto; }
+/* Stat rows: grid keeps label+value on one line; never stretch apart when the panel grows. */
+.item-stats { flex: 1 1 auto; min-height: 0; overflow: auto; margin-top: 4px; }
+.stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; font-size: 12px; padding: 1px 0; border-bottom: 1px dotted #2a2634; flex: 0 0 auto; }
+.stat .stat-k, .stat > span { min-width: 0; }
+.stat .stat-v, .stat > b { color: #fff; font-weight: normal; text-align: right; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .modslots { display: flex; gap: 6px; margin: 8px 0; }
 .modslot { width: 34px; height: 34px; background: #0b0a0e; box-shadow: 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: center; font-size: 9px; color: var(--muted); text-transform: uppercase; cursor: pointer; position: relative; }
@@ -159,10 +162,13 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .deploy-maps { display: flex; flex-direction: column; gap: 8px; }
 .deploy-maps .biome { padding: 10px 12px; }
 .deploy-training { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.deploy-bottom { display: grid; grid-template-columns: 1.2fr auto 1fr auto; gap: 10px; padding: 10px 12px; border-top: 3px solid var(--line); background: var(--panel); align-items: stretch; }
-.deploy-box { background: var(--panel2); padding: 8px 10px; box-shadow: 0 0 0 1px var(--line); min-height: 72px; font-size: 12px; }
-.deploy-box .name { font-weight: bold; }
-.deploy-go { min-width: 140px; min-height: 72px; font-size: 18px; }
+.deploy-bottom { display: grid; grid-template-columns: 1.2fr auto 1fr auto; gap: 10px; padding: 10px 12px; border-top: 3px solid var(--line); background: var(--panel); align-items: stretch; min-height: 0; }
+/* Fixed panel height so hover swaps do not jump the deploy footer; scroll inside when tall. */
+.deploy-box { background: var(--panel2); padding: 6px 10px; box-shadow: 0 0 0 1px var(--line); height: 120px; max-height: 120px; min-height: 0; font-size: 12px; overflow: hidden; box-sizing: border-box; }
+.deploy-box.item-info { display: flex; flex-direction: column; overflow: hidden; }
+.deploy-box.item-info .tiny { flex: 0 0 auto; }
+.deploy-box .name { font-weight: bold; font-size: 13px; }
+.deploy-go { min-width: 140px; min-height: 120px; font-size: 18px; }
 .fam { display: inline-block; font-size: 10px; padding: 1px 5px; margin: 2px 2px 0 0; background: #0b0a0e; }
 .toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); background: #16141c; color: var(--gold); padding: 8px 16px; box-shadow: var(--shadow); font-size: 13px; z-index: 50; animation: toast 2.6s forwards; pointer-events: none; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, -8px); } 10% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; } }
@@ -274,9 +280,12 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .wheel .wc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 12px; color: var(--gold); text-shadow: 1px 1px 0 #000; width: 110px; }
 
 /* raid inventory */
-.raid-inv { position: absolute; right: 14px; top: 60px; bottom: 140px; width: 560px; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px; display: grid; grid-template-columns: 1fr 230px; gap: 12px; overflow: hidden; }
-.raid-inv .inv-main { overflow: auto; }
-.raid-inv .inv-side { overflow: auto; }
+.raid-inv { position: absolute; right: 14px; top: 60px; bottom: 140px; width: 560px; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px; display: grid; grid-template-columns: 1fr 230px; gap: 12px; overflow: hidden; min-height: 0; }
+.raid-inv .inv-main { overflow: auto; min-height: 0; }
+.raid-inv .inv-side { overflow: auto; min-height: 0; display: flex; flex-direction: column; }
+.raid-inv .inv-side .detail { flex: 1 1 auto; }
+.item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.stash-side .detail { max-height: calc(100vh - 120px); }
 .pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
 
 /* result */
