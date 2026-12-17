@@ -33,20 +33,34 @@ export const QUEST_DEFS = {
     title: 'Ore Line',
     hud: 'Ore Line',
     steps: () => RULES.quests?.minesSwitches ?? 3,
+    blurb: 'Find and flip the power switches to restart the Ore Line. Completing it unlocks a reward cache in the mines.',
   },
   roots: {
     id: 'roots_heart',
     title: 'Feed the Heart',
     hud: 'Feed the Heart',
     steps: () => RULES.quests?.rootsSeeds ?? 3,
+    blurb: 'Gather Heart Seeds from nest chambers and plant them at the Heart Tree to wake the grove.',
   },
   tombs: {
     id: 'tombs_seals',
     title: 'Light the Seals',
     hud: 'Light the Seals',
     steps: () => RULES.quests?.tombsSeals ?? 3,
+    blurb: 'Read the plaque, then press the seal plates in the correct order to open the reliquary vault.',
   },
 };
+
+/** Lobby / Quests tab cards — biome raid quests only (not Training Ground). */
+export const LOBBY_QUESTS = ['mines', 'roots', 'tombs'].map((biomeId) => {
+  const def = QUEST_DEFS[biomeId];
+  return {
+    biomeId,
+    id: def.id,
+    title: def.title,
+    blurb: def.blurb,
+  };
+});
 
 function emptyResult(state) {
   return {

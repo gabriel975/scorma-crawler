@@ -50,16 +50,18 @@ export class Net {
     this.code = null;
     this.myId = null;
     this.conns = new Map(); // peerId -> DataConnection
-    this.roster = []; // [{ id, name, team, index, joinSeq, ready, host }]
+    this.roster = []; // [{ id, name, team, index, joinSeq, ready, host, level }]
     this.handlers = new Map();
     this.hostConn = null;
     this.name = 'Crawler';
+    this.level = 1;
     this.connected = false;
     this.closed = false;
     this.locked = false;
     this.nextJoinSeq = 1;
     this._claimTimer = null;
     this._migrating = false;
+    this.chatLog = []; // [{ from, name, text, ts }] — survives while party is alive
   }
 
   on(type, fn) {
@@ -115,9 +117,11 @@ export class Net {
   }
 
   // ---------------------------------------------------------------- host
-  host(name) {
+  host(name, level = 1) {
     this.name = name;
+    this.level = Math.max(1, level | 0);
     this.isHost = true;
+    this.chatLog = [];
     return new Promise((resolve, reject) => {
       const attempt = (triesLeft) => {
         const code = makeCode();
@@ -135,7 +139,9 @@ export class Net {
           this.myId = id;
           this.connected = true;
           this.nextJoinSeq = 1;
-          this.roster = [{ id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true }];
+          this.roster = [{
+            id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true, level: this.level,
+          }];
           peer.on('connection', (conn) => this.acceptConnection(conn));
           peer.on('error', (e) => this.emit('error', e));
           peer.on('disconnected', () => {
@@ -191,9 +197,10 @@ export class Net {
         }
         if (!seed.some((r) => r.id === id)) {
           seed.unshift({
-            id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true,
+            id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true, level: this.level || 1,
           });
         }
+        for (const r of seed) if (r.level == null) r.level = 1;
         this.roster = seed;
         this.nextJoinSeq = Math.max(1, ...this.roster.map((r) => (r.joinSeq ?? 0) + 1));
         peer.on('connection', (conn) => this.acceptConnection(conn));
@@ -242,6 +249,7 @@ export class Net {
         if (existing) {
           existing.id = from;
           existing.name = String(msg.name || existing.name || 'Crawler').slice(0, 14);
+          existing.level = Math.max(1, (msg.level | 0) || existing.level || 1);
           existing.host = false;
           this.conns.set(from, this.conns.get(from));
           this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, rejoin: !!msg.rejoin, locked: !!this.locked });
@@ -265,6 +273,7 @@ export class Net {
           joinSeq,
           ready: false,
           host: false,
+          level: Math.max(1, msg.level | 0 || 1),
         });
         this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, locked: false });
         this.broadcastRoster();
@@ -295,9 +304,31 @@ export class Net {
         }
         break;
       }
-      case 'chat':
-        this.broadcast({ t: 'chat', from, name: this.roster.find((x) => x.id === from)?.name, text: String(msg.text).slice(0, 120) });
-        this.emit('chat', msg, from);
+      case 'level': {
+        const r = this.roster.find((x) => x.id === from);
+        if (r) {
+          r.level = Math.max(1, msg.level | 0 || 1);
+          this.broadcastRoster();
+          this.emit('roster', this.roster);
+        }
+        break;
+      }
+      case 'chat': {
+        const entry = {
+          t: 'chat',
+          from,
+          name: this.roster.find((x) => x.id === from)?.name || 'Crawler',
+          text: String(msg.text || '').trim().slice(0, 120),
+          ts: msg.ts || Date.now(),
+        };
+        if (!entry.text) break;
+        this.pushChat(entry);
+        this.broadcast(entry, from); // sender already appended locally
+        this.emit('chat', entry, from);
+        break;
+      }
+      case 'kick':
+        // Guests cannot kick; ignore.
         break;
       default:
         this.emit(msg.t, msg, from);
@@ -325,7 +356,9 @@ export class Net {
   // ---------------------------------------------------------------- client
   join(code, name, opts = {}) {
     this.name = name;
+    this.level = Math.max(1, (opts.level | 0) || this.level || 1);
     this.isHost = false;
+    if (!opts.rejoin) this.chatLog = [];
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     return new Promise((resolve, reject) => {
       const peer = new Peer(undefined, peerOptions());
@@ -351,6 +384,7 @@ export class Net {
           conn.send({
             t: 'hello',
             name,
+            level: this.level,
             ver: PROTOCOL_VERSION,
             rejoin: !!opts.rejoin,
             prevId: opts.prevId || null,
@@ -370,9 +404,12 @@ export class Net {
             resolve(code);
             return;
           }
-          if (msg.t === 'reject') {
+          if (msg.t === 'reject' || msg.t === 'kicked') {
             clearTimeout(timer);
-            fail(new Error(msg.reason));
+            if (!settled) fail(new Error(msg.reason || 'Removed from the party.'));
+            else {
+              this.emit('kicked', msg);
+            }
             return;
           }
           if (msg.t === 'roster') {
@@ -391,6 +428,11 @@ export class Net {
             this.emit('hostHandOff', msg);
             return;
           }
+          if (msg.t === 'chat') {
+            this.pushChat(msg);
+            this.emit('chat', msg, msg.from || 'host');
+            return;
+          }
           this.emit(msg.t, msg, msg.from || 'host');
         });
         conn.on('close', () => {
@@ -401,6 +443,51 @@ export class Net {
         conn.on('error', (e) => fail(e));
       });
     });
+  }
+
+  pushChat(entry) {
+    if (!entry?.text) return;
+    this.chatLog.push({
+      from: entry.from,
+      name: entry.name || 'Crawler',
+      text: String(entry.text).slice(0, 120),
+      ts: entry.ts || Date.now(),
+    });
+    if (this.chatLog.length > 80) this.chatLog.splice(0, this.chatLog.length - 80);
+  }
+
+  sendChat(text) {
+    const clean = String(text || '').trim().slice(0, 120);
+    if (!clean || !this.connected) return null;
+    const entry = {
+      t: 'chat',
+      from: this.myId,
+      name: this.me()?.name || this.name || 'Crawler',
+      text: clean,
+      ts: Date.now(),
+    };
+    if (this.isHost) {
+      this.pushChat(entry);
+      this.broadcast(entry);
+      this.emit('chat', entry, this.myId);
+    } else {
+      this.send({ t: 'chat', text: clean, ts: entry.ts });
+      this.pushChat(entry);
+      this.emit('chat', entry, this.myId);
+    }
+    return entry;
+  }
+
+  /** Host removes a peer from the party. */
+  kick(targetId) {
+    if (!this.isHost || !targetId || targetId === this.myId) return false;
+    const target = this.roster.find((r) => r.id === targetId);
+    if (!target) return false;
+    this.sendTo(targetId, { t: 'kicked', reason: 'Removed from the party by the host.' });
+    const c = this.conns.get(targetId);
+    try { c?.close(); } catch (_) { /* ignore */ }
+    this.onPeerLeft(targetId);
+    return true;
   }
 
   /** Deliberate leave: host announces successor first when possible. */
@@ -578,6 +665,24 @@ export class Net {
       this.emit('roster', this.roster);
     }
     return clean;
+  }
+
+  setLevel(level) {
+    const lv = Math.max(1, level | 0 || 1);
+    this.level = lv;
+    if (!this.connected) return lv;
+    if (this.isHost) {
+      const me = this.me();
+      if (me) me.level = lv;
+      this.broadcastRoster();
+      this.emit('roster', this.roster);
+    } else {
+      this.send({ t: 'level', level: lv });
+      const me = this.me();
+      if (me) me.level = lv;
+      this.emit('roster', this.roster);
+    }
+    return lv;
   }
 }
 

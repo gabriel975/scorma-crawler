@@ -2184,7 +2184,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     this.shutdownRaid();
     app.leaveMultiplayer();
-    app.stash('deploy');
+    app.stash('lobby');
     this.scene.stop();
   }
 
@@ -3122,7 +3122,7 @@ export default class RaidScene extends Phaser.Scene {
       toast('Could not migrate host — returning to stash');
       this.shutdownRaid();
       app.leaveMultiplayer();
-      app.stash('deploy');
+      app.stash('lobby');
       this.scene.stop();
     } finally {
       this._migratingHost = false;

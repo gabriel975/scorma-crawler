@@ -68,7 +68,7 @@ export function showLobby(mode, code = '') {
 
   const leave = () => {
     clearNet();
-    app.stash('deploy');
+    app.stash('lobby');
   };
 
   const startRaid = () => {

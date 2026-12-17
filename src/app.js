@@ -1,4 +1,4 @@
-// Screen flow: Title -> Stash (tabs) -> Raid (solo) or Lobby -> Raid -> Result -> Stash.
+// Screen flow: Title -> Lobby (top nav tabs) -> Raid -> Result -> Lobby.
 import { save } from './systems/save.js';
 import { closeAllUi } from './ui/dom.js';
 import { showMenu } from './ui/menu.js';
@@ -24,7 +24,7 @@ export const app = {
     showMenu();
   },
 
-  stash(tab = 'loadout') {
+  stash(tab = 'lobby') {
     detachStash();
     closeAllUi();
     this.stopRaid();
@@ -86,13 +86,13 @@ export const app = {
     showResult(result);
   },
 
-  /** Multiplayer: keep the PeerJS room and open stash in party view. */
+  /** Multiplayer: keep the PeerJS room and open lobby. */
   endRaidToParty(result) {
     closeAllUi();
     showResult({ ...result, multiplayer: true });
   },
 
-  returnToParty(tab = 'deploy') {
+  returnToParty(tab = 'lobby') {
     closeAllUi();
     this.stopRaid();
     showStash(tab);

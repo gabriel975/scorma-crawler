@@ -10,7 +10,7 @@ export function showMenu() {
   const root = overlayRoot('scanlines');
   root.appendChild(h('h1.title', 'SCORMA CRAWLER'));
   const menu = h('div.menu');
-  menu.appendChild(btn('Start', () => app.stash('loadout'), 'primary big'));
+  menu.appendChild(btn('Start', () => app.stash('lobby'), 'primary big'));
   menu.appendChild(btn('How to Play', () => showHelp()));
   menu.appendChild(btn('Settings', () => showSettings()));
   root.appendChild(menu);
