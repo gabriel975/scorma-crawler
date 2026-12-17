@@ -137,7 +137,13 @@ export class Hud {
   drawMap(ctx, size, raid, p, zoom) {
     const lvl = raid.level;
     const scale = size / Math.max(lvl.w, lvl.h);
-    ctx.fillStyle = 'rgba(11,10,14,0.9)';
+    const pal = raid.biome?.palette;
+    const floorRgb = hexToRgb(pal?.floor?.[0]) || [60, 56, 72];
+    const wallRgb = hexToRgb(pal?.wallTop) || [28, 26, 34];
+    const waterRgb = hexToRgb(pal?.water) || [30, 60, 80];
+    const accentRgb = hexToRgb(pal?.accent) || [200, 120, 60];
+    const bg = hexToRgb(pal?.bg) || [11, 10, 14];
+    ctx.fillStyle = `rgba(${bg[0]},${bg[1]},${bg[2]},0.92)`;
     ctx.fillRect(0, 0, size, size);
     const img = ctx.createImageData(lvl.w, lvl.h);
     const data = img.data;
@@ -147,12 +153,12 @@ export class Hud {
         if (!raid.explored[i]) continue;
         const t = lvl.grid[i];
         const o = i * 4;
-        let r = 60, g = 56, b = 72;
-        if (t === T.WALL) { r = 28; g = 26; b = 34; }
-        else if (t === T.WATER) { r = 30; g = 60; b = 80; }
+        let r = floorRgb[0], g = floorRgb[1], b = floorRgb[2];
+        if (t === T.WALL) { r = wallRgb[0]; g = wallRgb[1]; b = wallRgb[2]; }
+        else if (t === T.WATER) { r = waterRgb[0]; g = waterRgb[1]; b = waterRgb[2]; }
         else if (t === T.VAULT_FLOOR) { r = 90; g = 70; b = 120; }
         else if (t === T.VAULT_DOOR) { r = 255; g = 211; b = 90; }
-        else if (t === T.CRACK) { r = 200; g = 120; b = 60; }
+        else if (t === T.CRACK) { r = accentRgb[0]; g = accentRgb[1]; b = accentRgb[2]; }
         else if (t === T.PAD) { r = 90; g = 150; b = 110; }
         if (raid.miasma && raid.miasma[i]) { r = 120; g = 60; b = 180; }
         data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
@@ -237,4 +243,12 @@ function bar(cls) {
 
 function tierCol(t) {
   return { common: '#e6e4dc', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' }[t] || '#fff';
+}
+
+function hexToRgb(hex) {
+  if (!hex || typeof hex !== 'string') return null;
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
