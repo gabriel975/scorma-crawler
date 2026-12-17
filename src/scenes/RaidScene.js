@@ -359,6 +359,15 @@ export default class RaidScene extends Phaser.Scene {
     this.coneGfx = this.make.graphics({ add: false });
     this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(5001);
     this.lightImg = this.make.image({ key: 'light', add: false });
+    // Fog mask is screen-space (scrollFactor 0). Camera follow + roundPixels finalize
+    // scrollX/Y in preRender — after scene.update. Drawing the mask here keeps it in
+    // lockstep with the world (avoids 1px shimmer while moving).
+    const cam = this.cameras.main;
+    const prevPreRender = cam.preRender;
+    cam.preRender = (resolution) => {
+      prevPreRender.call(cam, resolution);
+      this.drawDarknessMask();
+    };
   }
 
   spawnFor(index, team) {
@@ -1887,10 +1896,12 @@ export default class RaidScene extends Phaser.Scene {
     this.updateZones(dt);
     this.updateSpecialRooms(dt);
     this.updatePickups(dt);
+    // Follow offset before vision paint: Camera#preRender (after this update) uses it
+    // when finalizing scroll; darkness is drawn in that same preRender hook.
+    this.updateCamera(dt);
     this.updateVision();
     this.updateVisibility();
     this.drawBars();
-    this.updateCamera(dt);
     this.objectiveText = questHudText(this.quest) || '';
     this.hud.update(me, this);
     this.netTick();
@@ -2786,25 +2797,39 @@ export default class RaidScene extends Phaser.Scene {
     const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul;
     const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul;
     const observer = me.dead && !this.solo ? this.spectateTarget() : me;
+    this._visionObserver = observer;
+    this._visionHalo = halo;
     this.vision.compute(observer.x, observer.y, observer === me ? me.aim : observer.aim || 0, fov, range, halo);
-    // Reveal fog tiles
+    // Reveal fog tiles (tilemap follows the camera transform on its own).
     for (const i of this.vision.visTiles) {
       const tx = i % this.level.w;
       const ty = Math.floor(i / this.level.w);
       if (this.fogLayer.hasTileAt(tx, ty)) this.fogLayer.removeTileAt(tx, ty, false, false);
     }
-    // Darkness render texture: dark everywhere, erase the cone and lights.
-    const cam = this.cameras.main;
+    this.lights = this.lights.filter((l) => l.until > this.time_);
+  }
+
+  /**
+   * Paint the screen-space darkness mask using the camera's finalized scroll.
+   * Must run after Camera#preRender (follow lerp + roundPixels) so edges lock to the world.
+   */
+  drawDarknessMask() {
+    const me = this.me;
     const rt = this.darkRT;
+    const observer = this._visionObserver || me;
+    const halo = this._visionHalo ?? (me?.lightRadius || RULES.fog?.halo || 48);
+    if (!me || !rt || !this.vision?.cone?.length) return;
+    const cam = this.cameras.main;
+    // Same rounding the world uses (Camera#preRender already floored these when roundPixels).
+    const sx = -Math.floor(cam.scrollX);
+    const sy = -Math.floor(cam.scrollY);
     rt.clear();
     rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
     const g = this.coneGfx;
     g.clear();
     g.fillStyle(0xffffff, 1);
-    const sx = -cam.scrollX;
-    const sy = -cam.scrollY;
-    g.beginPath();
     const cone = this.vision.cone;
+    g.beginPath();
     g.moveTo(cone[0][0] + sx, cone[0][1] + sy);
     for (let i = 1; i < cone.length; i++) g.lineTo(cone[i][0] + sx, cone[i][1] + sy);
     g.closePath();
@@ -2818,12 +2843,10 @@ export default class RaidScene extends Phaser.Scene {
       g.fillPath();
     }
     rt.erase(g, 0, 0);
-    // soft halo light
     const li = this.lightImg;
     li.setAlpha(0.9);
     li.setScale((halo * 2.6) / 128);
     rt.erase(li, observer.x + sx, observer.y + sy);
-    // other lights (only in explored/visible areas: approximated by LOS check from observer for dynamic ones)
     const view = cam.worldView;
     const drawLight = (l) => {
       if (l.x < view.x - l.r || l.x > view.right + l.r || l.y < view.y - l.r || l.y > view.bottom + l.r) return;
@@ -2837,7 +2860,6 @@ export default class RaidScene extends Phaser.Scene {
     for (const l of this.staticLights) if (!l.dim) drawLight(l);
     for (const l of this.lights) if (l.r > 0) drawLight(l);
     for (const o of this.remote.values()) if (!o.dead && !o.extracted && (o.team === me.team || o.visible)) drawLight({ x: o.x, y: o.y, r: o.lightRadius * 1.1 });
-    this.lights = this.lights.filter((l) => l.until > this.time_);
   }
 
   spectateTarget() {
