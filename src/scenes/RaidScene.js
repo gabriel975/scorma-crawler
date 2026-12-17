@@ -798,6 +798,7 @@ export default class RaidScene extends Phaser.Scene {
       case 'generator': this.startGenerator(true); break;
       case 'extract': this.applyExtractState(m); break;
       case 'extractDone': this.extractDone(m.id, true); break;
+      case 'extractReset': this.resetExtract(m.id, true); break;
       case 'hatchClose': this.closeHatch(m.id, true); break;
       case 'quest': applyQuestSnapshot(this.quest, m.snap); this.onQuestVisualsFromSnap(); break;
       case 'questCont': this.spawnQuestContainer(m.c, true); break;
@@ -1744,7 +1745,8 @@ export default class RaidScene extends Phaser.Scene {
 
   activateExtract(id, by = this.myId) {
     const e = this.extractPoints.find((x) => x.id === id);
-    if (!e || e.active || e.used) return;
+    // Extracts are reusable — only block while a cycle is already active.
+    if (!e || e.active) return;
     if (e.type === 'lift') return;
     const Ex = RULES.extract;
     e.active = true;
@@ -1773,6 +1775,7 @@ export default class RaidScene extends Phaser.Scene {
     const e = this.extractPoints.find((x) => x.id === m.id);
     if (!e) return;
     e.active = m.active;
+    e.used = !!m.used;
     e.timer = m.timer;
     e.startT = this.time_;
     if (m.active) {
@@ -1780,26 +1783,43 @@ export default class RaidScene extends Phaser.Scene {
       sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
       // No loud floating popup (Round 4); hatch timer still shows in the HUD hazard line.
       e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0xffd35a);
+    } else {
+      e.sprite.clearTint();
+      if (e.type === 'exit_small') e.sprite.setTint(0xa0d0ff);
     }
   }
 
   extractDone(id, fromNet = false) {
     const e = this.extractPoints.find((x) => x.id === id);
     if (!e) return;
-    // Hatch / exit_small use closeHatch (reusable); waypoint remains spent after countdown.
+    // All extract types reset after their cycle so they can be triggered again.
     if (this.isHatchLike(e)) {
       this.closeHatch(id, fromNet);
       return;
     }
-    e.active = false;
-    e.used = true;
-    e.sprite.setTint(0x444444);
-    if (!fromNet && this.isAuthority) this.ev('extractDone', { id });
+    // Waypoint: extract anyone still in the zone, then reset to reusable.
     const me = this.me;
-    const r = e.type === 'waypoint' ? (RULES.extract.radiusWaypoint ?? 26) : (RULES.extract.radiusHatch ?? 20);
+    const r = RULES.extract.radiusWaypoint ?? 26;
     if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < r) {
-      this.extractLocal(e.type === 'waypoint' ? 'Waypoint' : 'escape hatch');
+      this.extractLocal('Waypoint');
     }
+    // Authority broadcasts extractDone so peers extract+reset together.
+    this.resetExtract(id, true);
+    if (!fromNet && this.isAuthority) this.ev('extractDone', { id });
+  }
+
+  /** Clear active/used so the extract can be triggered again (solo + MP). */
+  resetExtract(id, fromNet = false) {
+    const e = this.extractPoints.find((x) => x.id === id);
+    if (!e) return;
+    e.active = false;
+    e.used = false;
+    e.timer = 0;
+    e.waveT = 0;
+    e.sprite.clearTint();
+    if (e.type === 'exit_small') e.sprite.setTint(0xa0d0ff);
+    if (this.isHatchLike(e)) this.hatchOpenUntil = 0;
+    if (!fromNet && this.isAuthority) this.ev('extractReset', { id });
   }
 
   closeHatch(id, fromNet = false) {
@@ -1807,6 +1827,7 @@ export default class RaidScene extends Phaser.Scene {
     if (!this.isHatchLike(e)) return;
     e.active = false;
     e.used = false;
+    e.timer = 0;
     e.sprite.clearTint();
     if (e.type === 'exit_small') e.sprite.setTint(0xa0d0ff);
     this.hatchOpenUntil = 0;
@@ -2272,11 +2293,10 @@ export default class RaidScene extends Phaser.Scene {
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
-    // extraction
+    // extraction (reusable after each cycle — never permanently spent)
     if (!action) for (const e of this.extractPoints) {
       const rad = e.type === 'waypoint' ? (Ex.radiusWaypoint ?? 26) : (Ex.radiusHatch ?? 20);
       if (!near(e.x, e.y, rad)) continue;
-      if (e.used && e.type === 'waypoint') { prompt = 'This exit is spent'; break; }
       if (e.active) {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
         if (this.isHatchLike(e)) {

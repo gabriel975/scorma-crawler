@@ -147,9 +147,20 @@ export function applyWorldSnapshot(scene, snap) {
     const local = (scene.extractPoints || []).find((x) => x.id === e.id);
     if (!local) continue;
     local.active = !!e.active;
-    local.used = !!e.used;
+    local.used = false; // extracts are reusable — never keep a spent lock across snaps
     local.timer = e.timer || 0;
     local.startT = e.startT || 0;
+    if (local.sprite) {
+      if (local.active) {
+        local.sprite.setTint(local.type === 'hatch' || local.type === 'exit_small' ? 0x7fd0ff : 0xffd35a);
+      } else {
+        local.sprite.clearTint();
+        if (local.type === 'exit_small') local.sprite.setTint(0xa0d0ff);
+      }
+    }
+    if ((local.type === 'hatch' || local.type === 'exit_small') && local.active) {
+      scene.hatchOpenUntil = (local.startT || 0) + (local.timer || 0);
+    }
   }
 
   for (const e of snap.enemies || []) {

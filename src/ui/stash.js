@@ -1012,6 +1012,8 @@ class StashScreen {
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('class', 'tree-svg');
     svg.setAttribute('viewBox', `${-worldW / 2} ${-worldH / 2} ${worldW} ${worldH}`);
+    // meet + letterboxing — hit tests MUST use CTM, not raw CSS rect mapping.
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     const rootG = document.createElementNS(ns, 'g');
     rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
 
@@ -1056,18 +1058,34 @@ class StashScreen {
     let moved = false;
     let lastX = 0; let lastY = 0;
     let startX = 0; let startY = 0;
+    // Screen → SVG viewBox user units (accounts for meet letterboxing / DPR).
+    const clientToUser = (clientX, clientY) => {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      try {
+        return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      } catch (_) {
+        return null;
+      }
+    };
+    // Screen → node/world space (includes pan/zoom on rootG).
+    const clientToWorld = (clientX, clientY) => {
+      const ctm = rootG.getScreenCTM();
+      if (!ctm) return null;
+      try {
+        return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      } catch (_) {
+        return null;
+      }
+    };
     const hitNode = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      const sx = ((clientX - rect.left) / rect.width) * worldW - worldW / 2;
-      const sy = ((clientY - rect.top) / rect.height) * worldH - worldH / 2;
-      const wx = (sx - cam.x) / cam.z;
-      const wy = (sy - cam.y) / cam.z;
+      const w = clientToWorld(clientX, clientY);
+      if (!w) return null;
       let best = null;
       let bestD = Infinity;
       for (const n of Object.values(NODES)) {
         const r = (n.id === 'core' ? 12 : n.key ? 9 : 7) + 6;
-        const d = Math.hypot(n.x - wx, n.y - wy);
+        const d = Math.hypot(n.x - w.x, n.y - w.y);
         if (d <= r && d < bestD) { best = n; bestD = d; }
       }
       return best;
@@ -1086,15 +1104,14 @@ class StashScreen {
         if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) moved = true;
         if (moved) {
           tip.hidden = true;
-          const dx = e.clientX - lastX;
-          const dy = e.clientY - lastY;
+          const prev = clientToUser(lastX, lastY);
+          const next = clientToUser(e.clientX, e.clientY);
           lastX = e.clientX; lastY = e.clientY;
-          const rect = svg.getBoundingClientRect();
-          const sx = worldW / rect.width;
-          const sy = worldH / rect.height;
-          cam.x += dx * sx;
-          cam.y += dy * sy;
-          rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+          if (prev && next) {
+            cam.x += next.x - prev.x;
+            cam.y += next.y - prev.y;
+            rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+          }
         }
         return;
       }
@@ -1123,16 +1140,15 @@ class StashScreen {
     svg.addEventListener('pointercancel', () => { dragging = false; moved = false; svg.classList.remove('panning'); });
     svg.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const rect = svg.getBoundingClientRect();
-      const sx = ((e.clientX - rect.left) / rect.width) * worldW - worldW / 2;
-      const sy = ((e.clientY - rect.top) / rect.height) * worldH - worldH / 2;
-      // transform = translate(cam) scale(z) → screen = world * z + cam
-      const wx = (sx - cam.x) / cam.z;
-      const wy = (sy - cam.y) / cam.z;
+      const u = clientToUser(e.clientX, e.clientY);
+      if (!u) return;
+      // user = world * z + cam
+      const wx = (u.x - cam.x) / cam.z;
+      const wy = (u.y - cam.y) / cam.z;
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       cam.z = Math.min(2.8, Math.max(0.35, cam.z * factor));
-      cam.x = sx - wx * cam.z;
-      cam.y = sy - wy * cam.z;
+      cam.x = u.x - wx * cam.z;
+      cam.y = u.y - wy * cam.z;
       rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
     }, { passive: false });
 
