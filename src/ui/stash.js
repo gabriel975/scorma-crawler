@@ -52,6 +52,7 @@ class StashScreen {
     this.selectedNode = 'core';
     this.journalSel = { kind: 'lore', id: LORE[0]?.id || null };
     this.treeCam = null; // { x, y, z } — set on first Skill Tree render
+    this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
     this.biome = 'mines';
     this.joinCode = '';
     this.profileOpen = false;
@@ -90,7 +91,13 @@ class StashScreen {
     const inv = this.inv;
     const stats = computeStats(this.d, inv);
     inv.bonus = { slots: stats.slots, weight: stats.weight };
-    while (inv.bag.length > inv.slots()) this.d.stash.push(inv.bag.pop());
+    inv.ensureBagSlots();
+    // Overflow when kit/slots shrink: last occupied slots first.
+    for (let i = inv.bag.length - 1; i >= inv.slots(); i--) {
+      if (inv.bag[i]) this.d.stash.push(inv.bag[i]);
+      inv.bag[i] = null;
+    }
+    inv.ensureBagSlots();
     if (inv.eq.shield && ITEMS[inv.eq.shield.id].shieldTier > inv.kitDef().maxShieldTier) {
       this.d.stash.push(inv.eq.shield);
       inv.eq.shield = null;
@@ -266,17 +273,44 @@ class StashScreen {
 
   // ------------------------------------------------------------ Loadout & stash
   sortedStash(filterId = 'all') {
-    return [...this.d.stash]
-      .filter((it) => matchesStashFilter(ITEMS[it.id], filterId))
-      .sort((a, b) => {
-        const da = ITEMS[a.id];
-        const db = ITEMS[b.id];
-        const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
-        if (t) return t;
-        const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
-        if (tier) return tier;
-        return da.name.localeCompare(db.name);
-      });
+    const filtered = this.d.stash.filter((it) => matchesStashFilter(ITEMS[it.id], filterId));
+    // Custom: keep the player's drag order (stash array order). Auto: type/tier sort.
+    if (this.stashOrder === 'custom') return filtered;
+    return [...filtered].sort((a, b) => {
+      const da = ITEMS[a.id];
+      const db = ITEMS[b.id];
+      const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
+      if (t) return t;
+      const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
+      if (tier) return tier;
+      return da.name.localeCompare(db.name);
+    });
+  }
+
+  setStashOrder(mode) {
+    this.stashOrder = mode === 'custom' ? 'custom' : 'auto';
+    this.d.stashOrder = this.stashOrder;
+    if (this.stashOrder === 'auto') {
+      // Re-apply auto sort into the underlying array so Custom can resume from it later.
+      this.d.stash = this.sortedStash('all');
+    }
+    save.commit();
+    this.render();
+  }
+
+  /** Drag reorder within stash; activates Custom order. */
+  reorderStash(fromUid, ontoUid) {
+    if (!fromUid || fromUid === ontoUid) return;
+    const from = this.d.stash.findIndex((i) => i.uid === fromUid);
+    const to = this.d.stash.findIndex((i) => i.uid === ontoUid);
+    if (from < 0 || to < 0) return;
+    const [item] = this.d.stash.splice(from, 1);
+    this.d.stash.splice(to, 0, item);
+    this.stashOrder = 'custom';
+    this.d.stashOrder = 'custom';
+    this.selected = { uid: item.uid, where: 'stash' };
+    this.persist();
+    this.render();
   }
 
   filterRow(filters, selected, onSelect) {
@@ -306,7 +340,7 @@ class StashScreen {
     main.appendChild(h('h2', 'Loadout'));
     main.appendChild(h('div.bars',
       h('span', 'Kit: ', h('b', inv.kitDef().name)),
-      h('span', 'Slots: ', h('b', `${inv.bag.length}/${inv.slots()}`)),
+      h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
@@ -328,14 +362,23 @@ class StashScreen {
     main.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
       h('span.grow'),
-      btn('Unpack all', () => { for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; } this.d.stash.push(...inv.bag); inv.bag = []; this.selected = null; this.persist(); this.render(); }, 'small ghost'),
+      btn('Unpack all', () => {
+        for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
+        for (const it of inv.bag) if (it) this.d.stash.push(it);
+        inv.bag = [];
+        inv.ensureBagSlots();
+        this.selected = null;
+        this.persist();
+        this.render();
+      }, 'small ghost'),
     ));
     const bag = h('div.grid');
+    inv.ensureBagSlots();
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
       bag.appendChild(itemSlot(it, {
         selected: sel && it && sel.item.uid === it.uid,
-        dragPayload: it ? { uid: it.uid, from: 'bag' } : null,
+        dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
         onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
       }));
@@ -346,12 +389,17 @@ class StashScreen {
     const filtered = this.sortedStash(this.stashFilter);
     main.appendChild(h('h2.mt', { style: { marginTop: '22px' } }, `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
     main.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
+    main.appendChild(this.filterRow(
+      [{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }],
+      this.stashOrder,
+      (id) => this.setStashOrder(id),
+    ));
     const grid = h('div.grid');
     for (const it of filtered) {
       grid.appendChild(itemSlot(it, {
         selected: sel && sel.item.uid === it.uid,
         dragPayload: { uid: it.uid, from: 'stash' },
-        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash' }),
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash', ontoUid: it.uid }),
         onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
       }));
     }
@@ -387,12 +435,24 @@ class StashScreen {
       return;
     }
     if (target.type === 'bag') {
+      if (from === 'bag') {
+        const src = inv.find(payload.uid);
+        if (src && typeof target.index === 'number') {
+          inv.moveBag(src.index, target.index);
+          this.normalize();
+          this.render();
+        }
+        return;
+      }
       if (from === 'stash') this.stashToBag(item);
       else if (from === 'equip') { inv.unequip(inv.find(item.uid)?.where); this.normalize(); this.render(); }
       return;
     }
     if (target.type === 'stash') {
-      if (from === 'stash') return;
+      if (from === 'stash') {
+        if (target.ontoUid) this.reorderStash(payload.uid, target.ontoUid);
+        return;
+      }
       const it = inv.removeUid(item.uid);
       if (it) this.d.stash.push(it);
       this.selected = it ? { uid: it.uid, where: 'stash' } : null;
@@ -472,7 +532,10 @@ class StashScreen {
   equipFromStash(item, slot) {
     const inv = this.inv;
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
-    inv.bag.push(item);
+    inv.ensureBagSlots();
+    const free = inv.firstFreeBagSlot();
+    if (free < 0) { sfx.play('deny'); toast('No free slot in your kit'); return; }
+    inv.bag[free] = item;
     inv.equip(item.uid, slot);
     this.selected = { uid: item.uid, where: 'loadout' };
     this.normalize();
@@ -530,14 +593,15 @@ class StashScreen {
     const inv = this.inv;
     const run = () => {
       for (const s of EQUIP_SLOTS) if (inv.eq[s]) { if (!inv.eq[s].loaner) this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
-      for (const b of inv.bag) if (!b.loaner) this.d.stash.push(b);
+      for (const b of inv.bag) if (b && !b.loaner) this.d.stash.push(b);
       inv.bag = [];
       inv.eq.melee = makeItem('melee_crowbar', 1, { loaner: true });
       inv.eq.primary = makeItem('gun_pistol_0', 1, { loaner: true });
       inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
-      inv.bag.push(makeItem('ammo_light', 36, { loaner: true }));
-      inv.bag.push(makeItem('c_bandage', 2, { loaner: true }));
-      inv.bag.push(makeItem('c_flare', 1, { loaner: true }));
+      inv.ensureBagSlots();
+      inv.add(makeItem('ammo_light', 36, { loaner: true }));
+      inv.add(makeItem('c_bandage', 2, { loaner: true }));
+      inv.add(makeItem('c_flare', 1, { loaner: true }));
       this.selected = null;
       sfx.play('item');
       this.normalize();
@@ -768,9 +832,8 @@ class StashScreen {
     const worldH = Math.max(bounds.height + pad * 2, 400);
 
     if (!this.treeCam) {
-      // Fit the full tree in the panel, centered on the root.
-      const fit = Math.min(900 / worldW, 700 / worldH, 1);
-      this.treeCam = { x: 0, y: 0, z: fit * 0.92 };
+      // Start zoomed in on Core so short labels are readable; wheel-zoom out to see the full tree.
+      this.treeCam = { x: 0, y: 0, z: 2.15 };
     }
     const cam = this.treeCam;
 

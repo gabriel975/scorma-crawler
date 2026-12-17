@@ -476,9 +476,10 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   function hallwayWidth() {
-    const lo = R.hallwayWidthMin ?? 2;
-    const hi = R.hallwayWidthMax ?? 3;
-    return rng.int(lo, Math.max(lo, hi));
+    // Always at least 3 tiles wide (Round 4 / smoke-fix).
+    const lo = Math.max(3, R.hallwayWidthMin ?? 3);
+    const hi = Math.max(lo, R.hallwayWidthMax ?? 4);
+    return rng.int(lo, hi);
   }
 
   function carveCell(x, y) {
@@ -491,8 +492,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   function carveStrip(cx, cy, horiz, width) {
-    const half = Math.floor((width - 1) / 2);
-    const extra = (width - 1) % 2;
+    const w = Math.max(3, width | 0);
+    const half = Math.floor((w - 1) / 2);
+    const extra = (w - 1) % 2;
     if (horiz) {
       for (let d = -half; d <= half + extra; d++) carveCell(cx, cy + d);
     } else {
@@ -500,35 +502,57 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
+  /** Square blob so L-corners / turns never pinch below `width`. */
+  function carveBlob(cx, cy, width) {
+    const w = Math.max(3, width | 0);
+    const half = Math.floor((w - 1) / 2);
+    const extra = (w - 1) % 2;
+    for (let dy = -half; dy <= half + extra; dy++)
+      for (let dx = -half; dx <= half + extra; dx++)
+        carveCell(cx + dx, cy + dy);
+  }
+
   function carveWidth(x0, y0, x1, y1, width) {
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-    const horiz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const cx = Math.round(x0 + (x1 - x0) * t);
       const cy = Math.round(y0 + (y1 - y0) * t);
+      // Local direction: prefer the step from previous sample so turns stay thick.
+      let horiz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+      if (i > 0) {
+        const px = Math.round(x0 + (x1 - x0) * ((i - 1) / steps));
+        const py = Math.round(y0 + (y1 - y0) * ((i - 1) / steps));
+        horiz = Math.abs(cx - px) >= Math.abs(cy - py);
+      }
       carveStrip(cx, cy, horiz, width);
     }
   }
 
   function carveWinding(x0, y0, x1, y1, width) {
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-    const horizDominant = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+    let prevX = x0; let prevY = y0;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const wob = Math.sin(i * (R.wobbleFreq ?? 0.55) + seed) * (R.wobbleAmp ?? 1.2);
+      const horizDominant = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
       const cx = Math.round(x0 + (x1 - x0) * t + (horizDominant ? 0 : wob));
       const cy = Math.round(y0 + (y1 - y0) * t + (horizDominant ? wob : 0));
-      carveStrip(cx, cy, horizDominant, width);
+      const horiz = i === 0 ? horizDominant : Math.abs(cx - prevX) >= Math.abs(cy - prevY);
+      carveStrip(cx, cy, horiz, width);
+      if (i > 0 && (cx !== prevX && cy !== prevY)) carveBlob(cx, cy, width);
+      prevX = cx; prevY = cy;
     }
   }
 
   function carveL(x0, y0, x1, y1, width) {
     if (rng.chance(0.5)) {
       carveWidth(x0, y0, x1, y0, width);
+      carveBlob(x1, y0, width);
       carveWidth(x1, y0, x1, y1, width);
     } else {
       carveWidth(x0, y0, x0, y1, width);
+      carveBlob(x0, y1, width);
       carveWidth(x0, y1, x1, y1, width);
     }
   }
@@ -732,7 +756,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) return false;
         if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) return false;
         carveCell(tx, ty);
-        // width-2 nudge
+        // Keep reconnect tunnels ≥3 tiles wide.
         if (ox !== 0) { carveCell(tx, ty - 1); carveCell(tx, ty + 1); }
         else { carveCell(tx - 1, ty); carveCell(tx + 1, ty); }
         return true;
@@ -1427,8 +1451,12 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   // Fix dead-end hallways / orphan doorways: every doorway must lead into a hallway or room.
   fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng);
-  // Final seal pass matching validateHallwayConnectivity rules.
   sealHallwayDeadEnds(grid, W, H, roomMask);
+  ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, 3);
+  // Reconcile: thickening can leave stubs; seal then re-thicken once more without another dead-end carve pass.
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, 3);
+  sealIsolatedHallCells(grid, W, H, roomMask);
 
   return {
     w: W, h: H, grid, spawns, rooms,
@@ -1447,6 +1475,126 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     seed,
     genMode: 'rooms',
   };
+}
+
+/**
+ * Expand hallway cells whose local cross-section is thinner than `minW`.
+ * Local width = min(NS contiguous walkable span, EW contiguous walkable span).
+ */
+function ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, minW = 3) {
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
+  const spanNS = (x, y) => {
+    let n = 1;
+    for (let yy = y - 1; walk(x, yy); yy--) n++;
+    for (let yy = y + 1; walk(x, yy); yy++) n++;
+    return n;
+  };
+  const spanEW = (x, y) => {
+    let n = 1;
+    for (let xx = x - 1; walk(xx, y); xx--) n++;
+    for (let xx = x + 1; walk(xx, y); xx++) n++;
+    return n;
+  };
+  const carve = (x, y) => {
+    if (!inb(x, y) || x <= 1 || y <= 1 || x >= W - 2 || y >= H - 2) return;
+    if (roomMask[idx(x, y)] && !(doorOpen && doorOpen[idx(x, y)])) return;
+    const t = grid[idx(x, y)];
+    if (t === T.WATER || t === T.VAULT_FLOOR || t === T.VAULT_DOOR || t === T.CRACK) return;
+    grid[idx(x, y)] = T.FLOOR;
+  };
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    for (let y = 2; y < H - 2; y++)
+      for (let x = 2; x < W - 2; x++) {
+        if (!walk(x, y) || roomMask[idx(x, y)]) continue;
+        const ns = spanNS(x, y);
+        const ew = spanEW(x, y);
+        const local = Math.min(ns, ew);
+        if (local >= minW) continue;
+        // Expand along the short axis. Also stitch along the long axis so new cells
+        // are never degree-1 stubs (which seal / connectivity checks would reject).
+        if (ns <= ew) {
+          for (let d = 1; d <= Math.ceil((minW - ns) / 2) + 1; d++) {
+            for (const oy of [-d, d]) {
+              carve(x, y + oy);
+              carve(x - 1, y + oy);
+              carve(x + 1, y + oy);
+            }
+          }
+        } else {
+          for (let d = 1; d <= Math.ceil((minW - ew) / 2) + 1; d++) {
+            for (const ox of [-d, d]) {
+              carve(x + ox, y);
+              carve(x + ox, y - 1);
+              carve(x + ox, y + 1);
+            }
+          }
+        }
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) carve(x + dx, y + dy);
+        changed = true;
+      }
+    if (!changed) break;
+  }
+}
+
+/** Report mid-hallway cells thinner than minW (for tests).
+ * Skips map-border band and cells abutting a room (2-wide door mouths can read as 2).
+ */
+export function validateHallwayMinWidth(level, minW = 3) {
+  const { w: W, h: H, grid, placedRooms = [] } = level;
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  // Full room footprints (walls included) — room walls are not carvable hallway rock.
+  const roomMask = new Uint8Array(W * H);
+  for (const p of placedRooms) {
+    for (let y = p.y; y < p.y + p.h; y++)
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (inb(x, y)) roomMask[idx(x, y)] = 1;
+      }
+  }
+  const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
+  const carvableRock = (x, y) => inb(x, y) && x > 1 && y > 1 && x < W - 2 && y < H - 2
+    && !walk(x, y) && !roomMask[idx(x, y)];
+  const thin = [];
+  for (let y = 4; y < H - 4; y++)
+    for (let x = 4; x < W - 4; x++) {
+      if (!walk(x, y) || roomMask[idx(x, y)]) continue;
+      let touchesRoom = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (inb(x + dx, y + dy) && roomMask[idx(x + dx, y + dy)]) touchesRoom = true;
+      }
+      if (touchesRoom) continue; // doorway mouth — doors are 2 wide by design
+      let ns = 1; let ew = 1;
+      for (let yy = y - 1; walk(x, yy); yy--) ns++;
+      for (let yy = y + 1; walk(x, yy); yy++) ns++;
+      for (let xx = x - 1; walk(xx, y); xx--) ew++;
+      for (let xx = x + 1; walk(xx, y); xx++) ew++;
+      if (Math.min(ns, ew) >= minW) continue;
+      // Only fail when we could still carve rock to thicken (not pinched between room walls).
+      const shortIsNS = ns <= ew;
+      const expandable = shortIsNS
+        ? carvableRock(x, y - 1) || carvableRock(x, y + 1) || carvableRock(x, y - 2) || carvableRock(x, y + 2)
+        : carvableRock(x - 1, y) || carvableRock(x + 1, y) || carvableRock(x - 2, y) || carvableRock(x + 2, y);
+      if (expandable) thin.push({ x, y, ns, ew });
+    }
+  return { ok: thin.length === 0, thin };
+}
+
+/** Seal hallway cells with zero walkable neighbors (orphans from thicken). */
+function sealIsolatedHallCells(grid, W, H, roomMask) {
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      if (!isWalk(grid[idx(x, y)]) || roomMask[idx(x, y)]) continue;
+      let n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (inb(x + dx, y + dy) && isWalk(grid[idx(x + dx, y + dy)])) n++;
+      }
+      if (n === 0) grid[idx(x, y)] = T.WALL;
+    }
 }
 
 /** Seal hallway cells with ≤1 walkable neighbor that do not abut a room tile. */
@@ -1538,28 +1686,32 @@ function fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng) {
   const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
 
-  // Ensure every doorway has an outward floor step into hallway space.
+  // Ensure every doorway has an outward ≥3-wide hallway step.
   for (const p of placed) {
     for (const d of p.doors || []) {
       const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
       const [dx, dy] = dirs[d.dir] || [0, -1];
+      const horiz = dx !== 0; // outward along x → strip is vertical (perpendicular)
       for (let step = 1; step <= 3; step++) {
         const nx = d.wx + dx * step;
         const ny = d.wy + dy * step;
         if (!inb(nx, ny) || nx <= 1 || ny <= 1 || nx >= W - 2 || ny >= H - 2) break;
         if (roomMask[idx(nx, ny)] && !doorOpen[idx(nx, ny)]) break;
-        if (!walk(nx, ny)) {
-          grid[idx(nx, ny)] = T.FLOOR;
-        }
-      }
-      // Also extend the second doorway tile outward.
-      const along = (d.dir === 'n' || d.dir === 's') ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
-      for (const [ax, ay] of along) {
-        const sx = d.wx + ax; const sy = d.wy + ay;
-        if (inb(sx, sy) && doorOpen[idx(sx, sy)]) {
-          const ox = sx + dx; const oy = sy + dy;
-          if (inb(ox, oy) && !roomMask[idx(ox, oy)] && !walk(ox, oy)) grid[idx(ox, oy)] = T.FLOOR;
-          break;
+        // Carve a 3-wide strip centered on the outward cell.
+        if (horiz) {
+          for (const oy of [-1, 0, 1]) {
+            const tx = nx; const ty = ny + oy;
+            if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
+            if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
+            if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
+          }
+        } else {
+          for (const ox of [-1, 0, 1]) {
+            const tx = nx + ox; const ty = ny;
+            if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
+            if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
+            if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
+          }
         }
       }
     }

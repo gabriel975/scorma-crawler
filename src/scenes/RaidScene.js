@@ -2115,7 +2115,7 @@ export default class RaidScene extends Phaser.Scene {
         if (near(ax, ay, 28)) {
           if (this.altarUsed) {
             prompt = '<b>Offering Altar</b> · already accepted an offering this raid';
-          } else if (!me.inv.bag.length) {
+          } else if (!me.inv.bagCount()) {
             prompt = 'Empty altar · put an offering in your <b>bag</b>';
           } else {
             prompt = `Press <b>${E}</b> to choose an offering`;
@@ -2448,7 +2448,7 @@ export default class RaidScene extends Phaser.Scene {
   openAltarPicker() {
     if (this.altarPicker || this.altarUsed) return;
     const me = this.me;
-    const items = [...me.inv.bag];
+    const items = me.inv.bag.filter(Boolean);
     if (!items.length) {
       this.hud.message('Nothing in your bag to offer', 'red');
       return;
@@ -2465,7 +2465,7 @@ export default class RaidScene extends Phaser.Scene {
           root.remove();
           this.altarPicker = null;
           if (this.altarUsed) return;
-          const live = me.inv.bag.find((b) => b.uid === it.uid);
+          const live = me.inv.bag.find((b) => b && b.uid === it.uid);
           if (!live) {
             this.hud.message('That item is gone', 'red');
             return;
@@ -3019,10 +3019,11 @@ export default class RaidScene extends Phaser.Scene {
     const keptItems = [];
     if (win) {
       // bag goes to stash, equipment stays in the loadout. Loaners are returned.
-      const bagToStash = inv.bag.filter((i) => !i.loaner);
+      const bagToStash = inv.bag.filter((i) => i && !i.loaner);
       d.stash.push(...bagToStash);
       keptItems.push(...bagToStash);
       inv.bag = [];
+      inv.ensureBagSlots();
       for (const s of Object.keys(inv.eq)) {
         if (inv.eq[s]?.loaner) inv.eq[s] = null;
         else if (inv.eq[s]) keptItems.push(inv.eq[s]);

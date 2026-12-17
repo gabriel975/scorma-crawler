@@ -27,6 +27,7 @@ function defaults() {
       bag: [],
     },
     freeKit: false,
+    stashOrder: 'auto', // 'auto' | 'custom' (custom activates on stash drag-reorder)
     lore: [], // lore ids found
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
     settings: { sound: true, shake: true },
