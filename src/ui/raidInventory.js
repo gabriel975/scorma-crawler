@@ -1,6 +1,6 @@
 import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
-import { ITEMS, itemDef, itemName, canAttachMod, makeItem } from '../data/items.js';
-import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
+import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
+import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, crowbarItem } from '../systems/inventory.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 
@@ -50,7 +50,8 @@ export class RaidInventory {
     if (target.type === 'equip') {
       const slot = target.slot;
       if (!slotAccepts(slot, item) || slot === 'kit') return;
-      if (slot === 'safe' && this.p.noSafePocket) return;
+      if (isSafeSlot(slot) && this.p.noSafePocket) return;
+      if (!inv.visibleEquipSlots().includes(slot)) return;
       if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
       if (where === 'bag') {
         inv.equip(item.uid, slot);
@@ -77,6 +78,22 @@ export class RaidInventory {
     }
   }
 
+  appendSlotRow(parent, inv, slots, { lockedSafe = false } = {}) {
+    const lo = h('div.loadout');
+    for (const slot of slots) {
+      const it = inv.eq[slot];
+      const locked = isSafeSlot(slot) && lockedSafe;
+      lo.appendChild(itemSlot(it, {
+        big: true, label: SLOT_NAMES[slot], locked,
+        selected: this.selected && it && this.selected === it.uid,
+        dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+        onClick: () => { if (it && !locked) { this.selected = it.uid; this.render(); } },
+      }));
+    }
+    parent.appendChild(lo);
+  }
+
   render() {
     if (!this.el) return;
     killTooltip();
@@ -90,19 +107,36 @@ export class RaidInventory {
     const cap = inv.weightCap();
     main.appendChild(h('h2', 'Inventory'));
     main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
-    const lo = h('div.loadout', { style: { gridTemplateColumns: 'repeat(4, 60px)', gap: '22px 10px' } });
-    for (const slot of EQUIP_SLOTS) {
+
+    main.appendChild(h('div.loadout-label', 'Weapons'));
+    const wrow = h('div.loadout');
+    wrow.appendChild(itemSlot(crowbarItem(), { big: true, label: 'Crowbar', locked: true }));
+    for (const slot of WEAPON_SLOTS) {
       const it = inv.eq[slot];
-      const locked = slot === 'safe' && this.p.noSafePocket;
-      lo.appendChild(itemSlot(it, {
-        big: true, label: SLOT_NAMES[slot], locked,
+      wrow.appendChild(itemSlot(it, {
+        big: true, label: SLOT_NAMES[slot],
         selected: this.selected && it && this.selected === it.uid,
-        dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
+        dragPayload: it ? { uid: it.uid, from: slot } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
         onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
       }));
     }
-    main.appendChild(lo);
+    main.appendChild(wrow);
+
+    main.appendChild(h('div.loadout-label', 'Gear'));
+    this.appendSlotRow(main, inv, ['kit', 'shield']);
+
+    const qSlots = inv.activeQuickSlots();
+    main.appendChild(h('div.loadout-label', `Quick Use (${qSlots.length})`));
+    this.appendSlotRow(main, inv, qSlots);
+
+    const sSlots = inv.activeSafeSlots();
+    if (sSlots.length) {
+      main.appendChild(h('div.loadout-label', `Safe Pocket (${sSlots.length})`));
+      this.appendSlotRow(main, inv, sSlots, { lockedSafe: this.p.noSafePocket });
+    }
+
+    main.appendChild(h('div.loadout-label', 'Bag'));
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
@@ -129,17 +163,20 @@ export class RaidInventory {
     det.appendChild(body);
     const actions = h('div.actions');
     if (where === 'bag') {
-      for (const slot of EQUIP_SLOTS) {
+      for (const slot of inv.visibleEquipSlots()) {
         if (!slotAccepts(slot, item)) continue;
-        if (slot === 'safe' && this.p.noSafePocket) continue;
+        if (isSafeSlot(slot) && this.p.noSafePocket) continue;
         if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) continue;
         if (slot === 'kit') continue;
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small primary'));
       }
-      if (d.type === 'consumable') actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
+      if (d.type === 'consumable' || (d.type === 'tool' && d.toolType === 'trap')) {
+        actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
+      }
       if (d.type === 'lore') actions.appendChild(btn('Read', () => { this.cb.use(item); this.render(); }, 'small primary'));
       if (d.type === 'mod' || d.type === 'rune') {
-        for (const slot of ['primary', 'secondary', 'tool1', 'tool2']) {
+        const targets = [...WEAPON_SLOTS, ...QUICK_SLOTS];
+        for (const slot of targets) {
           const w = inv.eq[slot];
           if (!w || !canAttachMod(w, item)) continue;
           const wd = ITEMS[w.id];
@@ -174,8 +211,10 @@ export class RaidInventory {
         });
       }
     }
-    if (where !== 'kit') actions.appendChild(btn(item.qty > 1 ? 'Drop 1' : 'Drop', () => { this.cb.drop(item, 1); this.selected = null; this.render(); }, 'small danger'));
-    if (item.qty > 1) actions.appendChild(btn('Drop all', () => { this.cb.drop(item, item.qty); this.selected = null; this.render(); }, 'small danger'));
+    if (where !== 'kit' && item.id !== CROWBAR_ID) {
+      actions.appendChild(btn(item.qty > 1 ? 'Drop 1' : 'Drop', () => { this.cb.drop(item, 1); this.selected = null; this.render(); }, 'small danger'));
+      if (item.qty > 1) actions.appendChild(btn('Drop all', () => { this.cb.drop(item, item.qty); this.selected = null; this.render(); }, 'small danger'));
+    }
     det.appendChild(actions);
     side.appendChild(det);
     if (d.type === 'key') side.appendChild(h('div.small.muted.mt', h('img', { src: iconUrl('key', 2), style: { verticalAlign: 'middle' } }), ' Opens a vault on its own map only.'));

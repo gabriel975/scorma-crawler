@@ -2,7 +2,8 @@ import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
-import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
+import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, crowbarItem, isQuickSlot } from '../systems/inventory.js';
+import { CROWBAR_ID } from '../data/items.js';
 import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType } from '../data/items.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
@@ -103,10 +104,26 @@ class StashScreen {
       inv.eq.shield = null;
       toast('Shield too heavy for this kit: moved to stash');
     }
-    if (inv.eq.safe && this.hasLoaner()) {
-      this.d.stash.push(inv.eq.safe);
-      inv.eq.safe = null;
+    // Kit change can shrink quick-use / safe — overflow goes bag then stash (never deleted).
+    const overflow = inv.trimInactiveSlots();
+    for (const it of overflow) this.d.stash.push(it);
+    inv.ensureBagSlots();
+    for (let i = inv.bag.length - 1; i >= inv.slots(); i--) {
+      if (inv.bag[i]) this.d.stash.push(inv.bag[i]);
+      inv.bag[i] = null;
     }
+    inv.ensureBagSlots();
+    if (this.hasLoaner()) {
+      for (const s of SAFE_SLOTS) {
+        if (inv.eq[s]) {
+          this.d.stash.push(inv.eq[s]);
+          inv.eq[s] = null;
+        }
+      }
+    }
+    // Crowbar is fixed gear — never keep in loadout/stash
+    for (const s of EQUIP_SLOTS) if (inv.eq[s]?.id === CROWBAR_ID) inv.eq[s] = null;
+    this.d.stash = this.d.stash.filter((i) => i && i.id !== CROWBAR_ID);
     this.persist();
   }
 
@@ -388,6 +405,75 @@ class StashScreen {
     return f ? { item: f.item, where: f.where } : null;
   }
 
+  /** Equip targets currently available for an item (respects kit quick/safe capacity). */
+  equipTargets(item) {
+    const inv = this.inv;
+    const out = [];
+    for (const slot of inv.visibleEquipSlots()) {
+      if (!slotAccepts(slot, item)) continue;
+      if (isSafeSlot(slot) && this.hasLoaner()) continue;
+      if (slot === 'shield' && ITEMS[item.id]?.shieldTier > inv.kitDef().maxShieldTier) continue;
+      out.push(slot);
+    }
+    return out;
+  }
+
+  renderEquipSlot(inv, slot, sel, { locked = false } = {}) {
+    return itemSlot(inv.eq[slot], {
+      big: true, label: SLOT_NAMES[slot], locked,
+      selected: sel && sel.where === slot,
+      dragPayload: inv.eq[slot] ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
+      onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+      onClick: () => {
+        if (locked) { toast('No Safe Pocket with loaner gear'); return; }
+        if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
+      },
+    });
+  }
+
+  renderLoadoutSections(inv, sel) {
+    const wrap = h('div.loadout-sections');
+    // Crowbar (fixed) + weapons
+    const weapons = h('div.loadout-block');
+    weapons.appendChild(h('div.loadout-label', 'Weapons'));
+    const wrow = h('div.loadout');
+    wrow.appendChild(itemSlot(crowbarItem(), {
+      big: true, label: 'Crowbar (V)', locked: true,
+    }));
+    for (const slot of WEAPON_SLOTS) wrow.appendChild(this.renderEquipSlot(inv, slot, sel));
+    weapons.appendChild(wrow);
+    wrap.appendChild(weapons);
+
+    const gear = h('div.loadout-block');
+    gear.appendChild(h('div.loadout-label', 'Gear'));
+    const grow = h('div.loadout');
+    grow.appendChild(this.renderEquipSlot(inv, 'kit', sel));
+    grow.appendChild(this.renderEquipSlot(inv, 'shield', sel));
+    gear.appendChild(grow);
+    wrap.appendChild(gear);
+
+    const qSlots = inv.activeQuickSlots();
+    const quick = h('div.loadout-block');
+    quick.appendChild(h('div.loadout-label', `Quick Use (${qSlots.length})`));
+    const qrow = h('div.loadout.quick-row');
+    for (const slot of qSlots) qrow.appendChild(this.renderEquipSlot(inv, slot, sel));
+    quick.appendChild(qrow);
+    wrap.appendChild(quick);
+
+    const sSlots = inv.activeSafeSlots();
+    if (sSlots.length) {
+      const safe = h('div.loadout-block');
+      safe.appendChild(h('div.loadout-label', `Safe Pocket (${sSlots.length})`));
+      const srow = h('div.loadout');
+      const locked = this.hasLoaner();
+      for (const slot of sSlots) srow.appendChild(this.renderEquipSlot(inv, slot, sel, { locked }));
+      safe.appendChild(srow);
+      if (locked) safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
+      wrap.appendChild(safe);
+    }
+    return wrap;
+  }
+
   renderLoadout(body) {
     const inv = this.inv;
     const main = h('div.stash-main');
@@ -405,21 +491,7 @@ class StashScreen {
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
-    const lo = h('div.loadout');
-    for (const slot of EQUIP_SLOTS) {
-      const locked = slot === 'safe' && this.hasLoaner();
-      lo.appendChild(itemSlot(inv.eq[slot], {
-        big: true, label: SLOT_NAMES[slot], locked,
-        selected: sel && sel.where === slot,
-        dragPayload: inv.eq[slot] ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
-        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
-        onClick: () => {
-          if (locked) { toast('No Safe Pocket with loaner gear'); return; }
-          if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
-        },
-      }));
-    }
-    main.appendChild(lo);
+    main.appendChild(this.renderLoadoutSections(inv, sel));
     main.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
       h('span.grow'),
@@ -489,7 +561,9 @@ class StashScreen {
     if (target.type === 'equip') {
       const slot = target.slot;
       if (!slotAccepts(slot, item)) return;
-      if (slot === 'safe' && this.hasLoaner()) return;
+      if (isSafeSlot(slot) && this.hasLoaner()) return;
+      if (isQuickSlot(slot) && !inv.activeQuickSlots().includes(slot)) return;
+      if (isSafeSlot(slot) && !inv.activeSafeSlots().includes(slot)) return;
       if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
       if (from === 'stash') this.equipFromStash(item, slot);
       else { inv.equip(item.uid, slot); this.normalize(); this.render(); }
@@ -557,20 +631,15 @@ class StashScreen {
     const value = itemValue(item);
     if (context === 'loadout') {
       if (where === 'stash') {
-        for (const slot of EQUIP_SLOTS) {
-          if (!slotAccepts(slot, item)) continue;
-          if (slot === 'safe' && this.hasLoaner()) continue;
-          if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) {
-            actions.appendChild(btn(`Needs better kit`, () => toast('Your kit cannot hold this shield tier'), 'small ghost'));
-            continue;
-          }
+        if (d.type === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) {
+          actions.appendChild(btn(`Needs better kit`, () => toast('Your kit cannot hold this shield tier'), 'small ghost'));
+        }
+        for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
         }
         if (!['kit'].includes(d.type)) actions.appendChild(btn('Add to bag', () => this.stashToBag(item), 'small'));
       } else if (where === 'bag') {
-        for (const slot of EQUIP_SLOTS) {
-          if (!slotAccepts(slot, item) || (slot === 'safe' && this.hasLoaner())) continue;
-          if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) continue;
+        for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.normalize(); this.render(); }, 'small primary'));
         }
         actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.persist(); this.render(); }, 'small'));
@@ -581,9 +650,13 @@ class StashScreen {
       if (item.loaner) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
     }
     if (context === 'trader' && where === 'stash') {
-      const price = Math.floor(value * 0.5);
-      actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
-      if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
+      if (item.id === CROWBAR_ID || d.fixed) {
+        actions.appendChild(h('div.small.muted', 'Not sellable'));
+      } else {
+        const price = Math.floor(value * 0.5);
+        actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
+        if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
+      }
     }
     el.appendChild(actions);
     return el;
@@ -655,12 +728,12 @@ class StashScreen {
       for (const s of EQUIP_SLOTS) if (inv.eq[s]) { if (!inv.eq[s].loaner) this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
       for (const b of inv.bag) if (b && !b.loaner) this.d.stash.push(b);
       inv.bag = [];
-      inv.eq.melee = makeItem('melee_crowbar', 1, { loaner: true });
-      inv.eq.primary = makeItem('gun_pistol_0', 1, { loaner: true });
+      inv.eq.weapon1 = makeItem('gun_pistol_0', 1, { loaner: true });
       inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
       inv.ensureBagSlots();
       inv.add(makeItem('ammo_light', 36, { loaner: true }));
-      inv.add(makeItem('c_bandage', 2, { loaner: true }));
+      // Pockets kit has 1 quick-use slot — put a bandage there; rest in bag.
+      inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
       inv.add(makeItem('c_flare', 1, { loaner: true }));
       this.selected = null;
       sfx.play('item');
@@ -681,7 +754,7 @@ class StashScreen {
         'ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_fuel:80', 'ammo_grenade:3',
         'c_bandage:1', 'c_cell_s:1', 'c_cell_l:1', 'c_medkit:1', 'c_mana:1', 'c_antidote:1', 'c_stim:1',
         'c_flare:2', 'c_frag:1', 'c_smoke:1',
-        'tool_lockpick:1', 'tool_torch:1', 'tool_rope:1', 'melee_crowbar:1',
+        'tool_lockpick:1', 'tool_torch:1', 'tool_rope:1',
         'gun_pistol_0:1', 'gun_shotgun_0:1', 'gun_rifle_0:1',
         'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1',
         'shield_0:1', 'shield_1:1',
@@ -693,7 +766,7 @@ class StashScreen {
       }
       const lvl = this.d.level;
       const maxTier = Math.min(4, 1 + Math.floor(lvl / 4));
-      const gear = allItemsOfType('gun').concat(allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'), allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('melee'), allItemsOfType('tool')).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier && x.id !== 'kit_basic' && x.id !== 'c_heartbloom');
+      const gear = allItemsOfType('gun').concat(allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'), allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('melee'), allItemsOfType('tool')).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier && x.id !== 'kit_basic' && x.id !== 'c_heartbloom' && x.id !== CROWBAR_ID);
       rng.shuffle(gear);
       for (const g of gear.slice(0, 7)) stock.push({ id: g.id, qty: 1, infinite: false, left: 1 });
       this.d.traderDay = day;
@@ -793,6 +866,7 @@ class StashScreen {
   }
 
   sell(item, qty) {
+    if (item.id === CROWBAR_ID || ITEMS[item.id]?.fixed) { toast('Cannot sell'); return; }
     const unit = itemValue({ ...item, qty: 1 });
     const total = Math.floor(unit * 0.5 * qty);
     if (item.qty <= qty) this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
@@ -1179,24 +1253,7 @@ class StashScreen {
     const col = h('div.deploy-col');
     col.appendChild(h('h3', 'Inventory'));
     const sel = this.findSelected();
-    const lo = h('div.loadout');
-    for (const slot of EQUIP_SLOTS) {
-      const locked = slot === 'safe' && this.hasLoaner();
-      const el = itemSlot(inv.eq[slot], {
-        big: true, label: SLOT_NAMES[slot], locked,
-        selected: sel && sel.where === slot,
-        onClick: () => {
-          if (locked) { toast('No Safe Pocket with loaner gear'); return; }
-          if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
-        },
-      });
-      if (inv.eq[slot]) {
-        el.onmouseenter = () => { this.hoveredUid = inv.eq[slot].uid; this.refreshDeployInfo(); };
-        el.onmouseleave = () => { if (this.hoveredUid === inv.eq[slot].uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
-      }
-      lo.appendChild(el);
-    }
-    col.appendChild(lo);
+    col.appendChild(this.renderLoadoutSections(inv, sel));
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
@@ -1210,24 +1267,19 @@ class StashScreen {
       }
       bag.appendChild(el);
     }
+    col.appendChild(h('div.small.muted', { style: { marginTop: '8px' } }, 'Bag'));
     col.appendChild(bag);
-    // Equip actions for selected stash/bag item (same behavior as loadout tab).
     const actions = h('div.actions.mt');
     if (sel && sel.where === 'stash') {
       const item = sel.item;
-      for (const slot of EQUIP_SLOTS) {
-        if (!slotAccepts(slot, item)) continue;
-        if (slot === 'safe' && this.hasLoaner()) continue;
-        if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) continue;
+      for (const slot of this.equipTargets(item)) {
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
       }
       if (!['kit'].includes(ITEMS[item.id].type)) actions.appendChild(btn('Add to bag', () => this.stashToBag(item), 'small'));
     } else if (sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
       const item = sel.item;
       if (sel.where === 'bag') {
-        for (const slot of EQUIP_SLOTS) {
-          if (!slotAccepts(slot, item) || (slot === 'safe' && this.hasLoaner())) continue;
-          if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) continue;
+        for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.normalize(); this.render(); }, 'small primary'));
         }
         actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.persist(); this.render(); }, 'small'));

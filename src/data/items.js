@@ -162,14 +162,25 @@ function buildMagicItems() {
 buildMagicItems();
 
 // ---------------------------------------------------------------- Melee tools
+// Crowbar is fixed player gear (never stash/loot/sell). Other melees remain as loot value only.
+export const CROWBAR_ID = 'melee_crowbar';
 const MELEE = [
-  { id: 'melee_crowbar', name: 'Rusty Crowbar', tier: 'common', dmg: 14, swing: 0.45, range: 22, breach: 1.0, knock: 120, weight: 1.5, value: 40 },
+  { id: CROWBAR_ID, name: 'Rusty Crowbar', tier: 'common', dmg: 14, swing: 0.45, range: 22, breach: 1.0, knock: 120, weight: 1.5, value: 0, fixed: true },
   { id: 'melee_pickaxe', name: 'Mining Pickaxe', tier: 'uncommon', dmg: 22, swing: 0.6, range: 24, breach: 1.8, knock: 160, weight: 2.4, value: 110 },
   { id: 'melee_machete', name: 'Cave Machete', tier: 'rare', dmg: 26, swing: 0.32, range: 24, breach: 1.3, knock: 110, weight: 1.4, value: 260 },
   { id: 'melee_hammer', name: 'Breaker Maul', tier: 'epic', dmg: 44, swing: 0.7, range: 26, breach: 3.0, knock: 280, weight: 3.6, value: 620 },
   { id: 'melee_voidblade', name: 'Voidglass Edge', tier: 'legendary', dmg: 48, swing: 0.3, range: 28, breach: 2.4, knock: 180, weight: 1.2, value: 1400, element: 'void' },
 ];
-MELEE.forEach((m) => def({ type: 'melee', icon: 'w_melee', element: 'physical', desc: 'Fights and forces jammed doors. Hold E near a jammed door; F still swings.', ...m, stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock } }));
+MELEE.forEach((m) => def({
+  type: 'melee',
+  icon: 'w_melee',
+  element: 'physical',
+  desc: m.id === CROWBAR_ID
+    ? 'Always carried. V to wield, F to bash. Breaches jammed doors and sealed caches (hold E).'
+    : 'Legacy melee tool. Crowbar is always equipped instead — sell for scrap.',
+  ...m,
+  stats: { dmg: m.dmg, swing: m.swing, range: m.range, breach: m.breach, knock: m.knock },
+}));
 
 // ---------------------------------------------------------------- Tools (1 upgrade slot)
 const TOOLS = [
@@ -183,23 +194,42 @@ const TOOLS = [
 TOOLS.forEach((t) => def({ type: 'tool', icon: `t_${t.toolType}`, slots: ['toolmod'], tags: ['tool'], ...t }));
 
 // ---------------------------------------------------------------- Kits (backpacks)
+// quickUseBonus / safeSlotsBonus are kit-type modifiers on top of tier bases:
+//   Pockets: quick 1, safe 0
+//   Worn/Sturdy/Fine/Master/Mythic: quick 2–6, safe 1/1/1/2/2
 export const KIT_TYPES = {
-  basic: { name: 'Pockets', desc: 'Just your pockets.', bonus: {} },
-  shadow: { name: 'Shadow Kit', desc: 'Quieter footsteps and casts, smaller noise rings.', bonus: { noise: -0.3 } },
-  heavy: { name: 'Heavy Kit', desc: 'Lots of space. Slower and louder.', bonus: { noise: 0.25, speed: -0.1, slots: 6, weight: 10 } },
-  arcane: { name: 'Arcane Kit', desc: 'More mana and faster mana regen.', bonus: { mana: 40, manaRegen: 0.5 } },
-  scout: { name: 'Scout Kit', desc: 'Faster movement and stamina regen.', bonus: { speed: 0.12, stamina: 0.3 } },
+  basic: { name: 'Pockets', desc: 'Just your pockets.', bonus: {}, quickUseBonus: 0, safeSlotsBonus: 0 },
+  shadow: { name: 'Shadow Kit', desc: 'Quieter footsteps and casts, smaller noise rings.', bonus: { noise: -0.3 }, quickUseBonus: 0, safeSlotsBonus: 0 },
+  heavy: { name: 'Heavy Kit', desc: 'Lots of space. Slower and louder. +1 quick-use slot.', bonus: { noise: 0.25, speed: -0.1, slots: 6, weight: 10 }, quickUseBonus: 1, safeSlotsBonus: 0 },
+  arcane: { name: 'Arcane Kit', desc: 'More mana and faster mana regen.', bonus: { mana: 40, manaRegen: 0.5 }, quickUseBonus: 0, safeSlotsBonus: 0 },
+  scout: { name: 'Scout Kit', desc: 'Faster movement and stamina regen.', bonus: { speed: 0.12, stamina: 0.3 }, quickUseBonus: 0, safeSlotsBonus: 0 },
 };
+const KIT_TIER_NAMES = ['Worn ', 'Sturdy ', 'Fine ', 'Master ', 'Mythic '];
+function kitQuickUseForTier(i) {
+  // Pockets handled separately; Worn=0 → 2 … Mythic=4 → 6
+  return 2 + i;
+}
+function kitSafeSlotsForTier(i) {
+  return i >= 3 ? 2 : 1; // Master/Mythic 2, else 1
+}
 function buildKitItems() {
-  def({ id: 'kit_basic', type: 'kit', kitType: 'basic', name: 'Pockets', tier: 'common', icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {}, desc: 'Just your pockets. Barely holds anything.' });
+  def({
+    id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Pockets', tier: 'common',
+    icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {},
+    quickUse: 1, quickUseBonus: 0, safeSlots: 0,
+    desc: 'Just your pockets. Barely holds anything. 1 quick-use, no safe pocket.',
+  });
   for (const [kitType, k] of Object.entries(KIT_TYPES)) {
     if (kitType === 'basic') continue;
     T.forEach((tier, i) => {
+      const qBonus = k.quickUseBonus || 0;
+      const sBonus = k.safeSlotsBonus || 0;
       def({
         id: `kit_${kitType}_${i}`,
         type: 'kit',
         kitType,
-        name: ['Worn ', 'Sturdy ', 'Fine ', 'Master ', 'Mythic '][i] + k.name,
+        kitTierIndex: i,
+        name: KIT_TIER_NAMES[i] + k.name,
         tier,
         icon: `k_${kitType}`,
         weight: 0.5 + i * 0.1,
@@ -208,6 +238,9 @@ function buildKitItems() {
         weightCap: 18 + i * 6 + (k.bonus.weight || 0),
         maxShieldTier: i + 1,
         bonus: k.bonus,
+        quickUse: kitQuickUseForTier(i),
+        quickUseBonus: qBonus,
+        safeSlots: kitSafeSlotsForTier(i) + sBonus,
         desc: k.desc,
       });
     });
