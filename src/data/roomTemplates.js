@@ -1036,11 +1036,31 @@ export function normalizeTemplate(t) {
     weaponEligible: !!(spotsIn.weaponEligible ?? t.weaponEligible),
   };
 
+  const exits = (t.exits || []).map((e) => ({
+    x: (e.x ?? e[0]) | 0,
+    y: (e.y ?? e[1]) | 0,
+    type: e.type || 'exit_small',
+  }));
+
   return {
     id: t.id || t.name || 'unnamed',
     name: t.name || t.id || 'unnamed',
     roomType: t.roomType || 'normal',
     w, h, grid, doors, spots,
+    exits,
+    // Preserve editor top-level marker lists (also mirrored into spots above).
+    containers: (t.containers || []).map((c) => (
+      Array.isArray(c) ? { x: c[0] | 0, y: c[1] | 0 } : { ...c, x: c.x | 0, y: c.y | 0 }
+    )),
+    props: (t.props || []).map((p) => (
+      Array.isArray(p) ? { x: p[0] | 0, y: p[1] | 0 } : { ...p, x: p.x | 0, y: p.y | 0 }
+    )),
+    enemies: (t.enemies || []).map((e) => (
+      Array.isArray(e) ? { x: e[0] | 0, y: e[1] | 0 } : { ...e, x: e.x | 0, y: e.y | 0 }
+    )),
+    spawns: (t.spawns || []).map((s) => (
+      Array.isArray(s) ? [s[0] | 0, s[1] | 0] : [s.x | 0, s.y | 0]
+    )),
     biomeWeights: {
       mines: t.biomeWeights?.mines ?? 1,
       roots: t.biomeWeights?.roots ?? 1,
