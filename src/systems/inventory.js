@@ -70,6 +70,17 @@ export class Inventory {
     return out.concat(this.bag);
   }
 
+  /** True if primary, secondary, or melee holds a gun / magic / melee weapon. Bag items do not count. */
+  hasEquippedWeapon() {
+    for (const s of ['primary', 'secondary', 'melee']) {
+      const it = this.eq[s];
+      if (!it) continue;
+      const t = ITEMS[it.id]?.type;
+      if (t === 'gun' || t === 'magic' || t === 'melee') return true;
+    }
+    return false;
+  }
+
   find(uid) {
     for (const s of EQUIP_SLOTS) if (this.eq[s]?.uid === uid) return { item: this.eq[s], where: s };
     const i = this.bag.findIndex((b) => b.uid === uid);
