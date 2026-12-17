@@ -1,5 +1,6 @@
 import { Rng } from '../systems/rng.js';
 import { ENEMIES } from '../data/enemies.js';
+import { LORE } from '../data/lore.js';
 import {
   ROOM_TEMPLATES,
   normalizeTemplate,
@@ -1416,10 +1417,58 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
+  // Prefer floor lore near biome-tagged special rooms (and turrets / boss when tagged).
+  const lorePrefs = LORE.filter((l) => l.map === biome.id && l.room).map((l) => l.room);
+  const prefOrder = [];
+  for (const rt of lorePrefs) {
+    if (!prefOrder.includes(rt)) prefOrder.push(rt);
+  }
+  for (let i = prefOrder.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [prefOrder[i], prefOrder[j]] = [prefOrder[j], prefOrder[i]];
+  }
+  const usedLoreRooms = new Set();
+  const loreCells = [];
   const lore = [];
+  const pickLoreNearRoom = (rt) => {
+    if (rt === 'turret') {
+      const turrets = enemies.filter((e) => e.type === 'turret');
+      if (!turrets.length) return null;
+      const t = rng.pick(turrets);
+      const tx = Math.floor(t.x);
+      const ty = Math.floor(t.y);
+      return pickFloor(
+        (c) => farFrom(spawns, 8)(c) && farFrom(loreCells, 6)(c) && reachable(c[0], c[1])
+          && (c[0] - tx) ** 2 + (c[1] - ty) ** 2 <= 36,
+        120,
+      );
+    }
+    const room = placed.find((p) => p.roomType === rt);
+    if (!room) return null;
+    const spot = pickWalkInRoom(room);
+    if (!spot) return null;
+    if (!farFrom(spawns, 6)([spot.x, spot.y]) || !farFrom(loreCells, 4)([spot.x, spot.y])) return null;
+    return [spot.x, spot.y];
+  };
   for (let i = 0; i < 3; i++) {
-    const c = pickFloor((c) => farFrom(spawns, 12)(c) && reachable(c[0], c[1]), 200);
-    if (c) lore.push({ id: 'lore' + i, x: c[0], y: c[1] });
+    let c = null;
+    let roomTag = null;
+    for (const rt of prefOrder) {
+      if (usedLoreRooms.has(rt)) continue;
+      c = pickLoreNearRoom(rt);
+      if (c) {
+        roomTag = rt;
+        usedLoreRooms.add(rt);
+        break;
+      }
+    }
+    if (!c) {
+      c = pickFloor((cell) => farFrom(spawns, 12)(cell) && farFrom(loreCells, 8)(cell) && reachable(cell[0], cell[1]), 200);
+    }
+    if (c) {
+      loreCells.push(c);
+      lore.push({ id: 'lore' + i, x: c[0], y: c[1], room: roomTag || undefined });
+    }
   }
 
   let miasmaOrigin = floorCells[0] || [1, 1];

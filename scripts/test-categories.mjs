@@ -2,9 +2,16 @@ import './stub-location.mjs';
 import assert from 'assert';
 import { ITEMS } from '../src/data/items.js';
 import { RECIPES } from '../src/data/recipes.js';
+import { LORE } from '../src/data/lore.js';
 import {
   itemCategory, matchesStashFilter, traderSection, craftCategoryForRecipe, CRAFT_CATS,
 } from '../src/data/categories.js';
+
+assert.strictEqual(LORE.length, 24, 'journal has 24 lore pages');
+assert.ok(LORE.every((l) => l.id && l.title && l.map && l.text), 'lore pages have required fields');
+assert.strictEqual(new Set(LORE.map((l) => l.id)).size, 24, 'lore ids unique');
+assert.ok(LORE.some((l) => l.id === 'l13' && l.title === 'Depot Tally Sheet' && l.map === 'mines'));
+assert.ok(LORE.some((l) => l.id === 'l24' && l.title === 'Lich\'s Margin Note' && l.map === 'tombs'));
 
 assert.strictEqual(itemCategory(ITEMS.ammo_light), 'ammo');
 assert.strictEqual(itemCategory(ITEMS.c_bandage), 'consumables');
@@ -33,6 +40,14 @@ assert.strictEqual(traderSection(ITEMS.mod_suppressor), 'weapons');
 
 assert.ok(!RECIPES.some((r) => r.cat === 'Gear'));
 assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_trap'), ITEMS.tool_trap), 'Other');
+{
+  const hatch = RECIPES.find((r) => r.id === 'r_hatch');
+  assert.ok(hatch, 'Hatch Key recipe exists');
+  assert.strictEqual(hatch.out.id, 'key_hatch');
+  assert.strictEqual(hatch.out.qty, 1);
+  assert.deepStrictEqual(hatch.in, { mat_circuit: 6, mat_crystal: 2, mat_scrap: 4 });
+  assert.strictEqual(craftCategoryForRecipe(hatch, ITEMS.key_hatch), 'Tools');
+}
 assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_frag'), ITEMS.c_frag), 'Throwables');
 assert.strictEqual(craftCategoryForRecipe(RECIPES.find((r) => r.id === 'r_flare'), ITEMS.c_flare), 'Throwables');
 assert.ok(RECIPES.some((r) => r.id === 'r_smoke' && r.out.id === 'c_smoke'));

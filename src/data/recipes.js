@@ -33,6 +33,7 @@ export const RECIPES = [
   { id: 'r_rune_conserve', name: 'Rune of Conserve', in: { mat_crystal: 3, mat_bone: 2 }, out: { id: 'rune_conserve', qty: 1 }, cat: 'Mods' },
   { id: 'r_rune_amplify', name: 'Rune of Amplify', in: { mat_crystal: 4, mat_void: 1 }, out: { id: 'rune_amplify', qty: 1 }, cat: 'Mods' },
   { id: 'r_trap', name: 'Spike Trap', in: { mat_scrap: 3, mat_bone: 3 }, out: { id: 'tool_trap', qty: 1 }, cat: 'Other' },
+  { id: 'r_hatch', name: 'Hatch Key', in: { mat_circuit: 6, mat_crystal: 2, mat_scrap: 4 }, out: { id: 'key_hatch', qty: 1 }, cat: 'Tools' },
   { id: 'r_pistol2', name: 'Marksman Pistol', in: { gun_pistol_1: 1, mat_scrap: 6, mat_circuit: 2 }, out: { id: 'gun_pistol_2', qty: 1 }, cat: 'Weapons' },
   { id: 'r_shotgun2', name: 'Trench Breaker', in: { gun_shotgun_1: 1, mat_scrap: 8, mat_powder: 3 }, out: { id: 'gun_shotgun_2', qty: 1 }, cat: 'Weapons' },
   { id: 'r_rifle2', name: 'Auto Rifle', in: { gun_rifle_1: 1, mat_scrap: 8, mat_circuit: 3 }, out: { id: 'gun_rifle_2', qty: 1 }, cat: 'Weapons' },
