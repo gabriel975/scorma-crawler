@@ -40,7 +40,7 @@ function pickOfTier(rng, type, tier, filter = () => true) {
 function gearItem(rng, quality, luck) {
   const tier = rollTier(rng, quality, luck);
   const kind = rng.weighted({ gun: 30, magic: 14, mod: 16, rune: 6, kit: 9, shield: 9, tool: 8, melee: 8 });
-  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic');
+  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic' && x.id !== 'melee_crowbar');
   if (!d) d = pickOfTier(rng, 'gun', tier);
   const item = makeItem(d.id);
   // Pre-attached mods on higher tier guns
@@ -55,7 +55,7 @@ function gearItem(rng, quality, luck) {
 function weaponPartItem(rng, quality, luck) {
   const tier = rollTier(rng, quality, luck);
   const kind = rng.weighted({ gun: 45, melee: 25, mod: 22, magic: 8 });
-  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic');
+  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic' && x.id !== 'melee_crowbar');
   if (!d) d = pickOfTier(rng, 'gun', tier);
   const item = makeItem(d.id);
   if (d.type === 'gun' && rng.chance(0.2 + TIER_INDEX[d.tier] * 0.1)) {

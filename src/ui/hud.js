@@ -26,15 +26,17 @@ export class Hud {
     this.manaBar = bar('mana thin');
     root.appendChild(h('div.hud-bl', this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
 
-    // bottom-right weapons: big active + smaller secondary/tertiary + melee key icon
+    // bottom-right weapons: big active + smaller alts + crowbar (V/F) + quick-use row
     this.weaponBox = h('div.weapon-box.primary');
     this.slot2 = h('div.weapon-box.alt.slot-sm');
     this.slot3 = h('div.weapon-box.alt.slot-sm');
     this.meleeIcon = h('div.melee-icon');
+    this.quickRow = h('div.quick-row');
     this.weightEl = h('div.weight');
     root.appendChild(h('div.hud-br',
       h('div.weapon-row', this.slot3, this.slot2, this.weaponBox),
       this.meleeIcon,
+      this.quickRow,
       this.weightEl,
     ));
 
@@ -116,19 +118,33 @@ export class Hud {
 
     const slots = p.weaponSlots();
     const active = p.activeSlot;
-    this.fillWeaponSlot(this.weaponBox, slots.active, { active: true, bind: bindLabel(active === 'primary' ? 'weapon1' : active === 'secondary' ? 'weapon2' : 'weapon3') });
+    const activeBind = active === 'crowbar' ? 'crowbar' : active;
+    this.fillWeaponSlot(this.weaponBox, slots.active, { active: true, bind: bindLabel(activeBind) });
     this.fillWeaponSlot(this.slot2, slots.second, { bind: bindLabel(slots.secondBind) });
     this.fillWeaponSlot(this.slot3, slots.third, { bind: bindLabel(slots.thirdBind) });
 
-    // Melee bash key icon (F by default) — always available
+    // Crowbar: V to wield, F to bash — always available
     clear(this.meleeIcon);
-    const melee = p.inv.eq.melee;
-    if (melee) {
-      const d = ITEMS[melee.id];
-      this.meleeIcon.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(melee) }));
-      this.meleeIcon.appendChild(h('span.melee-key', bindLabel('melee')));
-    } else {
-      this.meleeIcon.appendChild(h('span.muted', bindLabel('melee')));
+    const crowbar = ITEMS.melee_crowbar;
+    this.meleeIcon.appendChild(h('img', { src: iconUrl(crowbar.icon, 2), alt: crowbar.name }));
+    this.meleeIcon.appendChild(h('span.melee-key', `${bindLabel('crowbar')}/${bindLabel('melee')}`));
+
+    // Quick-use slots (keys 4–9 for first six; 7th is wheel-only)
+    clear(this.quickRow);
+    const qSlots = p.inv.activeQuickSlots();
+    const qBinds = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6'];
+    for (let i = 0; i < qSlots.length; i++) {
+      const it = p.inv.eq[qSlots[i]];
+      const box = h('div.quick-slot');
+      if (it) {
+        const d = ITEMS[it.id];
+        box.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(it) }));
+        if (it.qty > 1) box.appendChild(h('span.qty', String(it.qty)));
+      } else {
+        box.appendChild(h('span.muted', '·'));
+      }
+      box.appendChild(h('span.qbind', i < 6 ? bindLabel(qBinds[i]) : 'Q'));
+      this.quickRow.appendChild(box);
     }
 
     const weight = p.inv.totalWeight();

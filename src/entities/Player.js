@@ -1,5 +1,6 @@
 import { TILE } from '../config.js';
 import { ITEMS, gunStats, magicStats, itemName, toolSpeed } from '../data/items.js';
+import { WEAPON_SLOTS, crowbarItem } from '../systems/inventory.js';
 import { sfx } from '../systems/sfx.js';
 import { Avatar, heldTextureFor } from './Avatar.js';
 import { T } from '../gen/cave.js';
@@ -40,7 +41,7 @@ export class Player {
     this.fireCd = 0;
     this.swingCd = 0;
     this.hurtFlash = 0;
-    this.activeSlot = inv.eq.primary ? 'primary' : inv.eq.secondary ? 'secondary' : inv.eq.melee ? 'melee' : 'primary';
+    this.activeSlot = WEAPON_SLOTS.find((s) => inv.eq[s]) || 'weapon1';
     this.hot = 0;
     this.haste = 0;
     this.antidote = 0;
@@ -63,7 +64,7 @@ export class Player {
     this.sprite.player = this;
     this.onEquipChanged();
     // load magazines
-    for (const slot of ['primary', 'secondary']) {
+    for (const slot of WEAPON_SLOTS) {
       const w = inv.eq[slot];
       if (w && ITEMS[w.id].type === 'gun' && w.mag == null) {
         const gs = gunStats(w);
@@ -97,20 +98,20 @@ export class Player {
     if (w && ITEMS[w.id].type === 'gun') vis += gunStats(w).vision;
     if (torch && ITEMS[torch.id].tier === 'rare') vis += 0.2;
     this.visionRange = 150 * this.stats.visionMul * vis;
-    if (!inv.eq[this.activeSlot]) {
-      this.activeSlot = inv.eq.primary ? 'primary' : inv.eq.secondary ? 'secondary' : inv.eq.melee ? 'melee' : 'primary';
+    if (this.activeSlot !== 'crowbar' && !inv.eq[this.activeSlot]) {
+      this.activeSlot = WEAPON_SLOTS.find((s) => inv.eq[s]) || 'weapon1';
     }
     this.reloading = 0;
     this.casting = 0;
   }
 
   weapon() {
+    if (this.activeSlot === 'crowbar') return crowbarItem();
     return this.inv.eq[this.activeSlot] || null;
   }
 
   otherWeapon() {
-    const order = ['primary', 'secondary', 'melee'];
-    for (const s of order) {
+    for (const s of WEAPON_SLOTS) {
       if (s !== this.activeSlot && this.inv.eq[s]) return this.inv.eq[s];
     }
     return null;
@@ -118,21 +119,33 @@ export class Player {
 
   /** Active + two smaller HUD slots + bind ids for the inactive ones. */
   weaponSlots() {
-    const order = ['primary', 'secondary', 'melee'];
-    const binds = { primary: 'weapon1', secondary: 'weapon2', melee: 'weapon3' };
-    const active = this.weapon();
+    const binds = { weapon1: 'weapon1', weapon2: 'weapon2', weapon3: 'weapon3', crowbar: 'crowbar' };
+    const order = this.activeSlot === 'crowbar'
+      ? ['crowbar', ...WEAPON_SLOTS]
+      : [...WEAPON_SLOTS];
+    const itemFor = (s) => (s === 'crowbar' ? crowbarItem() : this.inv.eq[s] || null);
     const rest = order.filter((s) => s !== this.activeSlot);
     return {
-      active,
-      second: this.inv.eq[rest[0]] || null,
-      third: this.inv.eq[rest[1]] || null,
-      secondBind: binds[rest[0]],
-      thirdBind: binds[rest[1]],
+      active: itemFor(this.activeSlot),
+      second: itemFor(rest[0]),
+      third: itemFor(rest[1]),
+      secondBind: binds[rest[0]] || 'weapon2',
+      thirdBind: binds[rest[1]] || 'weapon3',
     };
   }
 
   selectWeapon(slot) {
-    if (!['primary', 'secondary', 'melee'].includes(slot)) return;
+    if (slot === 'crowbar') {
+      if (this.activeSlot === 'crowbar') return;
+      this.activeSlot = 'crowbar';
+      this.reloading = 0;
+      this.casting = 0;
+      this.fireCd = 0.15;
+      sfx.play('reload', { vol: 0.5 });
+      this.onEquipChanged();
+      return;
+    }
+    if (!WEAPON_SLOTS.includes(slot)) return;
     if (!this.inv.eq[slot] || this.activeSlot === slot) return;
     this.activeSlot = slot;
     this.reloading = 0;
@@ -143,7 +156,11 @@ export class Player {
   }
 
   swap() {
-    const order = ['primary', 'secondary', 'melee'].filter((s) => this.inv.eq[s]);
+    const order = WEAPON_SLOTS.filter((s) => this.inv.eq[s]);
+    if (this.activeSlot === 'crowbar') {
+      if (order.length) this.selectWeapon(order[0]);
+      return;
+    }
     if (order.length < 2) return;
     const i = order.indexOf(this.activeSlot);
     this.selectWeapon(order[(i + 1) % order.length]);
@@ -263,11 +280,13 @@ export class Player {
       }
     }
 
-    // Weapons — number keys select slots; scroll cycles; F bashes with melee tool while gun is active
-    if (input.selectPrimary) this.selectWeapon('primary');
-    if (input.selectSecondary) this.selectWeapon('secondary');
-    if (input.selectMelee) this.selectWeapon('melee');
+    // Weapons — 1/2/3 select weapon slots; V selects crowbar; scroll cycles guns/magic; F bashes
+    if (input.selectWeapon1) this.selectWeapon('weapon1');
+    if (input.selectWeapon2) this.selectWeapon('weapon2');
+    if (input.selectWeapon3) this.selectWeapon('weapon3');
+    if (input.selectCrowbar) this.selectWeapon('crowbar');
     if (input.swapJust) this.swap();
+    if (input.quickSlotJust != null) this.useQuickSlot(input.quickSlotJust);
     const w = this.weapon();
     if (input.reloadJust) this.startReload();
     if (this.reloading > 0) {
@@ -282,10 +301,10 @@ export class Player {
       else if (d.type === 'magic' && input.fireJust) this.startCast(w, d, input);
       else if (d.type === 'melee' && (input.fireJust || (input.fire && this.swingCd <= -0.1))) this.meleeSwing();
     }
-    // F / RMB: bash with equipped melee tool (does not switch weapon)
+    // F / RMB: crowbar bash (does not switch weapon)
     if ((input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
 
-    this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTextureFor(w || this.inv.eq.melee, ITEMS), false, this.sprinting);
+    this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTextureFor(w || crowbarItem(), ITEMS), false, this.sprinting);
     if (this.dodging > 0) this.sprite.setAlpha(0.6);
     else this.sprite.setAlpha(1);
   }
@@ -390,11 +409,10 @@ export class Player {
     this.castData = null;
   }
 
-  // ------------------------------------------------------------ melee
+  // ------------------------------------------------------------ melee (always crowbar)
   meleeSwing() {
-    const m = this.inv.eq.melee;
-    if (!m || this.swingCd > 0 || this.casting > 0) return;
-    const d = ITEMS[m.id];
+    if (this.swingCd > 0 || this.casting > 0) return;
+    const d = ITEMS[crowbarItem().id];
     this.swingCd = d.stats.swing;
     this.avatar.swing = 1;
     this.reloading = 0;
@@ -403,6 +421,15 @@ export class Player {
     this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, d.stats.knock, d.element || 'physical');
     this.scene.noise(this.x, this.y, 55 * this.stats.noiseMul);
     this.scene.netFire({ x: this.x, y: this.y, angle: this.aim, tex: 'melee' });
+  }
+
+  useQuickSlot(index) {
+    // index 0..5 → quick1..quick6 (keys 4–9); quick7 is wheel-only
+    const slots = this.inv.activeQuickSlots();
+    if (index < 0 || index >= Math.min(6, slots.length)) return;
+    const item = this.inv.eq[slots[index]];
+    if (!item) return;
+    this.useConsumable(item);
   }
 
   // ------------------------------------------------------------ damage & healing
@@ -504,7 +531,7 @@ export class Player {
 
   // ------------------------------------------------------------ net
   netState() {
-    const w = this.weapon() || this.inv.eq.melee;
+    const w = this.weapon() || crowbarItem();
     return {
       t: 'ps', x: Math.round(this.x), y: Math.round(this.y), a: +this.aim.toFixed(2), m: this.sprite.body.speed > 8 ? 1 : 0, hp: Math.round(this.hp), hm: this.stats.hp, sh: Math.round(this.shield), sm: this.shieldMax,
       dn: this.downed ? 1 : 0, dd: this.dead ? 1 : 0, ex: this.extracted ? 1 : 0, w: heldTextureFor(w, ITEMS), vx: Math.round(this.vx), vy: Math.round(this.vy), lr: Math.round(this.lightRadius), lk: +this.stats.luck.toFixed(2), sp: this.sprinting ? 1 : 0,

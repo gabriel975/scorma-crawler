@@ -8,7 +8,7 @@ import { Effects } from '../systems/effects.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
-import { Inventory } from '../systems/inventory.js';
+import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
 import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
@@ -1933,14 +1933,19 @@ export default class RaidScene extends Phaser.Scene {
       sprint: down('sprint'),
       dodgeJust: just('dodge'),
       reloadJust: just('reload'),
-      selectPrimary: just('weapon1'),
-      selectSecondary: just('weapon2'),
-      selectMelee: just('weapon3'),
+      selectWeapon1: just('weapon1'),
+      selectWeapon2: just('weapon2'),
+      selectWeapon3: just('weapon3'),
+      selectCrowbar: just('crowbar'),
+      quickSlotJust: null,
       swapJust: false,
       interact: down('interact'),
       interactJust: just('interact'),
       uiBlock: this.paused,
     };
+    for (let i = 0; i < 6; i++) {
+      if (just(`quick${i + 1}`)) { input.quickSlotJust = i; break; }
+    }
     if (DEBUG && this.autoPath) {
       // Debug autopilot: follow an A* path, used by automated playtests.
       const me = this.me;
@@ -2001,12 +2006,8 @@ export default class RaidScene extends Phaser.Scene {
     const k = this.keys;
     const qDown = !!k.quickUse?.isDown;
     if (qDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
-      const items = this.me.inv.consumables();
-      for (const s of ['tool1', 'tool2']) {
-        const t = this.me.inv.eq[s];
-        if (t && ITEMS[t.id].toolType === 'trap') items.push(t);
-      }
-      this.wheel.show(items);
+      // All active quick-use slots (including a 7th Mythic Heavy slot that is wheel-only).
+      this.wheel.show(this.me.inv.consumables());
     }
     if (this.wheel.open) {
       const p = this.input.activePointer;
@@ -2148,13 +2149,8 @@ export default class RaidScene extends Phaser.Scene {
         break;
       }
       if (c.vineLocked && !c.vinesCut) {
-        const melee = me.inv.eq.melee;
-        if (!melee) {
-          prompt = 'Vines choke the cache · needs a <b>melee tool</b>';
-          break;
-        }
         holdTime = Ix.jammedDoorHold ?? 1.8;
-        prompt = `Hold <b>${E}</b> to cut the vines`;
+        prompt = `Hold <b>${E}</b> to cut the vines (crowbar)`;
         action = () => this.req('cutVines', { id: c.id }, () => this.cutContainerVines(c.id));
         break;
       }
@@ -2233,7 +2229,7 @@ export default class RaidScene extends Phaser.Scene {
       l.sprite.destroy();
       this.unlockLore({ room: l.room || null });
     }
-    // jammed doors (breach cracks) — Hold E with melee
+    // jammed doors (breach cracks) — Hold E with crowbar (always available)
     {
       let best = null;
       for (const b of this.breaches.values()) {
@@ -2247,15 +2243,13 @@ export default class RaidScene extends Phaser.Scene {
       }
       if (best) {
         this.breachTarget = best;
-        const melee = me.inv.eq.melee;
         if (!action) {
-          if (!melee) prompt = 'Jammed door · needs a <b>melee tool</b>';
-          else prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%)`;
+          prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%)`;
         }
       }
     }
-    if (this.breachTarget && input.interact && me.inv.eq.melee && !me.casting && (!action || this.interactTarget?.includes?.('jammed') || prompt?.includes?.('jammed'))) {
-      const melee = me.inv.eq.melee;
+    if (this.breachTarget && input.interact && !me.casting && (!action || this.interactTarget?.includes?.('jammed') || prompt?.includes?.('jammed'))) {
+      const melee = crowbarItem();
       const b = this.breachTarget.b;
       const rate = (ITEMS[melee.id].stats.breach * me.stats.breachMul) / (Ix.breachDurationDivisor ?? 4.5);
       const amt = rate * dt;
@@ -2988,9 +2982,9 @@ export default class RaidScene extends Phaser.Scene {
     this.wheel.hide();
     this.raidInv.hide();
     me.avatar.setVisual(me.x, me.y, me.aim, false, null, true);
-    // Drop everything but the safe pocket on the floor (lootable by others)
+    // Drop everything but safe-pocket items on the floor (lootable by others)
     const lost = [];
-    for (const it of me.inv.allItems()) if (!(me.inv.eq.safe && it.uid === me.inv.eq.safe.uid)) lost.push(it);
+    for (const it of me.inv.allItems()) if (!me.inv.isSafeItem(it)) lost.push(it);
     if (this.net) {
       const items = lost.filter((i) => !i.loaner).map((i) => ({ ...i }));
       if (this.isAuthority) {
@@ -3060,9 +3054,16 @@ export default class RaidScene extends Phaser.Scene {
       d.stats.creditsEarned += me.credits;
       d.stats.extractions++;
     } else {
-      const safe = inv.eq.safe && !inv.eq.safe.loaner ? inv.eq.safe : null;
-      d.loadout = { primary: null, secondary: null, melee: null, kit: null, shield: null, tool1: null, tool2: null, safe, bag: [] };
-      if (safe) keptItems.push(safe);
+      const loadout = { bag: [] };
+      for (const s of EQUIP_SLOTS) loadout[s] = null;
+      for (const s of SAFE_SLOTS) {
+        const it = inv.eq[s];
+        if (it && !it.loaner) {
+          loadout[s] = { ...it };
+          keptItems.push(loadout[s]);
+        }
+      }
+      d.loadout = loadout;
       d.stats.deaths++;
     }
     d.freeKit = false;

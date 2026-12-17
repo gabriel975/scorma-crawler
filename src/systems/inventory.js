@@ -1,33 +1,81 @@
-import { ITEMS, itemDef, itemWeight, makeItem } from '../data/items.js';
+import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID } from '../data/items.js';
 
-export const EQUIP_SLOTS = ['primary', 'secondary', 'melee', 'kit', 'shield', 'tool1', 'tool2', 'safe'];
-export const SLOT_NAMES = { primary: 'Primary', secondary: 'Secondary', melee: 'Melee Tool', kit: 'Kit', shield: 'Shield', tool1: 'Tool 1', tool2: 'Tool 2', safe: 'Safe Pocket' };
+export const WEAPON_SLOTS = ['weapon1', 'weapon2', 'weapon3'];
+export const QUICK_SLOTS = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6', 'quick7'];
+export const SAFE_SLOTS = ['safe1', 'safe2'];
+export const EQUIP_SLOTS = [...WEAPON_SLOTS, 'kit', 'shield', ...QUICK_SLOTS, ...SAFE_SLOTS];
+
+export const SLOT_NAMES = {
+  weapon1: 'Weapon 1',
+  weapon2: 'Weapon 2',
+  weapon3: 'Weapon 3',
+  kit: 'Kit',
+  shield: 'Shield',
+  quick1: 'Quick 1',
+  quick2: 'Quick 2',
+  quick3: 'Quick 3',
+  quick4: 'Quick 4',
+  quick5: 'Quick 5',
+  quick6: 'Quick 6',
+  quick7: 'Quick 7',
+  safe1: 'Safe 1',
+  safe2: 'Safe 2',
+};
+
+/** Stable virtual crowbar — always available, never in loadout/stash. */
+export function crowbarItem() {
+  return { id: CROWBAR_ID, uid: '__crowbar__', qty: 1 };
+}
+
+export function isQuickUseItem(item) {
+  const d = itemDef(item);
+  return !!(d && (d.type === 'consumable' || d.type === 'tool'));
+}
+
+export function isWeaponItem(item) {
+  const d = itemDef(item);
+  return !!(d && (d.type === 'gun' || d.type === 'magic'));
+}
+
+export function isQuickSlot(slot) {
+  return QUICK_SLOTS.includes(slot);
+}
+
+export function isSafeSlot(slot) {
+  return SAFE_SLOTS.includes(slot);
+}
+
+export function isWeaponSlot(slot) {
+  return WEAPON_SLOTS.includes(slot);
+}
 
 export function slotAccepts(slot, item) {
   const d = itemDef(item);
   if (!d) return false;
-  switch (slot) {
-    case 'primary':
-    case 'secondary':
-      return d.type === 'gun' || d.type === 'magic';
-    case 'melee':
-      return d.type === 'melee';
-    case 'kit':
-      return d.type === 'kit';
-    case 'shield':
-      return d.type === 'shield';
-    case 'tool1':
-    case 'tool2':
-      return d.type === 'tool';
-    case 'safe':
-      return d.weight * item.qty <= 1.0 && !['gun', 'magic', 'kit', 'shield', 'melee'].includes(d.type);
-    default:
-      return false;
-  }
+  if (d.id === CROWBAR_ID) return false; // crowbar is fixed gear, never equipped
+  if (isWeaponSlot(slot)) return d.type === 'gun' || d.type === 'magic';
+  if (slot === 'kit') return d.type === 'kit';
+  if (slot === 'shield') return d.type === 'shield';
+  if (isQuickSlot(slot)) return isQuickUseItem(item);
+  if (isSafeSlot(slot)) return true; // any item
+  return false;
 }
 
 function cloneItem(i) {
   return i ? { ...i } : null;
+}
+
+function kitQuickBase(kit) {
+  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 1;
+  // Worn=0 … Mythic=4 → 2…6
+  const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
+  return 2 + tierIdx;
+}
+
+function kitSafeBase(kit) {
+  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 0;
+  const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
+  return tierIdx >= 3 ? 2 : 1; // Master/Mythic 2, Worn/Sturdy/Fine 1
 }
 
 // Inventory used both for the loadout (stash screen) and during a raid.
@@ -41,6 +89,59 @@ export class Inventory {
     const raw = (data.bag || []).map((i) => (i ? { ...i } : null));
     this.bag = raw;
     this.ensureBagSlots();
+    this.trimInactiveSlots();
+  }
+
+  kitDef() {
+    return this.eq.kit ? ITEMS[this.eq.kit.id] : ITEMS.kit_basic;
+  }
+
+  /** Quick-use slots granted by current kit (1–7). */
+  quickSlotCount() {
+    const kit = this.kitDef();
+    const base = kit.quickUse != null ? kit.quickUse : kitQuickBase(kit);
+    const bonus = kit.quickUseBonus != null ? kit.quickUseBonus : 0;
+    return Math.max(0, Math.min(QUICK_SLOTS.length, base + bonus));
+  }
+
+  /** Safe-pocket slots granted by current kit (0–2). */
+  safeSlotCount() {
+    const kit = this.kitDef();
+    if (kit.safeSlots != null) return Math.max(0, Math.min(SAFE_SLOTS.length, kit.safeSlots));
+    return kitSafeBase(kit);
+  }
+
+  activeQuickSlots() {
+    return QUICK_SLOTS.slice(0, this.quickSlotCount());
+  }
+
+  activeSafeSlots() {
+    return SAFE_SLOTS.slice(0, this.safeSlotCount());
+  }
+
+  /** Slots shown in loadout UI (hides unused quick/safe). */
+  visibleEquipSlots() {
+    return [...WEAPON_SLOTS, 'kit', 'shield', ...this.activeQuickSlots(), ...this.activeSafeSlots()];
+  }
+
+  /** Move items from inactive quick/safe slots into bag; returns overflow items that did not fit. */
+  trimInactiveSlots() {
+    const overflow = [];
+    const keepQuick = new Set(this.activeQuickSlots());
+    const keepSafe = new Set(this.activeSafeSlots());
+    for (const s of QUICK_SLOTS) {
+      if (keepQuick.has(s) || !this.eq[s]) continue;
+      const it = this.eq[s];
+      this.eq[s] = null;
+      if (this.add(it) > 0) overflow.push(it);
+    }
+    for (const s of SAFE_SLOTS) {
+      if (keepSafe.has(s) || !this.eq[s]) continue;
+      const it = this.eq[s];
+      this.eq[s] = null;
+      if (this.add(it) > 0) overflow.push(it);
+    }
+    return overflow;
   }
 
   ensureBagSlots() {
@@ -81,10 +182,6 @@ export class Inventory {
     return out;
   }
 
-  kitDef() {
-    return this.eq.kit ? ITEMS[this.eq.kit.id] : ITEMS.kit_basic;
-  }
-
   slots() {
     return this.kitDef().slots + (this.bonus.slots || 0);
   }
@@ -111,13 +208,22 @@ export class Inventory {
     return out;
   }
 
-  /** True if primary, secondary, or melee holds a gun / magic / melee weapon. Bag items do not count. */
+  safeItems() {
+    return this.activeSafeSlots().map((s) => this.eq[s]).filter(Boolean);
+  }
+
+  isSafeItem(item) {
+    if (!item) return false;
+    return this.activeSafeSlots().some((s) => this.eq[s]?.uid === item.uid);
+  }
+
+  /** True if any weapon slot holds a gun/magic. Crowbar does not count. */
   hasEquippedWeapon() {
-    for (const s of ['primary', 'secondary', 'melee']) {
+    for (const s of WEAPON_SLOTS) {
       const it = this.eq[s];
       if (!it) continue;
       const t = ITEMS[it.id]?.type;
-      if (t === 'gun' || t === 'magic' || t === 'melee') return true;
+      if (t === 'gun' || t === 'magic') return true;
     }
     return false;
   }
@@ -132,7 +238,8 @@ export class Inventory {
   countOf(id) {
     let n = 0;
     for (const i of this.bag) if (i?.id === id) n += i.qty;
-    if (this.eq.safe?.id === id) n += this.eq.safe.qty;
+    for (const s of this.activeQuickSlots()) if (this.eq[s]?.id === id) n += this.eq[s].qty;
+    for (const s of this.activeSafeSlots()) if (this.eq[s]?.id === id) n += this.eq[s].qty;
     return n;
   }
 
@@ -212,7 +319,7 @@ export class Inventory {
     return true;
   }
 
-  // Consume `qty` of item id from the bag (and safe pocket). Returns true if enough existed.
+  // Consume `qty` of item id from bag, then quick-use, then safe. Returns true if enough existed.
   consume(id, qty = 1) {
     if (this.countOf(id) < qty) return false;
     let left = qty;
@@ -224,11 +331,23 @@ export class Inventory {
       left -= take;
       if (b.qty <= 0) this.bag[i] = null;
     }
-    if (left > 0 && this.eq.safe?.id === id) {
-      const take = Math.min(this.eq.safe.qty, left);
-      this.eq.safe.qty -= take;
+    for (const s of [...this.activeQuickSlots()].reverse()) {
+      if (left <= 0) break;
+      const it = this.eq[s];
+      if (!it || it.id !== id) continue;
+      const take = Math.min(it.qty, left);
+      it.qty -= take;
       left -= take;
-      if (this.eq.safe.qty <= 0) this.eq.safe = null;
+      if (it.qty <= 0) this.eq[s] = null;
+    }
+    for (const s of [...this.activeSafeSlots()].reverse()) {
+      if (left <= 0) break;
+      const it = this.eq[s];
+      if (!it || it.id !== id) continue;
+      const take = Math.min(it.qty, left);
+      it.qty -= take;
+      left -= take;
+      if (it.qty <= 0) this.eq[s] = null;
     }
     return true;
   }
@@ -256,6 +375,8 @@ export class Inventory {
   // Equip from bag into a slot; swaps the previous occupant back into the bag.
   equip(uid, slot) {
     this.ensureBagSlots();
+    if (isQuickSlot(slot) && !this.activeQuickSlots().includes(slot)) return false;
+    if (isSafeSlot(slot) && !this.activeSafeSlots().includes(slot)) return false;
     const f = this.find(uid);
     if (!f || !slotAccepts(slot, f.item)) return false;
     if (f.where === slot) return true;
@@ -286,12 +407,16 @@ export class Inventory {
     return true;
   }
 
+  /** Items currently in active quick-use slots (for the Q wheel). */
   consumables() {
-    return this.bag.filter((i) => i && (ITEMS[i.id]?.type === 'consumable' || (ITEMS[i.id]?.type === 'tool' && ITEMS[i.id].toolType === 'trap')));
+    return this.activeQuickSlots().map((s) => this.eq[s]).filter(Boolean);
   }
 
   hasTool(toolType) {
-    for (const s of ['tool1', 'tool2']) if (this.eq[s] && ITEMS[this.eq[s].id].toolType === toolType) return this.eq[s];
+    for (const s of this.activeQuickSlots()) {
+      const it = this.eq[s];
+      if (it && ITEMS[it.id]?.toolType === toolType) return it;
+    }
     return null;
   }
 }
