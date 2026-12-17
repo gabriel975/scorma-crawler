@@ -15,7 +15,7 @@
  *        foreman / office          → foreman_office
  *        nest                      → nest_chamber
  *        glow / grotto / mushroom  → glowshroom_grotto
- *        armory / armoury          → overgrown_armory (or weapon-eligible normal)
+ *        armory / armoury          → overgrown_armory (Roots only; else weapon-eligible normal)
  *        heart / tree              → heart_tree
  *        crypt / candle            → crypt_candles
  *        offering / altar          → offering_altar
@@ -299,6 +299,82 @@ const TEMPLATES_RAW = [
     countMin: 0, countMax: 2,
     allowRotate: true, allowFlip: true,
     tags: ['filler', 'large'],
+  },
+
+  {
+    id: 'normal_13x11',
+    name: 'Great Gallery',
+    roomType: 'normal',
+    w: 13, h: 11,
+    grid: (() => {
+      const g = rectRoom(13, 11);
+      g[4 * 13 + 4] = RT.WALL;
+      g[4 * 13 + 8] = RT.WALL;
+      g[6 * 13 + 4] = RT.WALL;
+      g[6 * 13 + 8] = RT.WALL;
+      return g;
+    })(),
+    doors: [
+      { x: 6, y: 0, dir: 'n' },
+      { x: 6, y: 10, dir: 's' },
+      { x: 0, y: 5, dir: 'w' },
+      { x: 12, y: 5, dir: 'e' },
+    ],
+    spots: emptySpots({
+      containers: [{ x: 2, y: 2 }, { x: 10, y: 2 }, { x: 6, y: 8 }],
+      props: [{ x: 1, y: 5 }, { x: 11, y: 5 }],
+      weaponEligible: true,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 2,
+    allowRotate: true, allowFlip: true,
+    tags: ['filler', 'large'],
+  },
+  {
+    id: 'normal_16x12',
+    name: 'Cathedral Hall',
+    roomType: 'normal',
+    w: 16, h: 12,
+    grid: (() => {
+      const g = rectRoom(16, 12);
+      for (const [x, y] of [[4, 3], [4, 8], [11, 3], [11, 8], [8, 5]]) g[y * 16 + x] = RT.WALL;
+      return g;
+    })(),
+    doors: [
+      { x: 8, y: 0, dir: 'n' },
+      { x: 8, y: 11, dir: 's' },
+      { x: 0, y: 6, dir: 'w' },
+      { x: 15, y: 6, dir: 'e' },
+    ],
+    spots: emptySpots({
+      containers: [{ x: 2, y: 2 }, { x: 13, y: 2 }, { x: 2, y: 9 }, { x: 13, y: 9 }],
+      props: [{ x: 8, y: 2 }, { x: 8, y: 9 }],
+      weaponEligible: true,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: false,
+    tags: ['filler', 'large', 'hall'],
+  },
+  {
+    id: 'normal_closet',
+    name: 'Closet',
+    roomType: 'normal',
+    w: 5, h: 6,
+    grid: rectRoom(5, 6),
+    doors: [
+      { x: 2, y: 0, dir: 'n' },
+      { x: 2, y: 5, dir: 's' },
+    ],
+    spots: emptySpots({
+      containers: [{ x: 2, y: 3 }],
+      props: [{ x: 1, y: 1 }],
+      weaponEligible: false,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 3,
+    allowRotate: true, allowFlip: true,
+    tags: ['filler', 'small', 'closet'],
   },
 
   // ===== irregular normals =====

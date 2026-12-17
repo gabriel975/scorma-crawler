@@ -323,18 +323,13 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     extracts.push(e);
     return e;
   };
-  place('waypoint', Ex.waypoint.minSpawn, Ex.waypoint.minOther, Ex.waypoint.open);
-  place('waypoint', Ex.waypoint.minSpawn, Ex.waypoint.minOther, Ex.waypoint.open);
-  place('lift', Ex.lift.minSpawn, Ex.lift.minOther, Ex.lift.open);
-  const genCell = pickFloor((c) => notReserved(c) && openness(c[0], c[1], 1) > Ex.generator.open && farFrom(taken, Ex.generator.minOther)(c), Ex.pickTries) || rng.pick(floorCells);
-  taken.push(genCell);
-  const generator = { x: genCell[0], y: genCell[1] };
-  place('hatch', Ex.hatch.minSpawn, Ex.hatch.minOther, Ex.hatch.open);
+  // Match rooms extracts: one Waypoint + one Hatch (no lift/generator/portals).
+  const wp = Ex.waypoint || { minSpawn: 34, minOther: 30, open: 0.85 };
+  const ht = Ex.hatch || { minSpawn: 22, minOther: 16, open: 0.7 };
+  place('waypoint', wp.minSpawn, wp.minOther, wp.open);
+  place('hatch', ht.minSpawn, ht.minOther, ht.open);
+  const generator = null;
   const portalSpots = [];
-  for (let i = 0; i < Ex.portalSpots.count; i++) {
-    const c = pickFloor((c) => notReserved(c) && openness(c[0], c[1], 1) > Ex.portalSpots.open && farFrom(taken, Ex.portalSpots.minOther)(c), Ex.portalSpots.tries);
-    if (c) portalSpots.push({ x: c[0], y: c[1] });
-  }
 
   // 6. Containers and props
   const containers = [];
@@ -342,21 +337,35 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
   const addContainer = (x, y, kind, extra = {}) => containers.push({ id: 'c' + cid++, x, y, kind, ...extra });
   const containerCells = [];
   const C = G.containers;
-  const containerCount = Math.round(C.base + biome.size / C.perSize);
-  for (let i = 0; i < containerCount; i++) {
-    const c = pickFloor((c) => notReserved(c) && farFrom(containerCells, C.minDist)(c) && farFrom(taken, C.minTaken)(c) && openness(c[0], c[1], 1) < C.openMax && openness(c[0], c[1], 1) > C.openMin, 300);
-    if (!c) continue;
+  // Best-effort modern container kinds for caves mode.
+  const ammoTarget = C.ammoPerMap ?? 3;
+  const smallTarget = C.mainSmallBase ?? 8;
+  const bigTarget = C.mainBigBase ?? 10;
+  const placeKind = (kind, extra = {}) => {
+    const c = pickFloor((c) => notReserved(c) && farFrom(containerCells, C.minDist ?? 5)(c) && farFrom(taken, C.minTaken ?? 4)(c) && openness(c[0], c[1], 1) < (C.openMax ?? 0.95) && openness(c[0], c[1], 1) > (C.openMin ?? 0.5), 300);
+    if (!c) return;
     containerCells.push(c);
-    const roll = rng.next();
-    addContainer(c[0], c[1], roll < C.crateChance ? 'crate' : roll < C.chestChance ? 'chest' : 'chest_locked');
-  }
+    addContainer(c[0], c[1], kind, extra);
+  };
+  for (let i = 0; i < ammoTarget; i++) placeKind('ammo');
+  for (let i = 0; i < smallTarget; i++) placeKind('main_small');
+  for (let i = 0; i < bigTarget; i++) placeKind('main_big');
+  if (rng.chance(C.weaponChance ?? 0.12)) placeKind('weapon');
   for (const v of rooms.vaults) {
     const spots = [[v.x + 2, v.y + 2], [v.x + v.w - 3, v.y + 2], [v.x + Math.floor(v.w / 2), v.y + v.h - 3]];
-    spots.forEach(([x, y]) => addContainer(x, y, 'chest', { vault: v.id, quality: C.vaultQuality }));
+    spots.forEach(([x, y]) => {
+      if (containerCells.some((c) => c[0] === x && c[1] === y)) return;
+      containerCells.push([x, y]);
+      addContainer(x, y, 'vault', { vault: v.id, quality: C.vaultQuality ?? 2 });
+    });
   }
   for (const b of rooms.breach) {
     const spots = [[b.x + 2, b.y + 2], [b.x + b.w - 3, b.y + b.h - 3]];
-    spots.forEach(([x, y]) => addContainer(x, y, rng.chance(C.breachChestChance) ? 'chest' : 'crate', { breach: b.id, quality: C.breachQuality }));
+    spots.forEach(([x, y]) => {
+      if (containerCells.some((c) => c[0] === x && c[1] === y)) return;
+      containerCells.push([x, y]);
+      addContainer(x, y, 'breach', { breach: b.id, quality: C.breachQuality ?? 1 });
+    });
   }
 
   const props = [];

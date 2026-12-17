@@ -34,32 +34,66 @@ const QUEST_HELPERS = {
   tombs: ['seal_plate', 'seal_plate', 'seal_plate', 'plaque'],
 };
 
-/** Infer roomType from editor preset name when missing. */
-export function inferRoomType(preset) {
-  if (preset.roomType) return preset.roomType;
+/** Special room types only valid in a given biome (editor name inference). */
+const SPECIAL_TYPE_BIOMES = {
+  ammo_depot: ['mines'],
+  collapsed_shaft: ['mines'],
+  foreman_office: ['mines'],
+  nest_chamber: ['roots'],
+  glowshroom_grotto: ['roots'],
+  overgrown_armory: ['roots'],
+  heart_tree: ['roots'],
+  crypt_candles: ['tombs'],
+  offering_altar: ['tombs'],
+  reliquary: ['tombs'],
+  power_switch: ['mines'],
+  seal_plate: ['tombs'],
+  plaque: ['tombs'],
+};
+
+/** Infer roomType from editor preset name when missing. biomeId scopes specials. */
+export function inferRoomType(preset, biomeId = null) {
+  if (preset.roomType) {
+    const allowed = SPECIAL_TYPE_BIOMES[preset.roomType];
+    if (biomeId && allowed && !allowed.includes(biomeId)) {
+      // Keep as weapon-eligible normal when a biome-locked special is used elsewhere.
+      if (preset.roomType === 'overgrown_armory' || preset.roomType === 'foreman_office') {
+        preset.weaponEligible = true;
+      }
+      return 'normal';
+    }
+    return preset.roomType;
+  }
   const n = String(preset.name || preset.id || '').toLowerCase();
   const rules = [
-    [/spawn|entrance/, 'spawn'],
-    [/waypoint|extract/, 'waypoint'],
-    [/hatch/, 'hatch'],
-    [/vault|locked/, 'vault'],
-    [/breach|break/, 'breach'],
-    [/boss|arena/, 'boss'],
-    [/ammo|depot/, 'ammo_depot'],
-    [/collapsed|shaft/, 'collapsed_shaft'],
-    [/foreman|office/, 'foreman_office'],
-    [/nest/, 'nest_chamber'],
-    [/glow|grotto/, 'glowshroom_grotto'],
-    [/armory|armoury/, 'overgrown_armory'],
-    [/heart|tree/, 'heart_tree'],
-    [/crypt|candle/, 'crypt_candles'],
-    [/offering|altar/, 'offering_altar'],
-    [/reliquary|relic/, 'reliquary'],
-    [/power|switch/, 'power_switch'],
-    [/seal|plate/, 'seal_plate'],
-    [/plaque|order/, 'plaque'],
+    [/spawn|entrance/, 'spawn', null],
+    [/waypoint|extract|lift/, 'waypoint', null],
+    [/hatch/, 'hatch', null],
+    [/vault|locked/, 'vault', null],
+    [/breach|break/, 'breach', null],
+    [/boss|arena/, 'boss', null],
+    [/ammo|depot/, 'ammo_depot', ['mines']],
+    [/collapsed|shaft/, 'collapsed_shaft', ['mines']],
+    [/foreman|office/, 'foreman_office', ['mines']],
+    [/nest/, 'nest_chamber', ['roots']],
+    [/glow|grotto/, 'glowshroom_grotto', ['roots']],
+    [/armory|armoury/, 'overgrown_armory', ['roots']],
+    [/heart|tree/, 'heart_tree', ['roots']],
+    [/crypt|candle/, 'crypt_candles', ['tombs']],
+    [/offering|altar/, 'offering_altar', ['tombs']],
+    [/reliquary|relic/, 'reliquary', ['tombs']],
+    [/power|switch/, 'power_switch', ['mines']],
+    [/seal|plate/, 'seal_plate', ['tombs']],
+    [/plaque|order/, 'plaque', ['tombs']],
   ];
-  for (const [re, type] of rules) if (re.test(n)) return type;
+  for (const [re, type, biomes] of rules) {
+    if (!re.test(n)) continue;
+    if (biomes && biomeId && !biomes.includes(biomeId)) {
+      if (type === 'overgrown_armory' || type === 'foreman_office') preset.weaponEligible = true;
+      return 'normal';
+    }
+    return type;
+  }
   return 'normal';
 }
 
@@ -154,26 +188,33 @@ function variantsFor(preset, rng) {
   return out;
 }
 
-function normalizePresetGrid(preset) {
-  const grid = preset.grid;
+function normalizePresetGrid(preset, biomeId = null) {
+  const copy = { ...preset };
+  const roomType = inferRoomType(copy, biomeId);
+  const withType = {
+    ...copy,
+    roomType,
+    weaponEligible: !!(copy.weaponEligible || copy.spots?.weaponEligible),
+  };
+  const grid = withType.grid;
   if (Array.isArray(grid) && !(grid.length && Array.isArray(grid[0]))) {
-    return normalizeTemplate({ ...preset, roomType: inferRoomType(preset) });
+    return normalizeTemplate(withType);
   }
   if (grid instanceof Uint8Array) {
-    return normalizeTemplate({ ...preset, grid: Array.from(grid), roomType: inferRoomType(preset) });
+    return normalizeTemplate({ ...withType, grid: Array.from(grid) });
   }
   if (grid && grid.encoding === 'rle-b64') {
     const bin = atob(grid.data);
-    const out = new Array(grid.length || (preset.w * preset.h));
+    const out = new Array(grid.length || (withType.w * withType.h));
     let o = 0;
     for (let i = 0; i + 1 < bin.length; i += 2) {
       const v = bin.charCodeAt(i);
       const n = bin.charCodeAt(i + 1);
       for (let k = 0; k < n && o < out.length; k++) out[o++] = v;
     }
-    return normalizeTemplate({ ...preset, grid: out, roomType: inferRoomType(preset) });
+    return normalizeTemplate({ ...withType, grid: out });
   }
-  return normalizeTemplate({ ...preset, roomType: inferRoomType(preset) });
+  return normalizeTemplate(withType);
 }
 
 function pickTemplate(type, biomeId, rng, usedIds) {
@@ -190,11 +231,15 @@ function pickTemplate(type, biomeId, rng, usedIds) {
  * Deterministic from seed. Editor presets merge into the template stamp pipeline.
  */
 export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, presets = [] }) {
-  const editorPresets = (presets || []).map(normalizePresetGrid);
-  const rng = new Rng(seed);
-  const W = biome.size;
-  const H = biome.size;
   const R = G.roomMode || {};
+  const targetRooms = Math.max(16, R.roomCount ?? 20);
+  const minNormals = Math.max(4, R.minNormalRooms ?? 6);
+  // Grow the map with room count so 30 rooms stay room+hallway, not open floor.
+  const mapScale = Math.max(1, 0.9 + targetRooms / 28);
+  const W = Math.round(biome.size * mapScale);
+  const H = Math.round(biome.size * mapScale);
+  const editorPresets = (presets || []).map((p) => normalizePresetGrid(p, biome.id));
+  const rng = new Rng(seed);
   const pad = Math.max(3, R.padding ?? 4);
   const grid = new Uint8Array(W * H);
   grid.fill(T.WALL);
@@ -254,7 +299,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       presetName: preset.name,
       roomType: meta.roomType || preset.roomType || 'normal',
       id: meta.id || `${preset.roomType || 'room'}_${placed.length}`,
-      weaponEligible: !!(spots.weaponEligible || meta.weaponEligible),
+      weaponEligible: !!(spots.weaponEligible || meta.weaponEligible || preset.weaponEligible),
       spots: {
         containers: (spots.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
         quest: (spots.quest || []).map((q) => ({ ...q, x: x + q.x, y: y + q.y })),
@@ -329,7 +374,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     placeWithVariants(tpl, { roomType: type });
   }
 
-  // Waypoint + hatch dedicated rooms
+  // Waypoint + hatch dedicated rooms (hatch never in spawn/waypoint/quest-reward)
   const wpTpl = editorPresets.find((p) => p.roomType === 'waypoint') || pickTemplate('waypoint', biome.id, rng, usedIds);
   placeWithVariants(wpTpl, { roomType: 'waypoint', id: 'waypoint_room' });
   const hatchInOther = rng.chance(0.35);
@@ -370,13 +415,13 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
-  // Normal / filler rooms up to roomCount
-  const targetRooms = R.roomCount ?? 12;
+  // Normal / filler rooms: hit targetRooms and guarantee minNormals
   const normalPool = [
     ...ROOM_TEMPLATES.filter((t) => t.roomType === 'normal' && (t.biomeWeights?.[biome.id] ?? 0) > 0),
   ];
+  const normalCount = () => placed.filter((p) => p.roomType === 'normal').length;
   let miss = 0;
-  while (placed.length < targetRooms && miss < 3) {
+  while ((placed.length < targetRooms || normalCount() < minNormals) && miss < 8) {
     const tpl = normalPool.length ? normalPool[rng.int(0, normalPool.length - 1)] : null;
     if (!tpl) break;
     if (placeWithVariants(tpl, { roomType: 'normal' })) miss = 0;
@@ -544,17 +589,25 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       rooms.boss = { cx: p.x + p.w / 2, cy: p.y + p.h / 2, r: Math.min(p.w, p.h) / 2 };
     }
     if (p.roomType === 'reliquary') {
-      // Outer jammed door on first doorway; inner vault marker in center
-      const d = p.doors[0];
-      if (d) {
+      // Jam EVERY doorway so the room can't be bypassed.
+      const cracks = [];
+      for (const d of p.doors) {
         grid[idx(d.wx, d.wy)] = T.CRACK;
         doorOpen[idx(d.wx, d.wy)] = 0;
+        cracks.push([d.wx, d.wy]);
+      }
+      if (!cracks.length) {
+        const dx = p.x + Math.floor(p.w / 2);
+        const dy = p.y + p.h - 1;
+        grid[idx(dx, dy)] = T.CRACK;
+        doorOpen[idx(dx, dy)] = 0;
+        cracks.push([dx, dy]);
       }
       rooms.breach.push({
         id: p.id + '_jam', x: p.x, y: p.y, w: p.w, h: p.h,
         cx: p.x + p.w / 2, cy: p.y + p.h / 2,
-        door: d ? [d.wx, d.wy] : [p.x, p.y],
-        side: [0, 1], kind: 'breach', cracks: d ? [[d.wx, d.wy]] : [],
+        door: cracks[0],
+        side: [0, 1], kind: 'breach', cracks,
         reliquary: true,
       });
     }
@@ -725,16 +778,17 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   let hatchCell = null;
-  if (hatchRoom) {
+  const hatchForbidden = new Set(['spawn', 'waypoint', 'foreman_office', 'heart_tree', 'reliquary', 'vault', 'breach', 'boss']);
+  if (hatchRoom && !hatchForbidden.has(hatchRoom.roomType)) {
     const qx = hatchRoom.spots.quest?.[0];
     hatchCell = qx ? [qx.x, qx.y] : [hatchRoom.x + Math.floor(hatchRoom.w / 2), hatchRoom.y + Math.floor(hatchRoom.h / 2)];
   } else {
-    const normals = placed.filter((p) => p.roomType === 'normal' || p.roomType === 'hatch');
-    const safe = placed.filter((p) => !['vault', 'breach', 'boss', 'reliquary'].includes(p.roomType));
+    // Prefer dedicated hatch room type, else normal rooms only.
+    const normals = placed.filter((p) => p.roomType === 'normal');
+    const hatchHosts = placed.filter((p) => p.roomType === 'hatch');
     const host = (normals.length ? rng.pick(normals) : null)
-      || (safe.length ? rng.pick(safe) : null)
-      || placed[0];
-    hatchCell = [host.x + Math.floor(host.w / 2), host.y + Math.floor(host.h / 2)];
+      || (hatchHosts.length ? rng.pick(hatchHosts) : null);
+    if (host) hatchCell = [host.x + Math.floor(host.w / 2), host.y + Math.floor(host.h / 2)];
   }
   if (hatchCell) {
     if (!reachable(hatchCell[0], hatchCell[1])) {
@@ -801,10 +855,30 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   let cid = 0;
   const containerCells = [];
 
-  function addContainer(x, y, kind, extra = {}) {
-    if (!inb(x, y) || isSolid(grid[idx(x, y)])) return;
+  // Quest data before containers so we can keep loot off quest interactables.
+  const quests = buildQuestData(biome.id, placed, rng);
+  const questCells = questReachSpots(quests);
+  for (const p of placed) {
+    if (['offering_altar', 'power_switch', 'seal_plate', 'plaque', 'heart_tree'].includes(p.roomType)) {
+      const q = p.spots?.quest?.[0];
+      questCells.push([q?.x ?? (p.x + Math.floor(p.w / 2)), q?.y ?? (p.y + Math.floor(p.h / 2))]);
+    }
+  }
+
+  function cellTaken(x, y) {
+    return containerCells.some((c) => c[0] === x && c[1] === y);
+  }
+  function nearQuest(x, y, minD = 2) {
+    return questCells.some(([qx, qy]) => (qx - x) ** 2 + (qy - y) ** 2 < minD * minD);
+  }
+  function addContainer(x, y, kind, extra = {}, opts = {}) {
+    if (!inb(x, y) || isSolid(grid[idx(x, y)])) return false;
+    if (cellTaken(x, y)) return false;
+    // Guaranteed quest-room caches may sit on quest markers; allow those explicitly.
+    if (!opts.allowQuest && nearQuest(x, y, 2)) return false;
     containers.push({ id: 'c' + cid++, x, y, kind, ...extra });
     containerCells.push([x, y]);
+    return true;
   }
 
   // Room-placed containers from spots
@@ -814,6 +888,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       continue;
     }
     if (p.roomType === 'vault') {
+      // Vault: vault caches only — never weapon racks.
       for (const s of (p.spots.containers || []).slice(0, 3)) addContainer(s.x, s.y, 'vault', { vault: p.id, quality: 2 });
       continue;
     }
@@ -823,36 +898,64 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
     if (p.roomType === 'reliquary') {
       const spots = p.spots.containers || [];
-      if (spots[0]) addContainer(spots[0].x, spots[0].y, 'vault', { vault: p.id, quality: 2, reliquaryMain: true });
-      if (spots[1]) addContainer(spots[1].x, spots[1].y, 'weapon', { reliquaryInner: true, sealed: true, quality: 3 });
-      else addContainer(p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2), 'weapon', { reliquaryInner: true, sealed: true, quality: 3 });
+      if (spots[0]) addContainer(spots[0].x, spots[0].y, 'vault', { vault: p.id, quality: 2, reliquaryMain: true }, { allowQuest: true });
+      // Guaranteed sealed inner weapon rack
+      if (spots[1]) addContainer(spots[1].x, spots[1].y, 'weapon', { reliquaryInner: true, sealed: true, quality: 3 }, { allowQuest: true });
+      else {
+        const cx = p.x + Math.floor(p.w / 2);
+        const cy = p.y + Math.floor(p.h / 2);
+        if (!addContainer(cx, cy, 'weapon', { reliquaryInner: true, sealed: true, quality: 3 }, { allowQuest: true })) {
+          addContainer(cx + 1, cy, 'weapon', { reliquaryInner: true, sealed: true, quality: 3 }, { allowQuest: true });
+        }
+      }
       continue;
     }
-    if (p.roomType === 'foreman_office' || p.roomType === 'overgrown_armory') {
-      // weapon-eligible; weapon roll later
+    if (p.roomType === 'overgrown_armory') {
+      // Guaranteed vine-locked weapon; skip generic spot fill for weapons
+      const spot = p.spots.containers?.[0];
+      const c = spot ? [spot.x, spot.y] : [p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2)];
+      addContainer(c[0], c[1], 'weapon', { vineLocked: true }, { allowQuest: true });
+      for (const s of (p.spots.containers || []).slice(1)) {
+        if (s.kind === 'weapon') continue;
+        addContainer(s.x, s.y, s.kind === 'ammo' ? 'ammo' : 'main_big');
+      }
+      continue;
     }
-    // BIG main containers in rooms
+    if (p.roomType === 'foreman_office') {
+      // Higher chance (not guaranteed) weapon — rolled later; place non-weapon spots now
+      for (const s of p.spots.containers || []) {
+        if (s.kind === 'weapon') continue;
+        addContainer(s.x, s.y, s.kind === 'ammo' ? 'ammo' : 'main_big');
+      }
+      continue;
+    }
+    // BIG main containers in rooms (no weapons from spots in vault/ammo_depot — already continued)
     for (const s of p.spots.containers || []) {
       if (s.kind === 'ammo') addContainer(s.x, s.y, 'ammo');
-      else if (s.kind === 'weapon') addContainer(s.x, s.y, 'weapon');
+      else if (s.kind === 'weapon') continue; // rare weapons placed below
       else addContainer(s.x, s.y, 'main_big');
     }
   }
 
-  // Ammo containers
+  // Ammo containers — fill to ~ammoPerMap across all biomes
   const ammoTarget = C.ammoPerMap ?? 3;
-  for (let i = containers.filter((c) => c.kind === 'ammo').length; i < ammoTarget; i++) {
-    const ammoRooms = placed.filter((p) => p.roomType === 'normal' || p.roomType === 'ammo_depot');
-    const room = (ammoRooms.length ? rng.pick(ammoRooms) : rng.pick(placed));
+  for (let tries = 0; containers.filter((c) => c.kind === 'ammo').length < ammoTarget && tries < 80; tries++) {
+    const ammoRooms = placed.filter((p) => ['normal', 'ammo_depot', 'crypt_candles', 'nest_chamber', 'foreman_office'].includes(p.roomType));
+    const room = (ammoRooms.length ? rng.pick(ammoRooms) : rng.pick(placed.filter((p) => p.roomType === 'normal')));
     if (!room) break;
-    const c = pickFloor((c) => farFrom(containerCells, C.minDist ?? 5)(c) && c[0] > room.x && c[0] < room.x + room.w && c[1] > room.y && c[1] < room.y + room.h, 80);
+    const c = pickFloor((c) => (
+      farFrom(containerCells, C.minDist ?? 4)(c)
+      && !nearQuest(c[0], c[1], 2)
+      && c[0] > room.x && c[0] < room.x + room.w
+      && c[1] > room.y && c[1] < room.y + room.h
+    ), 80) || pickFloor((c) => farFrom(containerCells, 3)(c) && !nearQuest(c[0], c[1], 2), 120, hallCells.length ? hallCells : floorCells);
     if (c) addContainer(c[0], c[1], 'ammo');
   }
 
   // SMALL mains in hallways only
   const smallTarget = C.mainSmallBase ?? 8;
   for (let i = 0; i < smallTarget; i++) {
-    const c = pickFloor((c) => farFrom(containerCells, C.minDist ?? 5)(c) && farFrom(spawns, 8)(c), 200, hallCells.length ? hallCells : floorCells);
+    const c = pickFloor((c) => farFrom(containerCells, C.minDist ?? 5)(c) && farFrom(spawns, 8)(c) && !nearQuest(c[0], c[1], 2), 200, hallCells.length ? hallCells : floorCells);
     if (c) addContainer(c[0], c[1], 'main_small');
   }
 
@@ -861,8 +964,10 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   for (let i = containers.filter((c) => c.kind === 'main_big').length; i < bigTarget; i++) {
     const roomsPool = placed.filter((p) => ['normal', 'foreman_office', 'nest_chamber', 'crypt_candles'].includes(p.roomType));
     const room = roomsPool.length ? rng.pick(roomsPool) : rng.pick(placed);
+    if (!room) break;
     const c = pickFloor((c) => (
       farFrom(containerCells, C.minDist ?? 5)(c)
+      && !nearQuest(c[0], c[1], 2)
       && c[0] > room.x && c[0] < room.x + room.w
       && c[1] > room.y && c[1] < room.y + room.h
       && roomMask[idx(c[0], c[1])]
@@ -870,20 +975,31 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (c) addContainer(c[0], c[1], 'main_big');
   }
 
-  // Weapon containers: eligible rooms only
-  const weaponChance = C.weaponChance ?? G.specialRoomChances?.chanceEach ?? 0.35;
-  for (const p of placed) {
-    const eligible = p.weaponEligible || ['foreman_office', 'overgrown_armory', 'reliquary'].includes(p.roomType);
-    if (!eligible) continue;
-    if (p.roomType === 'reliquary') continue; // already placed
-    if (!rng.chance(weaponChance) && p.roomType === 'normal') continue;
-    if (p.roomType === 'overgrown_armory' || p.roomType === 'foreman_office' || rng.chance(weaponChance)) {
-      const spot = p.spots.containers?.[0];
-      const c = spot ? [spot.x, spot.y] : [p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2)];
-      addContainer(c[0], c[1], 'weapon', {
-        vineLocked: p.roomType === 'overgrown_armory',
-      });
-    }
+  // Weapon containers: Armory + Reliquary already guaranteed above.
+  // Soft target ~0.3–0.6 extras/raid: at most one more (Foreman preferred).
+  const weaponChance = C.weaponChance ?? 0.12;
+  const foremanChance = C.foremanWeaponChance ?? 0.55;
+  const weaponCandidates = placed.filter((p) => (
+    p.roomType !== 'reliquary' && p.roomType !== 'overgrown_armory'
+    && p.roomType !== 'vault' && p.roomType !== 'ammo_depot'
+    && (p.roomType === 'foreman_office' || p.weaponEligible)
+  ));
+  weaponCandidates.sort((a, b) => (b.roomType === 'foreman_office' ? 1 : 0) - (a.roomType === 'foreman_office' ? 1 : 0));
+  let extraWeapons = 0;
+  for (const p of weaponCandidates) {
+    if (extraWeapons >= 1) break;
+    const chance = p.roomType === 'foreman_office' ? foremanChance : weaponChance;
+    if (!rng.chance(chance)) continue;
+    const freeSpot = (p.spots.containers || []).find((s) => !cellTaken(s.x, s.y));
+    const c = freeSpot
+      ? [freeSpot.x, freeSpot.y]
+      : pickFloor((cell) => (
+        !cellTaken(cell[0], cell[1])
+        && !nearQuest(cell[0], cell[1], 2)
+        && cell[0] > p.x && cell[0] < p.x + p.w
+        && cell[1] > p.y && cell[1] < p.y + p.h
+      ), 40) || [p.x + Math.floor(p.w / 2) + 1, p.y + Math.floor(p.h / 2)];
+    if (addContainer(c[0], c[1], 'weapon')) extraWeapons++;
   }
 
   // --- Props (no fake containers) ---
@@ -958,9 +1074,6 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
   if (rooms.boss) enemies.push({ id: 'boss', type: biome.boss, x: rooms.boss.cx, y: rooms.boss.cy, boss: true });
 
-  // --- Quest placement data ---
-  const quests = buildQuestData(biome.id, placed, rng);
-
   // Validate quest spots reachable; reconnect via door tunnels if needed
   seen = floodFrom(spawns[0][0], spawns[0][1]);
   for (const spot of questReachSpots(quests)) {
@@ -995,7 +1108,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       if (p.roomType === 'vault' && di === 0) {
         grid[idx(d.wx, d.wy)] = T.VAULT_DOOR;
         doorOpen[idx(d.wx, d.wy)] = 0;
-      } else if ((p.roomType === 'breach' || p.roomType === 'reliquary') && di === 0) {
+      } else if (p.roomType === 'breach' || p.roomType === 'reliquary') {
+        // All breach/reliquary doorways stay jammed.
         grid[idx(d.wx, d.wy)] = T.CRACK;
         doorOpen[idx(d.wx, d.wy)] = 0;
       } else {
@@ -1049,19 +1163,62 @@ function buildQuestData(biomeId, placed, rng) {
   if (biomeId === 'roots') {
     const heart = placed.find((p) => p.roomType === 'heart_tree');
     const nests = placed.filter((p) => p.roomType === 'nest_chamber');
+    const needed = 3;
     const pods = [];
-    for (const p of placed) {
-      if (p.roomType === 'normal' && rng.chance(0.25)) {
-        const q = p.spots?.quest?.[0] || { x: p.x + 2, y: p.y + 2 };
-        pods.push({ x: q.x, y: q.y, looted: false });
+    const usedRooms = new Set();
+    const podAt = (p, ox = 0, oy = 0) => {
+      const q = p.spots?.quest?.[0];
+      if (q) return { x: q.x, y: q.y, looted: false };
+      return {
+        x: Math.min(p.x + p.w - 2, Math.max(p.x + 1, p.x + 2 + ox)),
+        y: Math.min(p.y + p.h - 2, Math.max(p.y + 1, p.y + 2 + oy)),
+        looted: false,
+      };
+    };
+    // Prefer distinct normal rooms
+    const normals = placed.filter((p) => p.roomType === 'normal');
+    rng.shuffle(normals);
+    for (const p of normals) {
+      if (pods.length >= needed) break;
+      if (usedRooms.has(p.id)) continue;
+      usedRooms.add(p.id);
+      pods.push(podAt(p));
+    }
+    // Extra chance pods in leftover normals
+    for (const p of normals) {
+      if (usedRooms.has(p.id)) continue;
+      if (rng.chance(0.2)) {
+        usedRooms.add(p.id);
+        pods.push(podAt(p));
       }
+    }
+    // Fill from nest / other rooms / hallways-adjacent fallbacks
+    const fillers = placed.filter((p) => !['spawn', 'waypoint', 'heart_tree', 'vault', 'breach', 'boss'].includes(p.roomType) && !usedRooms.has(p.id));
+    rng.shuffle(fillers);
+    for (const p of fillers) {
+      if (pods.length >= needed) break;
+      usedRooms.add(p.id);
+      pods.push(podAt(p));
+    }
+    // Last resort: offset around heart room so we still hit ≥3
+    while (pods.length < needed && heart) {
+      const i = pods.length;
+      pods.push({
+        x: heart.x + 1 + (i % 3),
+        y: heart.y + 1 + Math.floor(i / 3),
+        looted: false,
+      });
+    }
+    while (pods.length < needed && placed[0]) {
+      const p = placed[pods.length % placed.length];
+      pods.push(podAt(p, pods.length, pods.length));
     }
     return {
       id: 'roots_heart',
       title: 'Feed the Heart',
-      steps: 3,
+      steps: needed,
       progress: 0,
-      seedsNeeded: 3,
+      seedsNeeded: needed,
       planted: 0,
       heartTree: heart
         ? { x: heart.spots?.quest?.[0]?.x ?? (heart.x + Math.floor(heart.w / 2)), y: heart.spots?.quest?.[0]?.y ?? (heart.y + Math.floor(heart.h / 2)) }
@@ -1109,5 +1266,6 @@ function questReachSpots(quests) {
   for (const s of quests.seals || []) out.push([s.x, s.y]);
   if (quests.plaque) out.push([quests.plaque.x, quests.plaque.y]);
   if (quests.reliquaryInner) out.push([quests.reliquaryInner.x, quests.reliquaryInner.y]);
+  for (const p of quests.pods || []) out.push([p.x, p.y]);
   return out;
 }

@@ -6,14 +6,15 @@ export const GEN_DEFAULTS = {
   // 'caves' reproduces the original CA generator. 'rooms' uses preset + filler rooms.
   mode: 'rooms',
   roomMode: {
-    // Keep defaults sparse enough that rooms stay visually distinct (solid rock between them).
-    roomCount: 12,
+    // Enough slots for specials/quest helpers + ≥6 normal rooms.
+    roomCount: 20,
+    minNormalRooms: 6,
     padding: 4,
     placeTries: 240,
     fillerWMin: 5,
-    fillerWMax: 9,
+    fillerWMax: 16,
     fillerHMin: 5,
-    fillerHMax: 8,
+    fillerHMax: 12,
     // Desired hallway tile width (full width). rooms.js currently reads corridorW* as carve radius
     // (diameter ≈ 2*r+1), so corridorW 1 → width 3 until generators map hallwayWidth → radius.
     hallwayWidthMin: 2,
@@ -108,7 +109,9 @@ export const GEN_DEFAULTS = {
     ammoPerMap: 3,
     mainSmallBase: 8,
     mainBigBase: 10,
-    weaponChance: 0.35,
+    // Soft target: ~0.3–0.6 weapon racks per raid outside guaranteed spots.
+    weaponChance: 0.12,
+    foremanWeaponChance: 0.55,
     minDist: 5,
     minTaken: 4,
     openMin: 0.5,

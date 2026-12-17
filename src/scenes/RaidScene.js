@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, CREDIT } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, CREDIT, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
 import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
@@ -10,14 +10,13 @@ import { sfx } from '../systems/sfx.js';
 import { Inventory } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
-import { ITEMS, itemName, makeItem, magicStats } from '../data/items.js';
+import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
 import { RULES } from '../data/rules.js';
 import { createQuestState, questHudText, applyQuestEvent, serializeQuest, applyQuestSnapshot } from '../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
-import { EDITOR } from '../config.js';
 import { Player } from '../entities/Player.js';
 import { RemotePlayer } from '../entities/RemotePlayer.js';
 import { Enemy } from '../entities/Enemy.js';
@@ -26,10 +25,9 @@ import { Hud } from '../ui/hud.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
-import { h, btn, ui, modal } from '../ui/dom.js';
+import { h, btn, ui, modal, itemSlot } from '../ui/dom.js';
 import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
-import { DEBUG } from '../config.js';
 
 const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
 const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
@@ -144,6 +142,7 @@ export default class RaidScene extends Phaser.Scene {
     this.buildNet();
     this.computeMiasmaDistances();
     this.initSpecialRooms();
+    this.buildQuestSprites();
 
     document.activeElement?.blur?.();
     this.hud.message(`${this.biome.name}`, 'big');
@@ -375,7 +374,15 @@ export default class RaidScene extends Phaser.Scene {
 
   buildEnemies() {
     this.enemyGroup = this.physics.add.group();
-    for (const e of this.level.enemies) this.addEnemy({ id: e.id, type: e.type, x: e.x * TILE + 8, y: e.y * TILE + 8 });
+    const nestIds = new Set(this.quest?.nestRoomIds || []);
+    const nestRooms = (this.level.placedRooms || []).filter((r) => nestIds.has(r.id) || r.type === 'nest_chamber' || r.roomType === 'nest_chamber');
+    for (const e of this.level.enemies) {
+      let nest = !!e.nest;
+      if (!nest && nestRooms.length) {
+        nest = nestRooms.some((r) => e.x >= r.x && e.x < r.x + r.w && e.y >= r.y && e.y < r.y + r.h);
+      }
+      this.addEnemy({ id: e.id, type: e.type, x: e.x * TILE + 8, y: e.y * TILE + 8, nest });
+    }
     this.physics.add.collider(this.enemyGroup, this.ground);
     this.physics.add.collider(this.enemyGroup, this.propGroup);
     this.physics.add.collider(this.enemyGroup, this.enemyGroup);
@@ -406,7 +413,7 @@ export default class RaidScene extends Phaser.Scene {
       if (e.type === 'lift') continue;
       const x = e.x * TILE + 8;
       const y = e.y * TILE + 8;
-      const tex = e.type === 'waypoint' ? 'lift' : 'hatch';
+      const tex = e.type === 'waypoint' ? 'waypoint' : 'hatch';
       const sprite = this.add.image(x, y, tex).setDepth(2);
       this.extractPoints.push({ id: e.id, type: e.type, tx: e.x, ty: e.y, x, y, sprite, active: false, timer: 0, used: false, waveT: 0 });
     }
@@ -421,6 +428,85 @@ export default class RaidScene extends Phaser.Scene {
       telegraphing: false,
     }));
     this.specialFlashGfx = this.add.graphics().setDepth(3100);
+  }
+
+  buildQuestSprites() {
+    this.questSprites = { switches: new Map(), seals: new Map(), pods: new Map(), tree: null, plaque: null, altar: null };
+    const q = this.quest;
+    if (q?.switches) {
+      for (const sw of q.switches) {
+        const wx = sw.x * TILE + 8;
+        const wy = sw.y * TILE + 8;
+        const sprite = this.add.image(wx, wy, sw.on ? 'power_switch_on' : 'power_switch_off').setDepth(wy + 2);
+        this.questSprites.switches.set(sw.id, sprite);
+      }
+    }
+    if (q?.heartTree) {
+      const wx = q.heartTree.x * TILE + 8;
+      const wy = q.heartTree.y * TILE + 8;
+      this.questSprites.tree = this.add.image(wx, wy, q.bloomed ? 'heart_tree_bloom' : 'heart_tree').setDepth(wy + 2);
+    }
+    if (q?.pods) {
+      for (let i = 0; i < q.pods.length; i++) {
+        const pod = q.pods[i];
+        if (pod.looted) continue;
+        const wx = pod.x * TILE + 8;
+        const wy = pod.y * TILE + 8;
+        const sprite = this.add.image(wx, wy, 'seed_pod').setDepth(wy + 2);
+        this.questSprites.pods.set(i, sprite);
+      }
+    }
+    if (q?.seals) {
+      for (const seal of q.seals) {
+        const wx = seal.x * TILE + 8;
+        const wy = seal.y * TILE + 8;
+        const sprite = this.add.image(wx, wy, seal.lit ? 'seal_plate_lit' : 'seal_plate').setDepth(wy + 2);
+        const glyph = this.add.text(wx, wy - 10, SEAL_GLYPHS[seal.symbol] || '?', {
+          fontFamily: 'monospace', fontSize: '10px', color: '#f0e6ff', stroke: '#000', strokeThickness: 3,
+        }).setOrigin(0.5).setDepth(wy + 3);
+        this.questSprites.seals.set(seal.id, { sprite, glyph });
+      }
+    }
+    if (q?.plaque) {
+      const wx = q.plaque.x * TILE + 8;
+      const wy = q.plaque.y * TILE + 8;
+      this.questSprites.plaque = this.add.image(wx, wy, 'plaque').setDepth(wy + 2);
+    }
+    const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
+    if (altar) {
+      const wx = (altar.x + altar.w / 2) * TILE;
+      const wy = (altar.y + altar.h / 2) * TILE;
+      this.questSprites.altar = this.add.image(wx, wy, 'offering_altar').setDepth(wy + 2);
+    }
+    // Mines ore cart / elevator visual at foreman reward spot
+    if (q?.rewardSpot) {
+      const wx = q.rewardSpot.x * TILE + 8;
+      const wy = q.rewardSpot.y * TILE + 8;
+      this.questSprites.oreLift = this.add.image(wx, wy, 'waypoint').setDepth(wy + 1).setTint(0xc08a3a);
+    }
+  }
+
+  refreshQuestSprites() {
+    const q = this.quest;
+    if (!this.questSprites || !q) return;
+    for (const sw of q.switches || []) {
+      const sp = this.questSprites.switches.get(sw.id);
+      if (sp) sp.setTexture(sw.on ? 'power_switch_on' : 'power_switch_off');
+    }
+    if (this.questSprites.tree && q.heartTree) {
+      this.questSprites.tree.setTexture(q.bloomed ? 'heart_tree_bloom' : 'heart_tree');
+    }
+    for (const [i, sp] of this.questSprites.pods) {
+      const pod = q.pods?.[i];
+      if (!pod || pod.looted) {
+        sp.destroy();
+        this.questSprites.pods.delete(i);
+      }
+    }
+    for (const seal of q.seals || []) {
+      const entry = this.questSprites.seals.get(seal.id);
+      if (entry) entry.sprite.setTexture(seal.lit ? 'seal_plate_lit' : 'seal_plate');
+    }
   }
 
   buildHud() {
@@ -851,6 +937,13 @@ export default class RaidScene extends Phaser.Scene {
       const drop = rollEnemyDrop(this.hostRng, e.type, { luck, biome: this.biome, materialsMul: killer?.stats?.materialsMul || 1 });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
       if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
+      // Nest enemies can drop Heart Seeds (Roots quest).
+      if (e.nest && this.quest?.id === 'roots_heart') {
+        const chance = RULES.quests?.nestSeedDropChance ?? 0.35;
+        if (this.hostRng.chance(chance)) {
+          this.spawnPickup({ x: e.x, y: e.y - 8, item: makeItem('quest_heart_seed') });
+        }
+      }
     }
     this.killEnemyVisual(e, from, element);
   }
@@ -1550,7 +1643,7 @@ export default class RaidScene extends Phaser.Scene {
     const me = this.me;
     const r = e.type === 'waypoint' ? (RULES.extract.radiusWaypoint ?? 26) : (RULES.extract.radiusHatch ?? 20);
     if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < r) {
-      this.extractLocal(e.type === 'waypoint' ? 'waypoint lift' : 'escape hatch');
+      this.extractLocal(e.type === 'waypoint' ? 'Waypoint' : 'escape hatch');
     }
   }
 
@@ -1876,8 +1969,35 @@ export default class RaidScene extends Phaser.Scene {
     let action = null;
     let holdTime = 0;
     let holdUsesInteract = true;
+    // Quest objects win the E prompt over nearby containers.
+    {
+      const qPrompt = this.questPrompt(near);
+      if (qPrompt) {
+        prompt = qPrompt.prompt;
+        action = qPrompt.action;
+        holdTime = qPrompt.holdTime || 0;
+      }
+    }
+    // offering altar (picker)
+    if (!action) {
+      const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
+      if (altar) {
+        const ax = (altar.x + altar.w / 2) * TILE;
+        const ay = (altar.y + altar.h / 2) * TILE;
+        if (near(ax, ay, 28)) {
+          if (this.altarUsed) {
+            prompt = '<b>Offering Altar</b> · already accepted an offering this raid';
+          } else if (!me.inv.bag.length) {
+            prompt = 'Empty altar · put an offering in your <b>bag</b>';
+          } else {
+            prompt = 'Press <b>E</b> to choose an offering';
+            action = () => this.openAltarPicker();
+          }
+        }
+      }
+    }
     // containers
-    for (const c of this.containers.values()) {
+    if (!action) for (const c of this.containers.values()) {
       if (c.opened || !near(c.wx, c.wy, Ix.radiusDefault ?? 26)) continue;
       if (c.sealed) {
         prompt = '<b>Sealed reliquary</b> · light the seals first';
@@ -1928,46 +2048,6 @@ export default class RaidScene extends Phaser.Scene {
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
-    // quest interactions
-    if (!action) {
-      const qPrompt = this.questPrompt(near);
-      if (qPrompt) {
-        prompt = qPrompt.prompt;
-        action = qPrompt.action;
-        holdTime = qPrompt.holdTime || 0;
-      }
-    }
-    // offering altar (one offering per raid; reward scales with stack sell value)
-    if (!action) {
-      const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
-      if (altar) {
-        const ax = (altar.x + altar.w / 2) * TILE;
-        const ay = (altar.y + altar.h / 2) * TILE;
-        if (near(ax, ay, 28)) {
-          if (this.altarUsed) {
-            prompt = '<b>Offering Altar</b> · already accepted an offering this raid';
-          } else {
-            const offer = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
-            if (!offer) prompt = 'Empty altar · bring an offering';
-            else {
-              const sell = offeringSellValue(offer);
-              const band = offeringQualityBand(sell);
-              const qty = Math.max(1, offer.qty | 0);
-              prompt = `Press <b>E</b> to offer ${itemName(offer)}${qty > 1 ? ` ×${qty}` : ''} · <b>${band}</b> (${sell}₡)`;
-              action = () => {
-                const it = me.inv.bag[0] || me.inv.allItems().find((i) => !['key_vault', 'key_hatch', 'quest_heart_seed'].includes(i.id));
-                if (!it || this.altarUsed) return;
-                const sellValue = offeringSellValue(it);
-                const q = Math.max(1, it.qty | 0);
-                me.inv.removeUid(it.uid, q);
-                if (this.raidInv.open) this.raidInv.render();
-                this.req('altar', { sellValue }, () => this.offerAtAltar(this.myId, sellValue));
-              };
-            }
-          }
-        }
-      }
-    }
     // extraction
     if (!action) for (const e of this.extractPoints) {
       const rad = e.type === 'waypoint' ? (Ex.radiusWaypoint ?? 26) : (Ex.radiusHatch ?? 20);
@@ -1979,7 +2059,7 @@ export default class RaidScene extends Phaser.Scene {
           prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>E</b> to extract`;
           action = () => this.extractLocal('escape hatch');
         } else {
-          prompt = `<b>Waypoint lift</b> · stay in the zone · ${left.toFixed(1)}s`;
+          prompt = `<b>Waypoint</b> · stay in the zone · ${left.toFixed(1)}s`;
         }
         break;
       }
@@ -1989,7 +2069,7 @@ export default class RaidScene extends Phaser.Scene {
         prompt = hasKey ? 'Hold <b>E</b> to open the hatch (uses a hatch key)' : '<b>Escape hatch</b> · needs a hatch key';
         if (hasKey) action = () => this.tryActivateHatch(e);
       } else {
-        prompt = 'Press <b>E</b> to call the waypoint lift (long, loud)';
+        prompt = 'Press <b>E</b> to call the Waypoint (long, loud)';
         action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
       }
       break;
@@ -2158,6 +2238,7 @@ export default class RaidScene extends Phaser.Scene {
 
   applyQuestResult(result, from = this.myId) {
     if (!result) return;
+    this.refreshQuestSprites();
     for (const msg of result.messages || []) {
       this.hud.log(msg);
       this.ev('log', { text: msg });
@@ -2189,6 +2270,7 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   onQuestVisualsFromSnap() {
+    this.refreshQuestSprites();
     if (this.quest?.vaultUnlocked || this.quest?.complete) {
       for (const c of this.containers.values()) {
         if (c.sealed && (c.reliquaryInner || this.quest.vaultUnlocked)) {
@@ -2205,8 +2287,7 @@ export default class RaidScene extends Phaser.Scene {
     const id = rc.id || `qc${this.spawnCounter++}`;
     if (this.containers.has(id)) return;
     let kind = rc.kind || 'main_big';
-    if (kind === 'chest') kind = 'main_big';
-    if (kind === 'crate') kind = 'main_small';
+    if (kind === 'chest' || kind === 'crate') kind = 'main_big';
     const wx = rc.x * TILE + 8;
     const wy = rc.y * TILE + 8;
     const tex = this.containerTex(kind);
@@ -2234,6 +2315,54 @@ export default class RaidScene extends Phaser.Scene {
     this.attachContainerGlint(entry);
     this.fx.particles(wx, wy, { count: 10, color: 0xffd35a, speed: 40, life: 400 });
     if (!fromNet && this.isAuthority) this.ev('questCont', { c: { id, x: rc.x, y: rc.y, kind, quality: entry.quality, items: rc.items, bonusItems: rc.bonusItems } });
+  }
+
+  openAltarPicker() {
+    if (this.altarPicker || this.altarUsed) return;
+    const me = this.me;
+    const items = [...me.inv.bag];
+    if (!items.length) {
+      this.hud.message('Nothing in your bag to offer', 'red');
+      return;
+    }
+    const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '280px', overflow: 'auto' } });
+    for (const it of items) {
+      const def = itemDef(it);
+      const sell = offeringSellValue(it);
+      const band = offeringQualityBand(sell);
+      const qty = Math.max(1, it.qty | 0);
+      const row = h('button.btn', {
+        style: { display: 'flex', alignItems: 'center', gap: '8px', textAlign: 'left', width: '100%' },
+        onClick: () => {
+          root.remove();
+          this.altarPicker = null;
+          if (this.altarUsed) return;
+          const live = me.inv.bag.find((b) => b.uid === it.uid);
+          if (!live) {
+            this.hud.message('That item is gone', 'red');
+            return;
+          }
+          const sellValue = offeringSellValue(live);
+          const q = Math.max(1, live.qty | 0);
+          me.inv.removeUid(live.uid, q);
+          if (this.raidInv.open) this.raidInv.render();
+          this.req('altar', { sellValue }, () => this.offerAtAltar(this.myId, sellValue));
+        },
+      },
+      itemSlot(it, { big: false }),
+      h('div', { style: { flex: 1 } },
+        h('div', { style: { color: TIER_COLORS[def?.tier] || '#ddd' } }, itemName(it), qty > 1 ? ` ×${qty}` : ''),
+        h('div.muted', { style: { fontSize: '12px' } }, `${def?.tier || '?'} · ${band} · ${sell}₡`),
+      ));
+      list.appendChild(row);
+    }
+    const root = modal('Choose an offering', [
+      h('p.muted', 'Spends the whole stack. Equipped gear is not listed — only bag items.'),
+      list,
+    ], [
+      ['Cancel', () => { this.altarPicker = null; }],
+    ]);
+    this.altarPicker = root;
   }
 
   offerAtAltar(by = this.myId, sellValue = 0) {
@@ -2473,6 +2602,15 @@ export default class RaidScene extends Phaser.Scene {
           this.cavein(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d);
         }
       }
+    }
+    const hatchLeft = this.hatchOpenUntil > t ? this.hatchOpenUntil - t : 0;
+    if (hatchLeft > 0) {
+      const miasma = this.hazardLevel ? `Miasma ${this.hazardLevel} · ` : '';
+      this.hazardText = `${miasma}HATCH OPEN ${hatchLeft.toFixed(1)}s`;
+    } else if (this.hazardLevel) {
+      this.hazardText = `Miasma level ${this.hazardLevel}`;
+    } else {
+      this.hazardText = '';
     }
     if (t > RULES.raid.darkWarnFrom && t < RULES.raid.darkEndAt) this.objectiveText = `The dark closes in: ${Math.ceil(RULES.raid.darkEndAt - t)}s`;
     else this.objectiveText = questHudText(this.quest) || '';
