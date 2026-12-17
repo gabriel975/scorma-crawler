@@ -1047,15 +1047,8 @@ export default class RaidScene extends Phaser.Scene {
     me.kills++;
     me.xp += Math.round(xp * me.stats.xpMul);
     const d = save.data;
-    const first = !d.codex[type];
-    d.codex[type] = (d.codex[type] || 0) + 1;
     d.stats.kills++;
     save.commit();
-    if (first) {
-      this.hud.message(`Added to Codex: ${enemyDef(type).name}`, 'codex');
-      sfx.play('codex');
-      (this.codexNew ||= []).push(enemyDef(type).name);
-    }
   }
 
   hurtPlayer(p, amount, opts = {}) {
@@ -3058,7 +3051,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (levels) sfx.play('levelup');
     save.commit();
-    const result = { outcome, biome: this.biome, kills: me.kills, credits: me.credits, xp: gained, levelsGained: levels, keptItems, lostItems: lostItems.filter((i) => !i.loaner), time: this.time_, extractType: win ? detail : null, cause: win ? null : detail, loreFound: this.loreFound || 0, codexNew: this.codexNew || [], multiplayer: !!this.net };
+    const result = { outcome, biome: this.biome, kills: me.kills, credits: me.credits, xp: gained, levelsGained: levels, keptItems, lostItems: lostItems.filter((i) => !i.loaner), time: this.time_, extractType: win ? detail : null, cause: win ? null : detail, loreFound: this.loreFound || 0, multiplayer: !!this.net };
     if (this.net && this.isAuthority && [...this.remote.values()].some((r) => !r.dead && !r.extracted)) {
       // Keep hosting for the others; the result overlay sits on top.
       this.hostSpectating = true;

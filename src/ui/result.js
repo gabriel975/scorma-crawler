@@ -1,7 +1,7 @@
 import { h, btn, overlayRoot, itemSlot } from './dom.js';
 import { app } from '../app.js';
 
-// result: { outcome: 'extracted' | 'died', biome, kills, credits, xp, levelsGained, keptItems, lostItems, time, loreFound, codexNew, multiplayer }
+// result: { outcome: 'extracted' | 'died', biome, kills, credits, xp, levelsGained, keptItems, lostItems, time, loreFound, multiplayer }
 export function showResult(r) {
   const root = overlayRoot('scanlines');
   const panel = h('div.panel.result');
@@ -15,7 +15,6 @@ export function showResult(r) {
     h('div', h('b', `+${r.xp}`), h('span', 'xp')),
   ));
   if (r.levelsGained > 0) panel.appendChild(h('div.center.gold', `LEVEL UP! +${r.levelsGained} attribute point${r.levelsGained > 1 ? 's' : ''} to spend.`));
-  if (r.codexNew?.length) panel.appendChild(h('div.center.green.small', `Codex: ${r.codexNew.join(', ')}`));
   if (r.loreFound) panel.appendChild(h('div.center.small', { style: { color: '#c9a26a' } }, `${r.loreFound} journal page${r.loreFound > 1 ? 's' : ''} added to the Field Journal.`));
   if (win) {
     panel.appendChild(h('h3.mt', `Brought home (${r.keptItems.length})`));

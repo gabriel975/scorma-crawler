@@ -1,5 +1,6 @@
 import { SAVE_KEY } from '../config.js';
 import { RULES } from '../data/rules.js';
+import { SKILL_TREE_VER, migrateSkillTree } from '../data/attributes.js';
 
 function defaults() {
   return {
@@ -10,6 +11,7 @@ function defaults() {
     level: 1,
     attrPoints: 0,
     attrNodes: ['core'],
+    skillTreeVer: SKILL_TREE_VER,
     // Everything you own that is not currently equipped.
     stash: [],
     // What you take into the next raid.
@@ -25,7 +27,6 @@ function defaults() {
       bag: [],
     },
     freeKit: false,
-    codex: {}, // enemyType -> kills
     lore: [], // lore ids found
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
     settings: { sound: true, shake: true },
@@ -49,7 +50,9 @@ class Save {
         this.data.loadout = { ...defaults().loadout, ...(parsed.loadout || {}) };
         this.data.stats = { ...defaults().stats, ...(parsed.stats || {}) };
         this.data.settings = { ...defaults().settings, ...(parsed.settings || {}) };
+        delete this.data.codex; // Codex removed — drop legacy field
         if (!Array.isArray(this.data.attrNodes) || !this.data.attrNodes.includes('core')) this.data.attrNodes = ['core'];
+        migrateSkillTree(this.data);
       }
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);

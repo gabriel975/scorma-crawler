@@ -6,12 +6,11 @@ import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inve
 import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType } from '../data/items.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
-import { NODES, EDGES, BRANCHES, canUnlock, describeStats, sumStats, xpForLevel, resetCost, STAT_INFO } from '../data/attributes.js';
-import { ENEMIES, BOSSES, FAMILIES } from '../data/enemies.js';
+import { NODES, EDGES, BRANCHES, canUnlock, describeStats, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
-import { iconUrl, spriteUrl, ENEMY_SPRITES } from '../gen/textures.js';
+import { iconUrl } from '../gen/textures.js';
 import { Rng, randomSeed } from '../systems/rng.js';
 import { showHelp, showSettings } from './menu.js';
 import { createNet, clearNet, net as liveNet } from '../net/net.js';
@@ -50,8 +49,9 @@ class StashScreen {
     this.d = save.data;
     this.inv = this.makeInventory();
     this.selectedRecipe = null;
-    this.selectedNode = null;
-    this.journalSel = { kind: 'codex', id: Object.keys(ENEMIES)[0] };
+    this.selectedNode = 'core';
+    this.journalSel = { kind: 'lore', id: LORE[0]?.id || null };
+    this.treeCam = null; // { x, y, z } — set on first Skill Tree render
     this.biome = 'mines';
     this.joinCode = '';
     this.profileOpen = false;
@@ -758,34 +758,51 @@ class StashScreen {
   // ------------------------------------------------------------ Attributes
   renderAttributes(body) {
     body.style.gridTemplateColumns = '1fr 320px';
-    const main = h('div', { style: { position: 'relative', minHeight: 0, overflow: 'hidden' } });
+    const main = h('div.tree-stage');
     const side = h('div.stash-side');
     body.append(main, side);
     const active = this.d.attrNodes;
+    const bounds = treeBounds();
+    const pad = 80;
+    const worldW = Math.max(bounds.width + pad * 2, 400);
+    const worldH = Math.max(bounds.height + pad * 2, 400);
+
+    if (!this.treeCam) {
+      // Fit the full tree in the panel, centered on the root.
+      const fit = Math.min(900 / worldW, 700 / worldH, 1);
+      this.treeCam = { x: 0, y: 0, z: fit * 0.92 };
+    }
+    const cam = this.treeCam;
+
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('class', 'tree-svg');
-    const size = 720;
-    svg.setAttribute('viewBox', `${-size / 2} ${-size / 2} ${size} ${size}`);
-    // branch labels
-    for (const [id, b] of Object.entries(BRANCHES)) {
+    svg.setAttribute('viewBox', `${-worldW / 2} ${-worldH / 2} ${worldW} ${worldH}`);
+    const rootG = document.createElementNS(ns, 'g');
+    rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+
+    for (const [, b] of Object.entries(BRANCHES)) {
       const t = document.createElementNS(ns, 'text');
       const a = (b.angle * Math.PI) / 180;
-      t.setAttribute('x', Math.cos(a) * 330);
-      t.setAttribute('y', Math.sin(a) * 330 + 4);
+      const br = Math.max(bounds.width, bounds.height) * 0.52;
+      t.setAttribute('x', Math.cos(a) * br);
+      t.setAttribute('y', Math.sin(a) * br + 4);
       t.setAttribute('text-anchor', 'middle');
       t.setAttribute('fill', b.color);
-      t.setAttribute('font-size', '13');
-      t.setAttribute('letter-spacing', '3');
+      t.setAttribute('font-size', '11');
+      t.setAttribute('letter-spacing', '2');
+      t.setAttribute('class', 'branch-label');
       t.textContent = b.name.toUpperCase();
-      svg.appendChild(t);
+      rootG.appendChild(t);
     }
     for (const [a, b] of EDGES) {
+      const na = NODES[a]; const nb = NODES[b];
+      if (!na || !nb) continue;
       const l = document.createElementNS(ns, 'line');
-      l.setAttribute('x1', NODES[a].x); l.setAttribute('y1', NODES[a].y);
-      l.setAttribute('x2', NODES[b].x); l.setAttribute('y2', NODES[b].y);
+      l.setAttribute('x1', na.x); l.setAttribute('y1', na.y);
+      l.setAttribute('x2', nb.x); l.setAttribute('y2', nb.y);
       l.setAttribute('class', 'edge' + (active.includes(a) && active.includes(b) ? ' lit' : ''));
-      svg.appendChild(l);
+      rootG.appendChild(l);
     }
     for (const n of Object.values(NODES)) {
       const g = document.createElementNS(ns, 'g');
@@ -794,28 +811,80 @@ class StashScreen {
       g.setAttribute('class', `node ${isActive ? 'active' : avail ? 'available' : 'locked'}${n.key ? ' key' : ''}`);
       const c = document.createElementNS(ns, 'circle');
       c.setAttribute('cx', n.x); c.setAttribute('cy', n.y);
-      c.setAttribute('r', n.id === 'core' ? 14 : n.key ? 13 : 10);
+      c.setAttribute('r', n.id === 'core' ? 12 : n.key ? 9 : 7);
       const col = n.branch ? BRANCHES[n.branch].color : '#ffd35a';
       c.setAttribute('stroke', isActive ? '#fff' : avail ? col : '#3a3546');
       if (n.mix) c.setAttribute('stroke-dasharray', '3 2');
       g.appendChild(c);
       if (this.selectedNode === n.id) {
         const sel = document.createElementNS(ns, 'circle');
-        sel.setAttribute('cx', n.x); sel.setAttribute('cy', n.y); sel.setAttribute('r', 18);
-        sel.setAttribute('fill', 'none'); sel.setAttribute('stroke', '#fff'); sel.setAttribute('stroke-dasharray', '4 3');
+        sel.setAttribute('cx', n.x); sel.setAttribute('cy', n.y); sel.setAttribute('r', 14);
+        sel.setAttribute('fill', 'none'); sel.setAttribute('stroke', '#fff'); sel.setAttribute('stroke-dasharray', '3 2');
         g.appendChild(sel);
       }
+      // Short label, offset radially so labels do not sit on the node or each other.
+      const ang = Math.atan2(n.y, n.x) || -Math.PI / 2;
+      const lx = n.x + Math.cos(ang) * 14;
+      const ly = n.y + Math.sin(ang) * 14;
       const t = document.createElementNS(ns, 'text');
-      t.setAttribute('x', n.x); t.setAttribute('y', n.y + 22);
-      t.textContent = n.name;
+      t.setAttribute('x', lx);
+      t.setAttribute('y', ly);
+      t.setAttribute('dominant-baseline', 'middle');
+      t.textContent = n.short || n.name;
       g.appendChild(t);
-      g.addEventListener('click', () => { this.selectedNode = n.id; sfx.play('ui'); this.render(); });
-      svg.appendChild(g);
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.selectedNode = n.id;
+        sfx.play('ui');
+        this.render();
+      });
+      rootG.appendChild(g);
     }
+    svg.appendChild(rootG);
     main.appendChild(svg);
-    main.appendChild(h('div', { style: { position: 'absolute', left: '14px', top: '10px' } }, h('h2', 'Attribute Tree'), h('div.small.muted', 'Click a node connected to an active one. One point each, one-and-done.'), h('div.gold.mt', `${this.d.attrPoints} point${this.d.attrPoints === 1 ? '' : 's'} available`)));
+
+    // Pan (drag) + zoom (wheel). Re-render only the transform when possible via direct DOM, but full render is fine.
+    let dragging = false;
+    let lastX = 0; let lastY = 0;
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      lastX = e.clientX; lastY = e.clientY;
+      svg.classList.add('panning');
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      const rect = svg.getBoundingClientRect();
+      const sx = worldW / rect.width;
+      const sy = worldH / rect.height;
+      cam.x += dx * sx;
+      cam.y += dy * sy;
+      rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+    });
+    const endDrag = () => { dragging = false; svg.classList.remove('panning'); };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const sx = ((e.clientX - rect.left) / rect.width) * worldW - worldW / 2;
+      const sy = ((e.clientY - rect.top) / rect.height) * worldH - worldH / 2;
+      // transform = translate(cam) scale(z) → screen = world * z + cam
+      const wx = (sx - cam.x) / cam.z;
+      const wy = (sy - cam.y) / cam.z;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      cam.z = Math.min(2.8, Math.max(0.35, cam.z * factor));
+      cam.x = sx - wx * cam.z;
+      cam.y = sy - wy * cam.z;
+      rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+    }, { passive: false });
 
     side.appendChild(h('h2', `Level ${this.d.level}`));
+    side.appendChild(h('div.gold', `${this.d.attrPoints} pt${this.d.attrPoints === 1 ? '' : 's'}`));
     const need = xpForLevel(this.d.level);
     side.appendChild(h('div.bar.mana', { style: { marginBottom: '6px' } }, h('div.fill', { style: { width: `${Math.min(100, (this.d.xp / need) * 100)}%` } }), h('span.txt', `XP ${this.d.xp} / ${need}`)));
     const n = this.selectedNode ? NODES[this.selectedNode] : null;
@@ -827,7 +896,8 @@ class StashScreen {
       det.appendChild(h('div.type', n.branch ? `${BRANCHES[n.branch].name}${n.mix ? ' / ' + BRANCHES[n.mix].name : ''}${n.key ? ' · keystone' : ''}` : 'core'));
       for (const line of describeStats(n.stats)) det.appendChild(h('div.stat', h('span', line)));
       if (n.desc) det.appendChild(h('div.desc', n.desc));
-      det.appendChild(h('div.actions', isActive ? h('span.green.small', 'Active') : avail ? btn(this.d.attrPoints > 0 ? 'Unlock (1 pt)' : 'No points', () => {
+      if (!isActive) det.appendChild(h('div.small.mt', 'Cost: 1 pt'));
+      det.appendChild(h('div.actions', isActive ? h('span.green.small', 'Active') : avail ? btn(this.d.attrPoints > 0 ? 'Unlock' : 'No points', () => {
         if (this.d.attrPoints <= 0) { sfx.play('deny'); return; }
         this.d.attrPoints--;
         this.d.attrNodes.push(n.id);
@@ -838,7 +908,7 @@ class StashScreen {
         this.render();
       }, 'primary') : h('span.muted.small', 'Needs an active neighbor')));
       side.appendChild(det);
-    } else side.appendChild(h('div.detail', h('div.muted', 'Select a node.')));
+    }
     side.appendChild(h('h3.mt', 'Totals'));
     const totals = sumStats(active);
     const tl = h('div');
@@ -854,21 +924,7 @@ class StashScreen {
     body.append(main, side);
     body.style.gridTemplateColumns = '300px 1fr';
     main.appendChild(h('h2', 'Field Journal'));
-    main.appendChild(h('h3', 'Codex'));
-    const codex = this.d.codex;
-    for (const [fid, fam] of Object.entries(FAMILIES)) {
-      main.appendChild(h('div.tiny.mt', { style: { color: fam.color, letterSpacing: '2px' } }, fam.name.toUpperCase()));
-      const list = h('div.list');
-      const types = Object.entries(ENEMIES).filter(([, e]) => e.family === fid).concat(Object.entries(BOSSES).filter(([, e]) => e.family === fid));
-      for (const [id, e] of types) {
-        const known = codex[id] > 0;
-        list.appendChild(h('div.list-item', { cls: this.journalSel.id === id && this.journalSel.kind === 'codex' ? 'active' : '', onClick: () => { this.journalSel = { kind: 'codex', id }; this.render(); } },
-          h('img', { src: spriteUrl(ENEMY_SPRITES[id], 2), style: { opacity: known ? 1 : 0.25, filter: known ? '' : 'grayscale(1)' } }),
-          h('span.n', known ? e.name : '???'), h('span.tiny.muted', known ? `x${codex[id]}` : '')));
-      }
-      main.appendChild(list);
-    }
-    main.appendChild(h('h3.mt', `Lore pages (${this.d.lore.length}/${LORE.length})`));
+    main.appendChild(h('h3', `Lore pages (${this.d.lore.length}/${LORE.length})`));
     const ll = h('div.list');
     for (const l of LORE) {
       const known = this.d.lore.includes(l.id);
@@ -877,40 +933,11 @@ class StashScreen {
     }
     main.appendChild(ll);
 
-    if (this.journalSel.kind === 'codex') {
-      const id = this.journalSel.id;
-      const e = ENEMIES[id] || BOSSES[id];
-      const fam = FAMILIES[e.family];
-      const known = codex[id] > 0;
-      side.appendChild(h('div.codex-entry',
-        h('img', { src: spriteUrl(ENEMY_SPRITES[id], 4), style: { filter: known ? '' : 'brightness(0.2)' } }),
-        h('div',
-          h('div.name', { style: { fontSize: '18px', fontWeight: 'bold', color: fam.color } }, known ? e.name : 'Unknown'),
-          h('div.type', `${fam.name}${BOSSES[id] ? ' · BOSS' : ''}`),
-          known ? h('div.desc', e.desc) : h('div.desc.muted', 'Kill one to add it to the Codex.'),
-        )));
-      if (known) {
-        side.appendChild(h('h3.mt', 'Weaknesses'));
-        const w = h('div');
-        for (const [el, m] of Object.entries(fam.weak)) w.appendChild(h('span.weak.w', `${el} x${m}`));
-        for (const [el, m] of Object.entries(fam.resist)) w.appendChild(h('span.weak.r', `${el} x${m}`));
-        if (e.bulletImmune) w.appendChild(h('span.weak.i', 'immune to bullets'));
-        if (e.bulletSoak) w.appendChild(h('span.weak.i', `bullets x${e.bulletSoak}`));
-        if (e.armor) w.appendChild(h('span.weak.i', `armor ${e.armor} (AP helps)`));
-        if (!w.children.length) w.appendChild(h('span.weak.i', 'no particular weakness'));
-        side.appendChild(w);
-        side.appendChild(h('h3.mt', 'Field notes'));
-        side.appendChild(h('div.lore-text', e.codex));
-        side.appendChild(h('div.small.muted.mt', `Family: ${fam.blurb}`));
-        side.appendChild(h('div.small.muted.mt', `HP ${e.hp} · Damage ${e.dmg} · XP ${e.xp} · Kills ${codex[id]}`));
-      }
-    } else {
-      const l = LORE.find((x) => x.id === this.journalSel.id);
-      if (l) {
-        side.appendChild(h('div.name', { style: { fontSize: '18px', fontWeight: 'bold' } }, l.title));
-        side.appendChild(h('div.type', `Found in the ${BIOMES[l.map].name}`));
-        side.appendChild(h('div.lore-text.mt', l.text));
-      }
+    const l = LORE.find((x) => x.id === this.journalSel.id);
+    if (l && this.d.lore.includes(l.id)) {
+      side.appendChild(h('div.name', { style: { fontSize: '18px', fontWeight: 'bold' } }, l.title));
+      side.appendChild(h('div.type', `Found in the ${BIOMES[l.map].name}`));
+      side.appendChild(h('div.lore-text.mt', l.text));
     }
   }
 
@@ -1229,8 +1256,8 @@ class StashScreen {
   }
 
   guardDeploy(fn) {
-    const weapons = this.inv.allItems().filter((i) => ['gun', 'magic', 'melee'].includes(ITEMS[i.id].type));
-    if (!weapons.length) {
+    // Equipped slots only — same check for Training Ground and real maps (bag weapons do not count).
+    if (!this.inv.hasEquippedWeapon()) {
       modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the free starter kit, or go back and equip something.')], [['Go back'], ['Take free kit', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
       return;
     }

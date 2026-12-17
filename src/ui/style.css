@@ -163,27 +163,24 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); background: #16141c; color: var(--gold); padding: 8px 16px; box-shadow: var(--shadow); font-size: 13px; z-index: 50; animation: toast 2.6s forwards; pointer-events: none; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, -8px); } 10% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; } }
 
-/* ---------- attribute tree ---------- */
+/* ---------- attribute / skill tree ---------- */
 .tree-wrap { display: grid; grid-template-columns: 1fr 300px; height: 100%; }
-.tree-svg { width: 100%; height: 100%; background: radial-gradient(circle at center, #1b1826 0, #0b0a0e 75%); cursor: grab; }
+.tree-stage { position: relative; min-height: 0; overflow: hidden; height: 100%; }
+.tree-svg { width: 100%; height: 100%; background: radial-gradient(circle at center, #1b1826 0, #0b0a0e 75%); cursor: grab; touch-action: none; }
+.tree-svg.panning { cursor: grabbing; }
 .node { cursor: pointer; }
 .node circle { stroke-width: 2; }
-.node text { font-size: 9px; fill: #cfccd9; text-anchor: middle; pointer-events: none; font-family: inherit; }
+.node text { font-size: 7px; fill: #cfccd9; text-anchor: middle; pointer-events: none; font-family: inherit; }
+.branch-label { pointer-events: none; }
 .node.locked circle { fill: #15131b; stroke: #3a3546; }
 .node.available circle { fill: #2a2634; }
 .node.active circle { fill: #ffd35a; stroke: #fff; }
 .node.key circle { stroke-width: 3; }
-.edge { stroke: #3a3546; stroke-width: 2; }
+.edge { stroke: #3a3546; stroke-width: 1.5; }
 .edge.lit { stroke: #ffd35a; }
 
 /* ---------- journal ---------- */
 .journal { display: grid; grid-template-columns: 240px 1fr; gap: 14px; height: 100%; }
-.codex-entry { display: grid; grid-template-columns: 96px 1fr; gap: 14px; }
-.codex-entry img { width: 96px; height: 96px; image-rendering: pixelated; background: var(--panel2); object-fit: contain; }
-.weak { display: inline-block; padding: 2px 8px; margin: 2px 4px 2px 0; font-size: 11px; }
-.weak.w { background: #0e3a1a; color: #7cf09a; }
-.weak.r { background: #3a0e0e; color: #f09a7c; }
-.weak.i { background: #3a3a0e; color: #f0e07c; }
 .lore-text { font-style: italic; color: #d9d6e4; background: #1a1720; padding: 14px; box-shadow: 0 0 0 1px var(--line); white-space: pre-wrap; }
 
 /* ---------- lobby ---------- */
