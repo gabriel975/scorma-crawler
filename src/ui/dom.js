@@ -157,10 +157,38 @@ export function killTooltip() {
   tooltipEl = null;
 }
 
+/** One label/value row — CSS grid keeps them on the same line in every panel. */
+export function statRow(label, value, valueCls = '') {
+  return h('div.stat', h('span.stat-k', label), h('b.stat-v', { cls: valueCls || undefined }, value));
+}
+
+/**
+ * Fill a fixed Item-info / detail body: name, type, optional desc, then aligned stats.
+ * opts: { tierPrefix, loaner, desc, maxStats, empty }
+ */
+export function fillItemBody(el, item, opts = {}) {
+  clear(el);
+  if (!item) {
+    el.appendChild(h('div.muted.small', opts.empty || '—'));
+    return;
+  }
+  const d = itemDef(item);
+  const tier = opts.tierPrefix ? `${TIER_NAMES[d.tier] || ''} ` : '';
+  const loaner = opts.loaner && item.loaner ? ' · loaner' : '';
+  el.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
+  el.appendChild(h('div.type', `${tier}${typeName(d)}${loaner}`.trim()));
+  if (opts.desc && d.desc) el.appendChild(h('div.desc', d.desc));
+  const stats = h('div.item-stats');
+  let lines = statLines(item);
+  if (opts.maxStats != null) lines = lines.slice(0, opts.maxStats);
+  for (const [k, v] of lines) stats.appendChild(statRow(k, v));
+  el.appendChild(stats);
+}
+
 export function itemSummary(item) {
   const d = itemDef(item);
   const lines = [h('div.name', { style: { color: tierColor(d) } }, itemName(item)), h('div.type', `${TIER_NAMES[d.tier] || ''} ${typeName(d)}`)];
-  for (const s of statLines(item)) lines.push(h('div.stat', h('span', s[0]), h('b', s[1])));
+  for (const s of statLines(item)) lines.push(statRow(s[0], s[1]));
   if (d.desc) lines.push(h('div.muted.small', { style: { marginTop: '4px' } }, d.desc));
   return lines;
 }
