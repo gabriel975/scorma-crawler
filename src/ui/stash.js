@@ -979,7 +979,7 @@ class StashScreen {
     const worldH = Math.max(bounds.height + pad * 2, 400);
 
     if (!this.treeCam) {
-      // Start zoomed in on Core so short labels are readable; wheel-zoom out to see the full tree.
+      // Canvas is icon-only; start near Core, wheel-zoom out for the full tree.
       this.treeCam = { x: 0, y: 0, z: 2.15 };
     }
     const cam = this.treeCam;
@@ -991,20 +991,7 @@ class StashScreen {
     const rootG = document.createElementNS(ns, 'g');
     rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
 
-    for (const [, b] of Object.entries(BRANCHES)) {
-      const t = document.createElementNS(ns, 'text');
-      const a = (b.angle * Math.PI) / 180;
-      const br = Math.max(bounds.width, bounds.height) * 0.52;
-      t.setAttribute('x', Math.cos(a) * br);
-      t.setAttribute('y', Math.sin(a) * br + 4);
-      t.setAttribute('text-anchor', 'middle');
-      t.setAttribute('fill', b.color);
-      t.setAttribute('font-size', '11');
-      t.setAttribute('letter-spacing', '2');
-      t.setAttribute('class', 'branch-label');
-      t.textContent = b.name.toUpperCase();
-      rootG.appendChild(t);
-    }
+    // No branch titles or node labels on the canvas — detail panel (+ hover tip) carries names.
     for (const [a, b] of EDGES) {
       const na = NODES[a]; const nb = NODES[b];
       if (!na || !nb) continue;
@@ -1033,21 +1020,12 @@ class StashScreen {
         sel.setAttribute('fill', 'none'); sel.setAttribute('stroke', '#fff'); sel.setAttribute('stroke-dasharray', '3 2');
         g.appendChild(sel);
       }
-      // Stat-only label (no flavor names), offset radially off the node.
-      const ang = Math.atan2(n.y, n.x) || -Math.PI / 2;
-      const lx = n.x + Math.cos(ang) * 16;
-      const ly = n.y + Math.sin(ang) * 16;
-      const t = document.createElementNS(ns, 'text');
-      t.setAttribute('x', lx);
-      t.setAttribute('y', ly);
-      t.setAttribute('dominant-baseline', 'middle');
-      t.setAttribute('font-size', '8');
-      t.textContent = nodeStatLabel(n);
-      g.appendChild(t);
       rootG.appendChild(g);
     }
     svg.appendChild(rootG);
     main.appendChild(svg);
+    const tip = h('div.tree-tip', { hidden: true });
+    main.appendChild(tip);
 
     // Pan (drag) + zoom (wheel). Mouseup with under ~5px movement counts as a node click.
     let dragging = false;
@@ -1080,19 +1058,32 @@ class StashScreen {
       svg.setPointerCapture(e.pointerId);
     });
     svg.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) moved = true;
-      if (!moved) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX; lastY = e.clientY;
-      const rect = svg.getBoundingClientRect();
-      const sx = worldW / rect.width;
-      const sy = worldH / rect.height;
-      cam.x += dx * sx;
-      cam.y += dy * sy;
-      rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+      if (dragging) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) moved = true;
+        if (moved) {
+          tip.hidden = true;
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX; lastY = e.clientY;
+          const rect = svg.getBoundingClientRect();
+          const sx = worldW / rect.width;
+          const sy = worldH / rect.height;
+          cam.x += dx * sx;
+          cam.y += dy * sy;
+          rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+        }
+        return;
+      }
+      const n = hitNode(e.clientX, e.clientY);
+      if (!n) { tip.hidden = true; return; }
+      const label = n.name || nodeStatLabel(n);
+      tip.textContent = label;
+      tip.hidden = false;
+      const mainRect = main.getBoundingClientRect();
+      tip.style.left = `${Math.min(mainRect.width - 8, Math.max(8, e.clientX - mainRect.left + 12))}px`;
+      tip.style.top = `${Math.min(mainRect.height - 8, Math.max(8, e.clientY - mainRect.top + 12))}px`;
     });
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; });
     const endDrag = (e) => {
       const wasClick = dragging && !moved;
       dragging = false;

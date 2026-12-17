@@ -200,8 +200,12 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .tree-svg.panning { cursor: grabbing; }
 .node { cursor: pointer; }
 .node circle { stroke-width: 2; }
-.node text { font-size: 9px; fill: #cfccd9; text-anchor: middle; pointer-events: none; font-family: inherit; }
-.branch-label { pointer-events: none; }
+.tree-tip {
+  position: absolute; z-index: 5; pointer-events: none;
+  background: #16141c; color: #e8e5f0; border: 1px solid var(--line);
+  padding: 4px 8px; font-size: 12px; white-space: nowrap;
+  transform: translate(0, 0); max-width: min(240px, 80%);
+}
 .node.locked circle { fill: #15131b; stroke: #3a3546; }
 .node.available circle { fill: #2a2634; }
 .node.active circle { fill: #ffd35a; stroke: #fff; }
