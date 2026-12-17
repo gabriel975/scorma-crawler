@@ -10,6 +10,11 @@ import {
 import { encodeGrid, decodeGrid } from '../gridCodec.js';
 import { app } from '../../app.js';
 import { save } from '../../systems/save.js';
+import {
+  eraseMarkerAt, placeMarker, paintBrushAt,
+  propKindsForBiome, propGlyph, tileColorsFromPalette, edgeDir,
+  clearMarkersAt,
+} from '../roomMarkers.js';
 
 const BRUSH = [
   ['floor', T.FLOOR], ['wall', T.WALL], ['water', T.WATER], ['crack', T.CRACK],
@@ -18,6 +23,7 @@ const BRUSH = [
 ];
 
 const ENEMY_TYPES = Object.keys(ENEMIES);
+const CONTAINER_KINDS = ['ammo', 'main_small', 'main_big', 'weapon'];
 
 export function renderMapTab(root) {
   clear(root);
@@ -27,13 +33,17 @@ export function renderMapTab(root) {
   let hasBoss = false;
   let brush = T.FLOOR;
   let level = null;
-  let placeMode = null;
+  let placeMode = null; // null = brush; 'erase_marker' | 'door' | 'spawn' | … = markers
   let enemyType = ENEMY_TYPES[0] || 'zombie';
+  let propKind = 'barrel';
+  let previewBiomeId = 'mines';
   let room = blankRoom(12, 10);
   const canvas = el('canvas', { class: 'ed-preview' });
   const nameIn = textInput('custom_map', () => {});
   const roomNameIn = textInput('armory', () => {});
   const body = el('div');
+  const noteEl = el('div', { class: 'ed-muted', style: { color: '#ffd35a', minHeight: '16px' } });
+  let noteTimer = 0;
 
   root.append(
     el('div', { class: 'ed-muted' }, 'Level painter OR preset room templates (doorways + biome weights) for Rooms generation mode.'),
@@ -43,6 +53,12 @@ export function renderMapTab(root) {
     ),
     body,
   );
+
+  function showNote(msg) {
+    noteEl.textContent = msg || '';
+    clearTimeout(noteTimer);
+    if (msg) noteTimer = setTimeout(() => { noteEl.textContent = ''; }, 2200);
+  }
 
   function redraw() {
     clear(body);
@@ -145,46 +161,99 @@ export function renderMapTab(root) {
 
   function renderRoomUI() {
     const meta = el('div');
+    const brushRow = el('div', { class: 'ed-row', id: 'ed-room-brush' });
+    const markerRow = el('div', { class: 'ed-row', id: 'ed-room-markers' });
+    const toolButtons = [];
+
     function paintRoom() {
-      drawRoom(canvas, room, 14);
+      drawRoom(canvas, room, 14, previewBiomeId);
     }
+
+    function setTool(nextPlaceMode, nextBrush = brush) {
+      placeMode = nextPlaceMode;
+      if (nextPlaceMode == null) brush = nextBrush;
+      refreshToolHighlight();
+    }
+
+    function refreshToolHighlight() {
+      for (const { el: b, isActive } of toolButtons) {
+        b.classList.toggle('primary', !!isActive());
+      }
+    }
+
+    function addToolBtn(label, isActive, onPick, title = '') {
+      const b = btn(label, () => { onPick(); refreshToolHighlight(); });
+      if (title) b.title = title;
+      toolButtons.push({ el: b, isActive });
+      return b;
+    }
+
     function onPaint(ev) {
       const { tx, ty } = canvasTile(canvas, ev, 14);
       if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return;
-      if (placeMode === 'door') {
-        const dir = edgeDir(tx, ty, room.w, room.h);
-        if (!dir) {
-          // Doorways must sit on the room edge only
-          return;
-        }
-        room.doors = room.doors.filter((d) => !(d.x === tx && d.y === ty));
-        room.doors.push({ x: tx, y: ty, dir });
-        room.grid[ty * room.w + tx] = T.FLOOR;
-      } else if (['ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon'].includes(placeMode)) {
-        room.containers = room.containers.filter((c) => !(c.x === tx && c.y === ty));
-        room.containers.push({ x: tx, y: ty, kind: placeMode });
-        room.grid[ty * room.w + tx] = T.FLOOR;
-      } else if (placeMode === 'enemy') {
-        room.enemies = room.enemies.filter((e) => !(e.x === tx && e.y === ty));
-        room.enemies.push({ x: tx, y: ty, type: enemyType });
-        room.grid[ty * room.w + tx] = T.FLOOR;
-      } else if (placeMode === 'prop') {
-        room.props = room.props.filter((p) => !(p.x === tx && p.y === ty));
-        room.props.push({ x: tx, y: ty, kind: 'barrel' });
-        room.grid[ty * room.w + tx] = T.FLOOR;
-      } else if (placeMode === 'spawn') {
-        room.spawns = room.spawns.filter((s) => !(s[0] === tx && s[1] === ty));
-        room.spawns.push([tx, ty]);
-        room.grid[ty * room.w + tx] = T.PAD;
-      } else {
-        room.grid[ty * room.w + tx] = brush;
+      if (placeMode === 'erase_marker') {
+        eraseMarkerAt(room, tx, ty);
+        paintRoom();
+        return;
       }
+      if (placeMode) {
+        const res = placeMarker(room, tx, ty, placeMode, { enemyType, propKind });
+        if (res.note) showNote(res.note);
+        paintRoom();
+        return;
+      }
+      // Brush paint overwrites markers on that tile
+      paintBrushAt(room, tx, ty, brush);
       paintRoom();
     }
     bindPaint(canvas, onPaint);
 
-    const enemySel = el('select', { onChange: (e) => { enemyType = e.target.value; } },
-      ...ENEMY_TYPES.map((k) => el('option', { value: k }, k)));
+    const enemySel = el('select', {
+      title: 'Enemy type for the Enemy marker',
+      onChange: (e) => { enemyType = e.target.value; setTool('enemy'); },
+    }, ...ENEMY_TYPES.map((k) => el('option', { value: k }, k)));
+
+    function rebuildPropSelect() {
+      const kinds = propKindsForBiome(previewBiomeId);
+      if (!kinds.includes(propKind)) propKind = kinds[0] || 'barrel';
+      clear(propSel);
+      for (const k of kinds) {
+        propSel.appendChild(el('option', {
+          value: k,
+          ...(propKind === k ? { selected: 'selected' } : {}),
+        }, k));
+      }
+    }
+    const propSel = el('select', {
+      title: 'Prop kind — decoration / obstacle (from biome propSet)',
+      onChange: (e) => { propKind = e.target.value; setTool('prop'); },
+    });
+    rebuildPropSelect();
+
+    // Brush tools
+    for (const [name, t] of BRUSH) {
+      brushRow.appendChild(addToolBtn(name, () => placeMode == null && brush === t, () => setTool(null, t)));
+    }
+
+    // Marker tools
+    markerRow.appendChild(addToolBtn('Erase', () => placeMode === 'erase_marker', () => setTool('erase_marker'),
+      'Remove markers on a tile and restore floor (does not erase room tiles)'));
+    markerRow.appendChild(addToolBtn('Doorway', () => placeMode === 'door', () => setTool('door'),
+      'Doorways go on the room edge only'));
+    markerRow.appendChild(addToolBtn('Spawn', () => placeMode === 'spawn', () => setTool('spawn')));
+    for (const m of CONTAINER_KINDS) {
+      markerRow.appendChild(addToolBtn(m, () => placeMode === m, () => setTool(m)));
+    }
+    markerRow.appendChild(addToolBtn('Enemy', () => placeMode === 'enemy', () => setTool('enemy')));
+    markerRow.appendChild(enemySel);
+    markerRow.appendChild(addToolBtn('Prop', () => placeMode === 'prop', () => setTool('prop'),
+      'Props are decorations / obstacles'));
+    markerRow.appendChild(el('label', { title: 'Props are decorations / obstacles', style: { minWidth: 'auto' } }, 'kind'));
+    markerRow.appendChild(propSel);
+
+    // Default: doorway was wrongly always primary — start on floor brush
+    placeMode = null;
+    brush = T.FLOOR;
 
     function refreshMeta() {
       clear(meta);
@@ -211,8 +280,20 @@ export function renderMapTab(root) {
       );
     }
 
+    const biomePreviewSel = el('select', {
+      title: 'Preview palette',
+      onChange: (e) => {
+        previewBiomeId = e.target.value;
+        rebuildPropSelect();
+        paintRoom();
+      },
+    }, ...BIOME_LIST.map((b) => el('option', {
+      value: b.id,
+      ...(previewBiomeId === b.id ? { selected: 'selected' } : {}),
+    }, b.name)));
+
     body.append(
-      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Erase = outside). Doorways only on edges. Set roomType so presets feed the same template system as built-ins (spawn, waypoint, hatch, specials, normal…).'),
+      el('div', { class: 'ed-muted' }, 'Paint irregular rooms (Brush Erase = outside). Marker Erase clears markers only. Doorways only on edges. One marker per tile — newest wins.'),
       el('div', { class: 'ed-row' },
         roomNameIn,
         fieldRow('W', numInput(room.w, (n) => { resizeRoom(Math.max(3, n | 0), room.h); paintRoom(); refreshMeta(); })),
@@ -225,17 +306,15 @@ export function renderMapTab(root) {
           ...types.map((t) => el('option', { value: t, ...(room.roomType === t ? { selected: 'selected' } : {}) }, t)));
         return sel;
       })()),
-      el('h3', {}, 'Brush'),
-      el('div', { class: 'ed-row' }, ...BRUSH.map(([name, t]) => btn(name, () => { brush = t; placeMode = null; }))),
-      el('h3', {}, 'Markers'),
       el('div', { class: 'ed-row' },
-        btn('Doorway', () => { placeMode = 'door'; }, 'primary'),
-        btn('Spawn', () => { placeMode = 'spawn'; }),
-        ...['ammo', 'main_small', 'main_big', 'weapon'].map((m) => btn(m, () => { placeMode = m; })),
-        btn('Enemy', () => { placeMode = 'enemy'; }),
-        enemySel,
-        btn('Prop', () => { placeMode = 'prop'; }),
+        el('label', { style: { minWidth: 'auto' } }, 'Preview biome'),
+        biomePreviewSel,
       ),
+      el('h3', {}, 'Brush'),
+      brushRow,
+      el('h3', {}, 'Markers'),
+      markerRow,
+      noteEl,
       canvas,
       meta,
       el('div', { class: 'ed-row' },
@@ -249,6 +328,7 @@ export function renderMapTab(root) {
       el('div', { id: 'ed-room-list' }),
     );
     refreshMeta();
+    refreshToolHighlight();
     paintRoom();
     listRooms();
   }
@@ -262,6 +342,7 @@ export function renderMapTab(root) {
     next.props = (room.props || []).filter((p) => p.x < w && p.y < h);
     next.enemies = (room.enemies || []).filter((e) => e.x < w && e.y < h);
     next.spawns = (room.spawns || []).filter((s) => s[0] < w && s[1] < h);
+    next.exits = (room.exits || []).filter((e) => e.x < w && e.y < h);
     next.biomeWeights = room.biomeWeights;
     next.roomType = room.roomType || 'normal';
     next.countMin = room.countMin;
@@ -341,7 +422,7 @@ function blankRoom(w, h) {
   for (let y = 0; y < h; y++) { grid[y * w] = T.WALL; grid[y * w + w - 1] = T.WALL; }
   return {
     name: 'room', roomType: 'normal', w, h, grid,
-    doors: [], containers: [], props: [], enemies: [], spawns: [],
+    doors: [], containers: [], props: [], enemies: [], spawns: [], exits: [],
     biomeWeights: { mines: 1, roots: 1, tombs: 1 },
     countMin: 0, countMax: 2,
     allowRotate: true, allowFlip: true,
@@ -357,6 +438,7 @@ function serializeRoom(room) {
     props: room.props || [],
     enemies: room.enemies || [],
     spawns: room.spawns || [],
+    exits: room.exits || [],
     biomeWeights: room.biomeWeights || { mines: 1, roots: 1, tombs: 1 },
     countMin: room.countMin ?? 0,
     countMax: room.countMax ?? 2,
@@ -403,23 +485,16 @@ function bindPaint(canvas, fn) {
   canvas.onpointermove = (e) => { if (e.buttons === 1) fn(e); };
 }
 
-function edgeDir(x, y, w, h) {
-  if (y === 0) return 'n';
-  if (y === h - 1) return 's';
-  if (x === 0) return 'w';
-  if (x === w - 1) return 'e';
-  return null;
-}
-
-function drawRoom(canvas, room, scale) {
+function drawRoom(canvas, room, scale, biomeId = 'mines') {
   canvas.width = room.w * scale;
   canvas.height = room.h * scale;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
+  const colors = tileColorsFromPalette(BIOMES[biomeId]?.palette);
   for (let y = 0; y < room.h; y++)
     for (let x = 0; x < room.w; x++) {
       const t = room.grid[y * room.w + x];
-      ctx.fillStyle = t === ROOM_EMPTY ? '#111018' : (TILE_COLORS[t] || '#000');
+      ctx.fillStyle = t === ROOM_EMPTY ? colors.empty : (colors[t] || TILE_COLORS[t] || '#000');
       ctx.fillRect(x * scale, y * scale, scale, scale);
     }
   for (const d of room.doors || []) {
@@ -431,11 +506,13 @@ function drawRoom(canvas, room, scale) {
     ctx.fillRect(c.x * scale + 2, c.y * scale + 2, scale - 4, scale - 4);
   }
   for (const p of room.props || []) {
-    // Distinct from containers: teal diamond-ish block for props on the room canvas.
     ctx.fillStyle = '#5ec8b0';
     ctx.fillRect(p.x * scale + 2, p.y * scale + 2, scale - 4, scale - 4);
-    ctx.fillStyle = '#1a3a34';
-    ctx.fillRect(p.x * scale + 4, p.y * scale + 4, scale - 8, scale - 8);
+    ctx.fillStyle = '#0b1f1c';
+    ctx.font = `${Math.max(8, scale - 4)}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(propGlyph(p.kind), p.x * scale + scale / 2, p.y * scale + scale / 2 + 0.5);
   }
   for (const e of room.enemies || []) {
     ctx.fillStyle = '#e03b3b';
@@ -445,4 +522,14 @@ function drawRoom(canvas, room, scale) {
     ctx.fillStyle = '#7cf09a';
     ctx.fillRect(s[0] * scale + 1, s[1] * scale + 1, scale - 2, scale - 2);
   }
+  for (const ex of room.exits || []) {
+    ctx.fillStyle = ex.type === 'hatch' ? '#7fd0ff' : '#ffd35a';
+    ctx.fillRect(ex.x * scale + 2, ex.y * scale + 2, scale - 4, scale - 4);
+  }
 }
+
+// Re-export helpers for tests / other tabs
+export {
+  clearMarkersAt, eraseMarkerAt, placeMarker, paintBrushAt,
+  edgeDir, propKindsForBiome, propGlyph, tileColorsFromPalette,
+};
