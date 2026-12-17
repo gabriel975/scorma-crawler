@@ -2145,7 +2145,12 @@ export default class RaidScene extends Phaser.Scene {
     let holdUsesInteract = true;
     // Quest objects win the E prompt over nearby containers.
     {
-      const qPrompt = this.questPrompt(near);
+      let qPrompt = null;
+      try {
+        qPrompt = this.questPrompt(near);
+      } catch (err) {
+        console.error('questPrompt failed', err);
+      }
       if (qPrompt) {
         prompt = qPrompt.prompt;
         action = qPrompt.action;
@@ -2190,8 +2195,10 @@ export default class RaidScene extends Phaser.Scene {
           continue;
         }
         if (c.kind === 'chest_locked') {
-          const fast = ITEMS[lp.id].tier === 'rare' ? 0.5 : 1;
-          holdTime = ((Ix.lockpickBase ?? 2.6) * fast) / (me.stats.toolSpeed * (lp.toolMod ? 1.4 : 1));
+          const lpDef = lp && ITEMS[lp.id];
+          const fast = lpDef?.tier === 'rare' ? 0.5 : 1;
+          const toolMul = me.stats.toolSpeed || 1;
+          holdTime = ((Ix.lockpickBase ?? 2.6) * fast) / (toolMul * (lp?.toolMod ? 1.4 : 1));
           prompt = `Hold <b>${E}</b> to pick the lock`;
         } else {
           holdTime = Ix.chestHold ?? 0.7;
@@ -2280,7 +2287,8 @@ export default class RaidScene extends Phaser.Scene {
     if (this.breachTarget && input.interact && !me.casting && (!action || this.interactTarget?.includes?.('jammed') || prompt?.includes?.('jammed'))) {
       const melee = crowbarItem();
       const b = this.breachTarget.b;
-      const rate = (ITEMS[melee.id].stats.breach * me.stats.breachMul) / (Ix.breachDurationDivisor ?? 4.5);
+      const breachStat = ITEMS[melee?.id]?.stats?.breach ?? 1;
+      const rate = (breachStat * (me.stats.breachMul || 1)) / (Ix.breachDurationDivisor ?? 4.5);
       const amt = rate * dt;
       this.breaching = true;
       me.avatar.swing = Math.max(me.avatar.swing, 0.4);
@@ -2331,6 +2339,8 @@ export default class RaidScene extends Phaser.Scene {
   questPrompt(near) {
     const q = this.quest;
     if (!q?.id) return null;
+    // Must resolve locally — this method is outside handleInteraction's `E` scope.
+    const E = this.interactKey?.() || 'E';
     if (q.id === 'mines_ore') {
       for (const sw of q.switches || []) {
         if (sw.on) continue;
