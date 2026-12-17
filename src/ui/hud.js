@@ -3,6 +3,7 @@ import { ITEMS, itemName, gunStats } from '../data/items.js';
 import { TEAM_COLORS } from './lobby.js';
 import { formatTime } from './result.js';
 import { T } from '../gen/cave.js';
+import { bindLabel } from '../systems/keybinds.js';
 
 export class Hud {
   constructor(scene) {
@@ -57,7 +58,7 @@ export class Hud {
     root.appendChild(this.logEl);
     this.promptEl = h('div.prompt', { style: { display: 'none' } });
     root.appendChild(this.promptEl);
-    this.hintEl = h('div.hint', 'WASD move · Shift sprint · Space dodge · E interact · hold Q wheel · Tab inventory · M map');
+    this.hintEl = h('div.hint', `${bindLabel('up')}${bindLabel('left')}${bindLabel('down')}${bindLabel('right')} move · ${bindLabel('sprint')} sprint · ${bindLabel('dodge')} dodge · ${bindLabel('interact')} interact · hold ${bindLabel('quickUse')} wheel · ${bindLabel('inventory')} inventory · ${bindLabel('map')} map`);
     root.appendChild(this.hintEl);
     setTimeout(() => this.hintEl && (this.hintEl.style.display = 'none'), 12000);
     this.bigMap = null;
@@ -104,7 +105,7 @@ export class Hud {
     const cap = p.inv.weightCap();
     this.weightEl.className = 'weight' + (weight > cap ? ' over' : '');
     this.weightEl.textContent = `${weight.toFixed(1)}/${cap} kg · ${p.inv.bag.length}/${p.inv.slots()} slots${weight > cap ? ' · OVERWEIGHT' : ''}`;
-    this.meleeEl.textContent = p.inv.eq.melee ? `F: ${itemName(p.inv.eq.melee)}` : 'F: no melee tool';
+    this.meleeEl.textContent = p.inv.eq.melee ? `${bindLabel('melee')}: ${itemName(p.inv.eq.melee)}` : `${bindLabel('melee')}: no melee tool`;
 
     this.timerEl.textContent = formatTime(raid.time_);
     this.hazardEl.textContent = raid.hazardText || '';

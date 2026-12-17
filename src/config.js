@@ -22,7 +22,8 @@ export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare'
 export const TIER_COLORS = { common: '#b8b8b0', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' };
 export const TIER_INDEX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
 
-export const CREDIT = '\u20A1';
+// Currency display uses the coin icon in credits(); bare numbers elsewhere (no ₡ glyph).
+export const CREDIT = '';
 
 export const ELEMENTS = {
   physical: { name: 'Physical', color: '#d8d8d0' },

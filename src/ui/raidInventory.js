@@ -3,6 +3,7 @@ import { ITEMS, itemDef, itemName, canAttachMod, makeItem } from '../data/items.
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inventory.js';
 import { TIER_NAMES } from '../config.js';
 import { iconUrl } from '../gen/textures.js';
+import { bindLabel } from '../systems/keybinds.js';
 
 // Tab inventory during a raid. The game keeps running underneath.
 export class RaidInventory {
@@ -45,7 +46,7 @@ export class RaidInventory {
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     main.appendChild(h('h2', 'Inventory'));
-    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bag.length}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', 'Tab to close')));
+    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bag.length}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
     const lo = h('div.loadout', { style: { gridTemplateColumns: 'repeat(4, 60px)', gap: '22px 10px' } });
     for (const slot of EQUIP_SLOTS) {
       const it = inv.eq[slot];

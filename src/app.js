@@ -2,7 +2,7 @@
 import { save } from './systems/save.js';
 import { closeAllUi } from './ui/dom.js';
 import { showMenu } from './ui/menu.js';
-import { showStash } from './ui/stash.js';
+import { showStash, detachStash } from './ui/stash.js';
 import { showLobby } from './ui/lobby.js';
 import { showResult } from './ui/result.js';
 import { clearNet } from './net/net.js';
@@ -18,18 +18,21 @@ export const app = {
   },
 
   menu() {
+    detachStash();
     closeAllUi();
     this.stopRaid();
     showMenu();
   },
 
   stash(tab = 'loadout') {
+    detachStash();
     closeAllUi();
     this.stopRaid();
     showStash(tab);
   },
 
   lobby(mode, code = '') {
+    detachStash();
     closeAllUi();
     this.stopRaid();
     showLobby(mode, code);

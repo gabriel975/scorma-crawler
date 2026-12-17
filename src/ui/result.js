@@ -1,6 +1,5 @@
-import { h, btn, overlayRoot, credits, itemSlot } from './dom.js';
+import { h, btn, overlayRoot, itemSlot } from './dom.js';
 import { app } from '../app.js';
-import { CREDIT } from '../config.js';
 
 // result: { outcome: 'extracted' | 'died', biome, kills, credits, xp, levelsGained, keptItems, lostItems, time, loreFound, codexNew, multiplayer }
 export function showResult(r) {
@@ -12,7 +11,7 @@ export function showResult(r) {
   panel.appendChild(h('div.center.muted.small', `${r.biome.name} · ${formatTime(r.time)}${r.extractType ? ' · via ' + r.extractType : ''}${r.cause ? ' · ' + r.cause : ''}`));
   panel.appendChild(h('div.stats',
     h('div', h('b', r.kills), h('span', 'kills')),
-    h('div', h('b', `${win ? '+' : ''}${CREDIT}${r.credits}`), h('span', win ? 'credits kept' : 'credits lost')),
+    h('div', h('b', `${win ? '+' : ''}${r.credits}`), h('span', win ? 'credits kept' : 'credits lost')),
     h('div', h('b', `+${r.xp}`), h('span', 'xp')),
   ));
   if (r.levelsGained > 0) panel.appendChild(h('div.center.gold', `LEVEL UP! +${r.levelsGained} attribute point${r.levelsGained > 1 ? 's' : ''} to spend.`));

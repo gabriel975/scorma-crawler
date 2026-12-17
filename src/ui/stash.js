@@ -1,4 +1,4 @@
-import { h, btn, clear, credits, itemSlot, toast, modal, statLines, tierColor, typeName, killTooltip, ui } from './dom.js';
+import { h, btn, clear, credits, itemSlot, toast, modal, statLines, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
@@ -10,7 +10,7 @@ import { NODES, EDGES, BRANCHES, canUnlock, describeStats, sumStats, xpForLevel,
 import { ENEMIES, BOSSES, FAMILIES } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { BIOME_LIST, BIOMES } from '../data/biomes.js';
-import { CREDIT, TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
+import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
 import { iconUrl, spriteUrl, ENEMY_SPRITES } from '../gen/textures.js';
 import { Rng } from '../systems/rng.js';
 import { showHelp, showSettings } from './menu.js';
@@ -24,6 +24,16 @@ export function showStash(tab = 'loadout') {
   screen.mount();
 }
 
+export function getStashScreen() {
+  return screen;
+}
+
+export function detachStash() {
+  if (!screen) return;
+  window.removeEventListener('keydown', screen._onKey);
+  screen = null;
+}
+
 class StashScreen {
   constructor(tab) {
     this.tab = tab;
@@ -35,6 +45,8 @@ class StashScreen {
     this.journalSel = { kind: 'codex', id: Object.keys(ENEMIES)[0] };
     this.biome = 'mines';
     this.joinCode = '';
+    this.profileOpen = false;
+    this._onKey = (e) => this.onKey(e);
     this.normalize();
   }
 
@@ -76,28 +88,65 @@ class StashScreen {
     const root = h('div.stash');
     this.root = root;
     ui().appendChild(root);
+    window.addEventListener('keydown', this._onKey);
     this.render();
+  }
+
+  unmount() {
+    window.removeEventListener('keydown', this._onKey);
+    if (this.root) this.root.remove();
+    this.root = null;
+    if (screen === this) screen = null;
+  }
+
+  onKey(e) {
+    if (e.key !== 'Escape' || e.repeat) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      e.target.blur();
+      e.preventDefault();
+      return;
+    }
+    // Overlays (Settings / How to Play / modals) are closed by the global Esc handler.
+    if (hasOverlay()) return;
+    e.preventDefault();
+    if (this.profileOpen) {
+      this.profileOpen = false;
+      this.render();
+      return;
+    }
+    app.menu();
   }
 
   render() {
     killTooltip();
     clear(this.root);
     const d = this.d;
-    const tabs = [['loadout', 'Stash & Loadout'], ['trader', 'Trader'], ['crafting', 'Crafting'], ['attributes', 'Attributes'], ['journal', 'Field Journal'], ['deploy', 'Deploy']];
+    const tabs = [
+      ['loadout', 'Stash & Loadout'],
+      ['trader', 'Trader'],
+      ['crafting', 'Crafting'],
+      ['attributes', 'Skill Tree'],
+      ['journal', 'Field Journal'],
+      ['deploy', 'Deploy'],
+    ];
     const top = h('div.topbar',
       h('span.brand', 'SCORMA'),
-      h('div.tabs', tabs.map(([id, label]) => h('div.tab', { cls: this.tab === id ? 'active' : '', onClick: () => { sfx.play('ui'); this.tab = id; this.render(); } }, label))),
       h('span.grow'),
-      h('span.small', `${d.name} · Lv ${d.level}`),
-      h('span.small.muted', `${d.attrPoints} pts`),
+      this.renderProfileChip(),
       credits(d.credits),
       btn('?', () => showHelp(), 'small ghost'),
       btn('Settings', () => showSettings(() => this.render()), 'small ghost'),
-      btn('Title', () => app.menu(), 'small ghost'),
     );
-    this.root.appendChild(top);
+    const shell = h('div.stash-shell',
+      h('div.side-tabs', tabs.map(([id, label]) => h('div.side-tab', {
+        cls: this.tab === id ? 'active' : '',
+        onClick: () => { sfx.play('ui'); this.tab = id; this.profileOpen = false; this.render(); },
+      }, label))),
+      h('div.stash-content'),
+    );
+    this.root.append(top, shell);
     const body = h('div.stash-body');
-    this.root.appendChild(body);
+    shell.querySelector('.stash-content').appendChild(body);
     switch (this.tab) {
       case 'loadout': this.renderLoadout(body); break;
       case 'trader': this.renderTrader(body); break;
@@ -107,6 +156,78 @@ class StashScreen {
       case 'deploy': this.renderDeploy(body); break;
       default: break;
     }
+    if (this.profileOpen) this.root.appendChild(this.renderProfilePanel());
+  }
+
+  renderProfileChip() {
+    const d = this.d;
+    const need = xpForLevel(d.level);
+    const pct = need > 0 ? Math.min(1, d.xp / need) : 0;
+    const r = 16;
+    const c = 2 * Math.PI * r;
+    const dash = `${pct * c} ${c}`;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'xp-ring');
+    svg.setAttribute('viewBox', '0 0 40 40');
+    svg.setAttribute('width', '40');
+    svg.setAttribute('height', '40');
+    const bg = document.createElementNS(ns, 'circle');
+    bg.setAttribute('cx', '20'); bg.setAttribute('cy', '20'); bg.setAttribute('r', String(r));
+    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', '#2a2634'); bg.setAttribute('stroke-width', '3');
+    const fg = document.createElementNS(ns, 'circle');
+    fg.setAttribute('cx', '20'); fg.setAttribute('cy', '20'); fg.setAttribute('r', String(r));
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', '#ffd35a'); fg.setAttribute('stroke-width', '3');
+    fg.setAttribute('stroke-dasharray', dash); fg.setAttribute('stroke-linecap', 'butt');
+    fg.setAttribute('transform', 'rotate(-90 20 20)');
+    svg.append(bg, fg);
+    const lvl = h('span.xp-lvl', String(d.level));
+    const circle = h('div.xp-circle', {
+      title: `XP ${d.xp} / ${need}`,
+      onClick: () => { sfx.play('ui'); this.tab = 'attributes'; this.profileOpen = false; this.render(); },
+    }, svg, lvl);
+    if (d.attrPoints > 0) circle.appendChild(h('span.xp-badge', String(d.attrPoints)));
+    const name = h('button.profile-name', {
+      onClick: (e) => { e.currentTarget.blur(); sfx.play('ui'); this.profileOpen = !this.profileOpen; this.render(); },
+    }, d.name);
+    return h('div.profile-chip', name, circle);
+  }
+
+  renderProfilePanel() {
+    const d = this.d;
+    const need = xpForLevel(d.level);
+    const nameInput = h('input.field.normal', { value: d.name, maxLength: 14 });
+    const st = d.stats || {};
+    const body = h('div.col',
+      h('div.settings-row', h('span', 'Name'), nameInput),
+      h('div.profile-stats',
+        h('div', h('b', d.level), h('span', 'level')),
+        h('div', h('b', `${d.xp}/${need}`), h('span', 'xp')),
+        h('div', h('b', st.raids || 0), h('span', 'raids')),
+        h('div', h('b', st.extractions || 0), h('span', 'extractions')),
+        h('div', h('b', st.deaths || 0), h('span', 'deaths')),
+        h('div', h('b', st.kills || 0), h('span', 'kills')),
+        h('div', h('b', st.bossKills || 0), h('span', 'boss kills')),
+        h('div', h('b', st.creditsEarned || 0), h('span', 'credits earned')),
+      ),
+    );
+    const root = h('div.screen.transparent.profile-overlay', { style: { zIndex: 35 } });
+    const panel = h('div.panel', { style: { width: '420px' } },
+      h('h2', 'Profile'),
+      body,
+      h('div.actions',
+        btn('Save', () => {
+          d.name = nameInput.value.trim().slice(0, 14) || 'Crawler';
+          save.commit();
+          this.profileOpen = false;
+          this.render();
+        }, 'primary'),
+        btn('Close', () => { this.profileOpen = false; this.render(); }),
+      ),
+    );
+    root.appendChild(panel);
+    root.addEventListener('click', (e) => { if (e.target === root) { this.profileOpen = false; this.render(); } });
+    return root;
   }
 
   // ------------------------------------------------------------ Loadout & stash
@@ -246,8 +367,8 @@ class StashScreen {
     }
     if (context === 'trader' && where === 'stash') {
       const price = Math.floor(value * 0.5);
-      actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${CREDIT}${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
-      if (item.qty > 1) actions.appendChild(btn(`Sell all ${CREDIT}${price}`, () => this.sell(item, item.qty), 'small'));
+      actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
+      if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
     }
     el.appendChild(actions);
     return el;
@@ -384,13 +505,13 @@ class StashScreen {
       } },
       h('img', { src: iconUrl(def.icon, 2) }),
       h('span.n', h('span', { style: { color: tierColor(def) } }, def.name), s.qty > 1 ? h('span.muted', ` x${s.qty}`) : '', h('div.tiny.muted', def.desc || '')),
-      h('span.p', soldOut ? 'SOLD' : `${CREDIT}${price}`)));
+      h('span.p', soldOut ? 'SOLD' : String(price))));
     }
     const cost = resetCost(this.d.attrNodes);
     list.appendChild(h('div.list-item', { onClick: () => {
       if (cost === 0) { toast('Nothing to reset'); return; }
       if (this.d.credits < cost) { sfx.play('deny'); toast('Not enough credits'); return; }
-      modal('Reset attributes?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${CREDIT}${cost}.`)], [['Cancel'], ['Reset', () => {
+      modal('Reset attributes?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost}.`)], [['Cancel'], ['Reset', () => {
         this.d.credits -= cost;
         this.d.attrPoints += this.d.attrNodes.length - 1;
         this.d.attrNodes = ['core'];
@@ -400,7 +521,7 @@ class StashScreen {
         this.normalize();
         this.render();
       }, 'primary']]);
-    } }, h('img', { src: iconUrl('rune', 2) }), h('span.n', 'Attribute reset', h('div.tiny.muted', 'Refund every spent attribute point.')), h('span.p', `${CREDIT}${cost}`)));
+    } }, h('img', { src: iconUrl('rune', 2) }), h('span.n', 'Attribute reset', h('div.tiny.muted', 'Refund every spent attribute point.')), h('span.p', String(cost))));
     main.appendChild(list);
 
     side.appendChild(h('h2', 'Sell from stash'));

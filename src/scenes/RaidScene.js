@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, CREDIT, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
 import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
@@ -25,9 +25,10 @@ import { Hud } from '../ui/hud.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
-import { h, btn, ui, modal, itemSlot } from '../ui/dom.js';
+import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay } from '../ui/dom.js';
 import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
+import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../systems/keybinds.js';
 
 const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
 const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
@@ -525,15 +526,51 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   buildInput() {
-    const kb = this.input.keyboard;
-    this.keys = kb.addKeys({ W: 'W', A: 'A', S: 'S', D: 'D', UP: 'UP', DOWN: 'DOWN', LEFT: 'LEFT', RIGHT: 'RIGHT', SHIFT: 'SHIFT', SPACE: 'SPACE', E: 'E', Q: 'Q', TAB: 'TAB', F: 'F', R: 'R', M: 'M', ESC: 'ESC', ONE: 'ONE', TWO: 'TWO' });
-    kb.addCapture(['TAB', 'SPACE', 'SHIFT', 'Q', 'E', 'F', 'R', 'M']);
+    reloadBinds();
+    this.applyKeybinds();
     this.prevLeft = false;
     this.prevRight = false;
     this.input.mouse?.disableContextMenu();
     this.input.on('wheel', (p, objs, dx, dy) => {
       if (dy !== 0 && !this.wheel.open) this.me.swap();
     });
+    this._onRaidKeyDown = (e) => this.onRaidKeyDown(e);
+    window.addEventListener('keydown', this._onRaidKeyDown, true);
+  }
+
+  applyKeybinds() {
+    const kb = this.input.keyboard;
+    const binds = getBinds();
+    this.binds = binds;
+    this.keys = {};
+    for (const [action, name] of Object.entries(binds)) {
+      const code = phaserKeyCode(name);
+      if (code == null) continue;
+      this.keys[action] = kb.addKey(code, false);
+    }
+    const capture = [...new Set(Object.values(binds))];
+    kb.addCapture(capture);
+  }
+
+  onRaidKeyDown(e) {
+    if (e.repeat) return;
+    if (!this.sys?.settings?.active) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    // Keep Tab (or rebound inventory) from focusing chrome; toggle inventory here so it works after UI clicks.
+    if (eventMatchesBind(e, 'inventory')) {
+      e.preventDefault();
+      e.stopPropagation();
+      try { document.activeElement?.blur?.(); } catch (_) { /* ignore */ }
+      if (this.time_ - (this.lastTab || -1) > 0.15) {
+        this.lastTab = this.time_;
+        this.raidInv?.toggle();
+      }
+      return;
+    }
+    if (eventMatchesBind(e, 'pause')) {
+      e.preventDefault();
+      this.handleEsc();
+    }
   }
 
   // ================================================================ networking
@@ -1464,7 +1501,7 @@ export default class RaidScene extends Phaser.Scene {
         const n = Math.round(pk.credits * me.stats.creditsMul);
         me.credits += n;
         sfx.play('coin');
-        this.fx.number(pk.x, pk.y, `${CREDIT}${n}`, '#ffd35a');
+        this.fx.number(pk.x, pk.y, `${n}`, '#ffd35a');
       } else {
         const left = me.inv.add(pk.item);
         if (left > 0) {
@@ -1832,26 +1869,28 @@ export default class RaidScene extends Phaser.Scene {
 
   gatherInput() {
     const k = this.keys;
+    const down = (a) => !!k[a]?.isDown;
+    const just = (a) => k[a] && Phaser.Input.Keyboard.JustDown(k[a]);
     const p = this.input.activePointer;
     const cam = this.cameras.main;
     const world = p.positionToCamera(cam);
     const left = p.leftButtonDown() && !this.wheel.open;
     const right = p.rightButtonDown();
     const input = {
-      mx: (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0),
-      my: (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0),
+      mx: (down('right') ? 1 : 0) - (down('left') ? 1 : 0),
+      my: (down('down') ? 1 : 0) - (down('up') ? 1 : 0),
       aimX: world.x,
       aimY: world.y,
       fire: left,
       fireJust: left && !this.prevLeft,
-      melee: right || k.F.isDown,
-      meleeJust: (right && !this.prevRight) || Phaser.Input.Keyboard.JustDown(k.F),
-      sprint: k.SHIFT.isDown,
-      dodgeJust: Phaser.Input.Keyboard.JustDown(k.SPACE),
-      reloadJust: Phaser.Input.Keyboard.JustDown(k.R),
-      swapJust: Phaser.Input.Keyboard.JustDown(k.ONE) || Phaser.Input.Keyboard.JustDown(k.TWO),
-      interact: k.E.isDown,
-      interactJust: Phaser.Input.Keyboard.JustDown(k.E),
+      melee: right || down('melee'),
+      meleeJust: (right && !this.prevRight) || just('melee'),
+      sprint: down('sprint'),
+      dodgeJust: just('dodge'),
+      reloadJust: just('reload'),
+      swapJust: just('weapon1') || just('weapon2'),
+      interact: down('interact'),
+      interactJust: just('interact'),
       uiBlock: this.paused,
     };
     if (DEBUG && this.autoPath) {
@@ -1899,15 +1938,11 @@ export default class RaidScene extends Phaser.Scene {
     this.me.aimPointY = world.y;
     this.prevLeft = left;
     this.prevRight = right;
-    if (Phaser.Input.Keyboard.JustDown(k.TAB) && this.time_ - (this.lastTab || -1) > 0.2) {
-      this.lastTab = this.time_;
-      this.raidInv.toggle();
-    }
-    if (Phaser.Input.Keyboard.JustDown(k.M) && this.time_ - (this.lastMap || -1) > 0.2) {
+    // Inventory toggle is handled in onRaidKeyDown (capture) so Tab works after UI focus.
+    if (just('map') && this.time_ - (this.lastMap || -1) > 0.2) {
       this.lastMap = this.time_;
       this.hud.toggleBigMap();
     }
-    if (Phaser.Input.Keyboard.JustDown(k.ESC)) this.togglePause();
     if (this.raidInv.open && this.time_ - (this.lastInvRender || 0) > 0.5) {
       this.lastInvRender = this.time_;
     }
@@ -1916,7 +1951,8 @@ export default class RaidScene extends Phaser.Scene {
 
   wheelInput() {
     const k = this.keys;
-    if (k.Q.isDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
+    const qDown = !!k.quickUse?.isDown;
+    if (qDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
       const items = this.me.inv.consumables();
       for (const s of ['tool1', 'tool2']) {
         const t = this.me.inv.eq[s];
@@ -1928,7 +1964,7 @@ export default class RaidScene extends Phaser.Scene {
       const p = this.input.activePointer;
       const scale = this.scale.displaySize.width / GAME_WIDTH;
       this.wheel.update((p.x - GAME_WIDTH / 2) * scale, (p.y - GAME_HEIGHT / 2) * scale);
-      if (!k.Q.isDown) {
+      if (!qDown) {
         const sel = this.wheel.hide();
         if (sel) {
           this.me.useConsumable(sel);
@@ -1936,6 +1972,22 @@ export default class RaidScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  handleEsc() {
+    if (hasOverlay()) {
+      closeTopOverlay();
+      return;
+    }
+    if (this.raidInv?.open) {
+      this.raidInv.hide();
+      return;
+    }
+    if (this.hud?.bigMap) {
+      this.hud.toggleBigMap();
+      return;
+    }
+    this.togglePause();
   }
 
   togglePause() {
@@ -1960,6 +2012,10 @@ export default class RaidScene extends Phaser.Scene {
     this.pauseEl = el;
   }
 
+  interactKey() {
+    return bindLabel('interact');
+  }
+
   // ------------------------------------------------------------ interaction (E / F)
   handleInteraction(dt, input) {
     const me = this.me;
@@ -1975,6 +2031,7 @@ export default class RaidScene extends Phaser.Scene {
     const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
     const Ix = RULES.interact || {};
     const Ex = RULES.extract || {};
+    const E = this.interactKey();
     let prompt = null;
     let action = null;
     let holdTime = 0;
@@ -2000,7 +2057,7 @@ export default class RaidScene extends Phaser.Scene {
           } else if (!me.inv.bag.length) {
             prompt = 'Empty altar · put an offering in your <b>bag</b>';
           } else {
-            prompt = 'Press <b>E</b> to choose an offering';
+            prompt = `Press <b>${E}</b> to choose an offering`;
             action = () => this.openAltarPicker();
           }
         }
@@ -2020,7 +2077,7 @@ export default class RaidScene extends Phaser.Scene {
           break;
         }
         holdTime = Ix.jammedDoorHold ?? 1.8;
-        prompt = 'Hold <b>E</b> to cut the vines';
+        prompt = `Hold <b>${E}</b> to cut the vines`;
         action = () => this.req('cutVines', { id: c.id }, () => this.cutContainerVines(c.id));
         break;
       }
@@ -2033,19 +2090,19 @@ export default class RaidScene extends Phaser.Scene {
         if (c.kind === 'chest_locked') {
           const fast = ITEMS[lp.id].tier === 'rare' ? 0.5 : 1;
           holdTime = ((Ix.lockpickBase ?? 2.6) * fast) / (me.stats.toolSpeed * (lp.toolMod ? 1.4 : 1));
-          prompt = 'Hold <b>E</b> to pick the lock';
+          prompt = `Hold <b>${E}</b> to pick the lock`;
         } else {
           holdTime = Ix.chestHold ?? 0.7;
-          prompt = 'Hold <b>E</b> to open vault cache';
+          prompt = `Hold <b>${E}</b> to open vault cache`;
         }
         action = () => this.requestOpen(c);
       } else if (QUICK_CONT.has(c.kind)) {
         holdTime = 0;
-        prompt = c.kind === 'ammo' ? 'Press <b>E</b> to open ammo cache' : 'Press <b>E</b> to open container';
+        prompt = c.kind === 'ammo' ? `Press <b>${E}</b> to open ammo cache` : `Press <b>${E}</b> to open container`;
         action = () => this.requestOpen(c);
       } else {
         holdTime = Ix.chestHold ?? 0.7;
-        prompt = `Hold <b>E</b> to open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`;
+        prompt = `Hold <b>${E}</b> to open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`;
         action = () => this.requestOpen(c);
       }
       break;
@@ -2054,7 +2111,7 @@ export default class RaidScene extends Phaser.Scene {
     if (!action) for (const d of this.doors.values()) {
       if (d.open || !near(d.tx * TILE + 8, d.ty * TILE + 8, Ix.radiusDefault ?? 26)) continue;
       const hasKey = me.inv.allItems().some((i) => i.id === 'key_vault' && i.map === this.biome.id);
-      prompt = hasKey ? 'Press <b>E</b> to unlock the vault' : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
+      prompt = hasKey ? `Press <b>${E}</b> to unlock the vault` : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
@@ -2066,7 +2123,7 @@ export default class RaidScene extends Phaser.Scene {
       if (e.active) {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
         if (this.isHatchLike(e)) {
-          prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>E</b> to extract`;
+          prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
           action = () => this.extractLocal('escape hatch');
         } else {
           prompt = `<b>Waypoint</b> · stay in the zone · ${left.toFixed(1)}s`;
@@ -2076,10 +2133,10 @@ export default class RaidScene extends Phaser.Scene {
       if (this.isHatchLike(e)) {
         const hasKey = me.inv.allItems().some((i) => i.id === 'key_hatch');
         holdTime = Ex.hatchActivate ?? 1.5;
-        prompt = hasKey ? 'Hold <b>E</b> to open the hatch (uses a hatch key)' : '<b>Escape hatch</b> · needs a hatch key';
+        prompt = hasKey ? `Hold <b>${E}</b> to open the hatch (uses a hatch key)` : '<b>Escape hatch</b> · needs a hatch key';
         if (hasKey) action = () => this.tryActivateHatch(e);
       } else {
-        prompt = 'Press <b>E</b> to call the Waypoint (long, loud)';
+        prompt = `Press <b>${E}</b> to call the Waypoint (long, loud)`;
         action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
       }
       break;
@@ -2087,7 +2144,7 @@ export default class RaidScene extends Phaser.Scene {
     // revive
     if (!action && !this.solo) for (const o of this.remote.values()) {
       if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
-      prompt = `Hold <b>E</b> to revive ${o.name}`;
+      prompt = `Hold <b>${E}</b> to revive ${o.name}`;
       holdTime = Ix.reviveHold ?? 4;
       action = () => this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
       break;
@@ -2116,7 +2173,7 @@ export default class RaidScene extends Phaser.Scene {
         const melee = me.inv.eq.melee;
         if (!action) {
           if (!melee) prompt = 'Jammed door · needs a <b>melee tool</b>';
-          else prompt = `Hold <b>E</b> to force the jammed door (${Math.round(best.b.progress * 100)}%) · very loud`;
+          else prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%) · very loud`;
         }
       }
     }
@@ -2181,7 +2238,7 @@ export default class RaidScene extends Phaser.Scene {
         const y = sw.y * TILE + 8;
         if (!near(x, y, 26)) continue;
         return {
-          prompt: 'Press <b>E</b> to engage the power switch (loud)',
+          prompt: `Press <b>${E}</b> to engage the power switch (loud)`,
           action: () => this.req('quest', { event: { kind: 'switch', id: sw.id, x: sw.x, y: sw.y } }, () => this.runQuestEvent({ kind: 'switch', id: sw.id, x: sw.x, y: sw.y })),
         };
       }
@@ -2192,7 +2249,7 @@ export default class RaidScene extends Phaser.Scene {
         const y = pod.y * TILE + 8;
         if (!near(x, y, 26)) continue;
         return {
-          prompt: 'Press <b>E</b> to gather a heart seed',
+          prompt: `Press <b>${E}</b> to gather a heart seed`,
           action: () => this.req('quest', { event: { kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y } }, () => this.runQuestEvent({ kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y })),
         };
       }
@@ -2202,7 +2259,7 @@ export default class RaidScene extends Phaser.Scene {
         if (near(x, y, 28)) {
           const seed = this.me.inv.allItems().find((i) => i.id === 'quest_heart_seed');
           return {
-            prompt: seed ? 'Press <b>E</b> to plant a heart seed' : '<b>Heart Tree</b> · needs heart seeds',
+            prompt: seed ? `Press <b>${E}</b> to plant a heart seed` : '<b>Heart Tree</b> · needs heart seeds',
             action: seed
               ? () => {
                 this.me.inv.removeUid(seed.uid, 1);
@@ -2229,7 +2286,7 @@ export default class RaidScene extends Phaser.Scene {
         if (!near(x, y, 26)) continue;
         const glyph = SEAL_GLYPHS[seal.symbol] || '?';
         return {
-          prompt: seal.lit ? `<b>Seal ${glyph}</b> · lit` : `Press <b>E</b> to light seal ${glyph}`,
+          prompt: seal.lit ? `<b>Seal ${glyph}</b> · lit` : `Press <b>${E}</b> to light seal ${glyph}`,
           action: seal.lit
             ? null
             : () => this.req('quest', { event: { kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y } }, () => this.runQuestEvent({ kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y })),
@@ -2362,7 +2419,7 @@ export default class RaidScene extends Phaser.Scene {
       itemSlot(it, { big: false }),
       h('div', { style: { flex: 1 } },
         h('div', { style: { color: TIER_COLORS[def?.tier] || '#ddd' } }, itemName(it), qty > 1 ? ` ×${qty}` : ''),
-        h('div.muted', { style: { fontSize: '12px' } }, `${def?.tier || '?'} · ${band} · ${sell}₡`),
+        h('div.muted', { style: { fontSize: '12px' } }, `${def?.tier || '?'} · ${band} · ${sell}`),
       ));
       list.appendChild(row);
     }
@@ -2917,6 +2974,10 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   shutdownRaid() {
+    if (this._onRaidKeyDown) {
+      window.removeEventListener('keydown', this._onRaidKeyDown, true);
+      this._onRaidKeyDown = null;
+    }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
     this.hud?.destroy();

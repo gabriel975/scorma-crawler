@@ -5,6 +5,8 @@ import BootScene from './scenes/BootScene.js';
 import RaidScene from './scenes/RaidScene.js';
 import { sfx } from './systems/sfx.js';
 import { app } from './app.js';
+import { closeTopOverlay, hasOverlay } from './ui/dom.js';
+import { eventMatchesBind } from './systems/keybinds.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -47,6 +49,20 @@ window.addEventListener('pointerdown', unlock);
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab'].includes(e.key)) e.preventDefault();
+  // Inventory bind (default Tab) must never move focus while a raid is active.
+  const raidActive = app.game?.scene?.isActive?.('Raid');
+  if (raidActive && eventMatchesBind(e, 'inventory')) e.preventDefault();
+});
+
+// Esc closes top overlay on title / non-raid screens (stash has its own handler).
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.repeat) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (app.game?.scene?.isActive?.('Raid')) return;
+  if (hasOverlay()) {
+    e.preventDefault();
+    closeTopOverlay();
+  }
 });
 
 export default game;
