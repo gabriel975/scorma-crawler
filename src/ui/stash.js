@@ -14,8 +14,13 @@ import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
 import { iconUrl, spriteUrl, ENEMY_SPRITES } from '../gen/textures.js';
 import { Rng } from '../systems/rng.js';
 import { showHelp, showSettings } from './menu.js';
+import {
+  STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
+  matchesStashFilter, traderSection, craftCategoryForRecipe,
+} from '../data/categories.js';
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'material', 'lore'];
+const TRADER_STOCK_VER = 2;
 
 let screen = null;
 
@@ -46,6 +51,8 @@ class StashScreen {
     this.biome = 'mines';
     this.joinCode = '';
     this.profileOpen = false;
+    this.stashFilter = 'all';
+    this.sellFilter = 'all';
     this._onKey = (e) => this.onKey(e);
     this.normalize();
   }
@@ -231,16 +238,22 @@ class StashScreen {
   }
 
   // ------------------------------------------------------------ Loadout & stash
-  sortedStash() {
-    return [...this.d.stash].sort((a, b) => {
-      const da = ITEMS[a.id];
-      const db = ITEMS[b.id];
-      const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
-      if (t) return t;
-      const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
-      if (tier) return tier;
-      return da.name.localeCompare(db.name);
-    });
+  sortedStash(filterId = 'all') {
+    return [...this.d.stash]
+      .filter((it) => matchesStashFilter(ITEMS[it.id], filterId))
+      .sort((a, b) => {
+        const da = ITEMS[a.id];
+        const db = ITEMS[b.id];
+        const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
+        if (t) return t;
+        const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
+        if (tier) return tier;
+        return da.name.localeCompare(db.name);
+      });
+  }
+
+  filterRow(filters, selected, onSelect) {
+    return h('div.filter-row', filters.map((f) => btn(f.label, () => onSelect(f.id), `small${selected === f.id ? ' active' : ''}`)));
   }
 
   findSelected() {
@@ -286,7 +299,6 @@ class StashScreen {
     main.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
       h('span.grow'),
-      btn('Free starter kit', () => this.takeFreeKit(), 'small'),
       btn('Unpack all', () => { for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; } this.d.stash.push(...inv.bag); inv.bag = []; this.selected = null; this.persist(); this.render(); }, 'small ghost'),
     ));
     const bag = h('div.grid');
@@ -297,11 +309,14 @@ class StashScreen {
     main.appendChild(bag);
     if (this.hasLoaner()) main.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
-    main.appendChild(h('h2.mt', { style: { marginTop: '22px' } }, `Stash (${this.d.stash.length})`));
+    const filtered = this.sortedStash(this.stashFilter);
+    main.appendChild(h('h2.mt', { style: { marginTop: '22px' } }, `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
+    main.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     const grid = h('div.grid');
-    for (const it of this.sortedStash()) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
+    for (const it of filtered) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
     main.appendChild(grid);
     if (!this.d.stash.length) main.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
+    else if (!filtered.length) main.appendChild(h('div.muted.small', 'No items in this category.'));
 
     side.appendChild(this.renderDetail(sel, 'loadout'));
   }
@@ -455,22 +470,31 @@ class StashScreen {
   // ------------------------------------------------------------ Trader
   traderStock() {
     const day = Math.floor(Date.now() / 86400000);
-    if (this.d.traderDay !== day || !this.d.traderStock) {
+    if (this.d.traderDay !== day || !this.d.traderStock || this.d.traderStockVer !== TRADER_STOCK_VER) {
       const rng = new Rng(day * 7919 + 13);
       const stock = [];
-      const fixed = ['ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_fuel:80', 'ammo_grenade:3', 'c_bandage:1', 'c_cell_s:1', 'c_medkit:1', 'c_mana:1', 'c_flare:2', 'c_antidote:1', 'c_frag:1', 'c_stim:1',
-        'tool_lockpick:1', 'tool_torch:1', 'tool_rope:1', 'melee_crowbar:1', 'gun_pistol_0:1', 'gun_shotgun_0:1', 'gun_rifle_0:1', 'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1', 'shield_0:1', 'shield_1:1'];
+      const fixed = [
+        'ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_fuel:80', 'ammo_grenade:3',
+        'c_bandage:1', 'c_cell_s:1', 'c_cell_l:1', 'c_medkit:1', 'c_mana:1', 'c_antidote:1', 'c_stim:1',
+        'c_flare:2', 'c_frag:1', 'c_smoke:1',
+        'tool_lockpick:1', 'tool_torch:1', 'tool_rope:1', 'melee_crowbar:1',
+        'gun_pistol_0:1', 'gun_shotgun_0:1', 'gun_rifle_0:1',
+        'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1',
+        'shield_0:1', 'shield_1:1',
+      ];
       for (const f of fixed) {
         const [id, q] = f.split(':');
+        if (id === 'c_heartbloom') continue;
         stock.push({ id, qty: +q, infinite: true });
       }
       const lvl = this.d.level;
       const maxTier = Math.min(4, 1 + Math.floor(lvl / 4));
-      const gear = allItemsOfType('gun').concat(allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'), allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('melee'), allItemsOfType('tool')).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier && x.id !== 'kit_basic');
+      const gear = allItemsOfType('gun').concat(allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'), allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('melee'), allItemsOfType('tool')).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier && x.id !== 'kit_basic' && x.id !== 'c_heartbloom');
       rng.shuffle(gear);
       for (const g of gear.slice(0, 7)) stock.push({ id: g.id, qty: 1, infinite: false, left: 1 });
       this.d.traderDay = day;
       this.d.traderStock = stock;
+      this.d.traderStockVer = TRADER_STOCK_VER;
       save.commit();
     }
     return this.d.traderStock;
@@ -480,6 +504,31 @@ class StashScreen {
     return Math.max(1, Math.round(def.value * 1.3 * qty));
   }
 
+  renderTraderBuyRow(s) {
+    const def = ITEMS[s.id];
+    if (!def) return null;
+    const price = this.buyPrice(def, s.qty);
+    const soldOut = !s.infinite && s.left <= 0;
+    const daily = !s.infinite;
+    return h('div.list-item', { cls: soldOut ? 'disabled' : '', onClick: () => {
+      if (soldOut) return;
+      if (this.d.credits < price) { sfx.play('deny'); toast('Not enough credits'); return; }
+      this.d.credits -= price;
+      if (!s.infinite) s.left--;
+      this.d.stash.push(makeItem(s.id, s.qty));
+      sfx.play('buy');
+      save.commit();
+      this.render();
+    } },
+    h('img', { src: iconUrl(def.icon, 2) }),
+    h('span.n',
+      h('span', { style: { color: tierColor(def) } }, def.name),
+      s.qty > 1 ? h('span.muted', ` x${s.qty}`) : '',
+      daily ? h('span.tiny.gold', ' daily') : '',
+      h('div.tiny.muted', def.desc || '')),
+    h('span.p', soldOut ? 'SOLD' : String(price)));
+  }
+
   renderTrader(body) {
     const main = h('div.stash-main');
     const side = h('div.stash-side');
@@ -487,31 +536,34 @@ class StashScreen {
     const stock = this.traderStock();
     const sel = this.findSelected();
     main.appendChild(h('h2', 'Trader · Buy'));
-    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Attribute reset is also sold here.'));
-    const list = h('div.list.mt');
+    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Skill reset is also sold here.'));
+
+    const bySection = Object.fromEntries(TRADER_SECTIONS.map((s) => [s.id, []]));
     for (const s of stock) {
       const def = ITEMS[s.id];
-      const price = this.buyPrice(def, s.qty);
-      const soldOut = !s.infinite && s.left <= 0;
-      list.appendChild(h('div.list-item', { cls: soldOut ? 'disabled' : '', onClick: () => {
-        if (soldOut) return;
-        if (this.d.credits < price) { sfx.play('deny'); toast('Not enough credits'); return; }
-        this.d.credits -= price;
-        if (!s.infinite) s.left--;
-        this.d.stash.push(makeItem(s.id, s.qty));
-        sfx.play('buy');
-        save.commit();
-        this.render();
-      } },
-      h('img', { src: iconUrl(def.icon, 2) }),
-      h('span.n', h('span', { style: { color: tierColor(def) } }, def.name), s.qty > 1 ? h('span.muted', ` x${s.qty}`) : '', h('div.tiny.muted', def.desc || '')),
-      h('span.p', soldOut ? 'SOLD' : String(price))));
+      if (!def || def.id === 'c_heartbloom') continue;
+      const sec = traderSection(def);
+      if (sec && bySection[sec]) bySection[sec].push(s);
     }
+    for (const sec of TRADER_SECTIONS) {
+      const rows = bySection[sec.id];
+      if (!rows.length) continue;
+      main.appendChild(h('h3.mt', sec.label));
+      const list = h('div.list');
+      for (const s of rows) {
+        const row = this.renderTraderBuyRow(s);
+        if (row) list.appendChild(row);
+      }
+      main.appendChild(list);
+    }
+
     const cost = resetCost(this.d.attrNodes);
-    list.appendChild(h('div.list-item', { onClick: () => {
+    main.appendChild(h('h3.mt', 'Skill reset'));
+    const resetList = h('div.list');
+    resetList.appendChild(h('div.list-item', { onClick: () => {
       if (cost === 0) { toast('Nothing to reset'); return; }
       if (this.d.credits < cost) { sfx.play('deny'); toast('Not enough credits'); return; }
-      modal('Reset attributes?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost}.`)], [['Cancel'], ['Reset', () => {
+      modal('Skill reset?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost}.`)], [['Cancel'], ['Reset', () => {
         this.d.credits -= cost;
         this.d.attrPoints += this.d.attrNodes.length - 1;
         this.d.attrNodes = ['core'];
@@ -521,14 +573,17 @@ class StashScreen {
         this.normalize();
         this.render();
       }, 'primary']]);
-    } }, h('img', { src: iconUrl('rune', 2) }), h('span.n', 'Attribute reset', h('div.tiny.muted', 'Refund every spent attribute point.')), h('span.p', String(cost))));
-    main.appendChild(list);
+    } }, h('img', { src: iconUrl('rune', 2) }), h('span.n', 'Skill reset', h('div.tiny.muted', 'Refund every spent attribute point.')), h('span.p', String(cost))));
+    main.appendChild(resetList);
 
     side.appendChild(h('h2', 'Sell from stash'));
     side.appendChild(h('div.small.muted', 'Trader pays 50% of value. Loaner gear is worthless.'));
+    side.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
+    const filtered = this.sortedStash(this.sellFilter);
     const grid = h('div.grid.mt');
-    for (const it of this.sortedStash()) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
+    for (const it of filtered) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
     side.appendChild(grid);
+    if (this.d.stash.length && !filtered.length) side.appendChild(h('div.muted.small.mt', 'No items in this category.'));
     side.appendChild(h('div.mt'));
     side.appendChild(this.renderDetail(sel && sel.where === 'stash' ? sel : null, 'trader'));
   }
@@ -559,11 +614,19 @@ class StashScreen {
     body.append(main, side);
     main.appendChild(h('h2', 'Workbench'));
     main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Materials come from enemies and containers.'));
-    const cats = [...new Set(RECIPES.map((r) => r.cat))];
-    for (const cat of cats) {
+    const byCat = Object.fromEntries(CRAFT_CATS.map((c) => [c, []]));
+    for (const r of RECIPES) {
+      const out = ITEMS[r.out.id];
+      const cat = craftCategoryForRecipe(r, out);
+      if (!byCat[cat]) byCat[cat] = [];
+      byCat[cat].push(r);
+    }
+    for (const cat of CRAFT_CATS) {
+      const recipes = byCat[cat] || [];
+      if (!recipes.length) continue;
       main.appendChild(h('h3.mt', cat));
       const list = h('div.list');
-      for (const r of RECIPES.filter((x) => x.cat === cat)) {
+      for (const r of recipes) {
         const can = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
         const out = ITEMS[r.out.id];
         list.appendChild(h('div.list-item', { cls: (this.selectedRecipe === r.id ? 'active ' : '') + (can ? '' : 'disabled'), onClick: () => { this.selectedRecipe = r.id; this.render(); } },
@@ -575,7 +638,7 @@ class StashScreen {
     }
     side.appendChild(h('h2', 'Materials'));
     const mats = h('div.grid');
-    for (const it of this.sortedStash().filter((i) => ITEMS[i.id].type === 'material')) mats.appendChild(itemSlot(it));
+    for (const it of this.sortedStash('materials')) mats.appendChild(itemSlot(it));
     if (!mats.children.length) mats.appendChild(h('div.muted.small', 'No materials yet.'));
     side.appendChild(mats);
     const r = RECIPES.find((x) => x.id === this.selectedRecipe);
