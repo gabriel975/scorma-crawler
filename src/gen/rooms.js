@@ -535,7 +535,10 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     unite(e.i, e.j);
     connectDoors(e.pair.da, e.pair.db);
   }
-  const loopChance = R.loopChance ?? 0.2;
+  // Fewer loops at high room counts so the map stays readable.
+  const baseLoop = R.loopChance ?? 0.2;
+  const loopScale = Math.max(0.12, 1 - Math.max(0, targetRooms - 16) / 18);
+  const loopChance = baseLoop * loopScale;
   for (const e of edges) {
     if (rng.chance(loopChance)) connectDoors(e.pair.da, e.pair.db);
   }
@@ -855,15 +858,64 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   let cid = 0;
   const containerCells = [];
 
+  // Doorway tiles (and the tile just outside each door) must stay clear.
+  const doorTiles = new Set();
+  for (const p of placed) {
+    for (const d of p.doors || []) {
+      doorTiles.add(`${d.wx},${d.wy}`);
+      const ox = d.dir === 'e' ? 1 : d.dir === 'w' ? -1 : 0;
+      const oy = d.dir === 's' ? 1 : d.dir === 'n' ? -1 : 0;
+      doorTiles.add(`${d.wx + ox},${d.wy + oy}`);
+    }
+  }
+
+  const walkOk = (x, y) => {
+    if (!inb(x, y)) return false;
+    const t = grid[idx(x, y)];
+    if (isSolid(t) || t === T.VAULT_DOOR) return false;
+    return reachable(x, y);
+  };
+  const pickWalkInRoom = (p, prefer = null) => {
+    if (prefer && walkOk(prefer.x, prefer.y) && roomMask[idx(prefer.x, prefer.y)]) {
+      return { x: prefer.x, y: prefer.y };
+    }
+    const cands = [];
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (!walkOk(x, y) || !roomMask[idx(x, y)]) continue;
+        if (doorTiles.has(`${x},${y}`)) continue;
+        cands.push({ x, y });
+      }
+    }
+    return cands.length ? rng.pick(cands) : null;
+  };
+  const pickWalkGlobal = (avoid) => {
+    const c = pickFloor((c) => walkOk(c[0], c[1]) && !doorTiles.has(`${c[0]},${c[1]}`) && !avoid.has(`${c[0]},${c[1]}`), 500);
+    return c ? { x: c[0], y: c[1] } : null;
+  };
+
   // Quest data before containers so we can keep loot off quest interactables.
-  const quests = buildQuestData(biome.id, placed, rng);
+  const quests = buildQuestData(biome.id, placed, rng, { pickWalkInRoom, pickWalkGlobal, walkOk });
+  // Snap special-room altar center onto reachable floor for quest spacing.
+  for (const p of placed) {
+    if (p.roomType !== 'offering_altar') continue;
+    const snapped = pickWalkInRoom(p, { x: p.x + Math.floor(p.w / 2), y: p.y + Math.floor(p.h / 2) });
+    if (snapped) {
+      p.altarSpot = snapped;
+    }
+  }
   const questCells = questReachSpots(quests);
   for (const p of placed) {
     if (['offering_altar', 'power_switch', 'seal_plate', 'plaque', 'heart_tree'].includes(p.roomType)) {
-      const q = p.spots?.quest?.[0];
-      questCells.push([q?.x ?? (p.x + Math.floor(p.w / 2)), q?.y ?? (p.y + Math.floor(p.h / 2))]);
+      const q = p.altarSpot || p.spots?.quest?.[0];
+      const pt = q
+        ? [q.x, q.y]
+        : [p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2)];
+      if (walkOk(pt[0], pt[1])) questCells.push(pt);
     }
   }
+
+  const extractTiles = new Set(extracts.map((e) => `${e.x},${e.y}`));
 
   function cellTaken(x, y) {
     return containerCells.some((c) => c[0] === x && c[1] === y);
@@ -871,11 +923,26 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   function nearQuest(x, y, minD = 2) {
     return questCells.some(([qx, qy]) => (qx - x) ** 2 + (qy - y) ** 2 < minD * minD);
   }
+  /** Hallway cells need a bypass (≥3 walkable neighbors); room cells OK if not doorways. */
+  function placementSafe(x, y) {
+    if (doorTiles.has(`${x},${y}`)) return false;
+    if (extractTiles.has(`${x},${y}`)) return false;
+    let n = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx; const ny = y + dy;
+      if (!inb(nx, ny)) continue;
+      const t = grid[idx(nx, ny)];
+      if (!isSolid(t) && t !== T.VAULT_DOOR) n++;
+    }
+    if (!roomMask[idx(x, y)] && n < 3) return false;
+    return true;
+  }
   function addContainer(x, y, kind, extra = {}, opts = {}) {
     if (!inb(x, y) || isSolid(grid[idx(x, y)])) return false;
     if (cellTaken(x, y)) return false;
-    // Guaranteed quest-room caches may sit on quest markers; allow those explicitly.
+    if (extractTiles.has(`${x},${y}`)) return false;
     if (!opts.allowQuest && nearQuest(x, y, 2)) return false;
+    if (!opts.allowDoor && !placementSafe(x, y)) return false;
     containers.push({ id: 'c' + cid++, x, y, kind, ...extra });
     containerCells.push([x, y]);
     return true;
@@ -1002,8 +1069,86 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (addContainer(c[0], c[1], 'weapon')) extraWeapons++;
   }
 
+  // Reachability with containers treated as solid — relocate any that trap routes.
+  function floodWithContainers() {
+    const block = new Set(containerCells.map(([x, y]) => `${x},${y}`));
+    const seenC = new Uint8Array(W * H);
+    const [sx, sy] = spawns[0];
+    const stack = [[sx, sy]];
+    seenC[idx(sx, sy)] = 1;
+    while (stack.length) {
+      const [cx, cy] = stack.pop();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx; const ny = cy + dy;
+        if (!inb(nx, ny) || seenC[idx(nx, ny)]) continue;
+        if (block.has(`${nx},${ny}`)) continue;
+        const t = grid[idx(nx, ny)];
+        if (blocksReach(t)) continue;
+        seenC[idx(nx, ny)] = 1;
+        stack.push([nx, ny]);
+      }
+    }
+    return seenC;
+  }
+  function walkableInRoom(p) {
+    // Prefer quest/altar spots, else any reachable floor inside the stamp.
+    const prefer = p.altarSpot || p.spots?.quest?.[0];
+    if (prefer && walkOk(prefer.x, prefer.y)) return [prefer.x, prefer.y];
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (walkOk(x, y) && roomMask[idx(x, y)]) return [x, y];
+      }
+    }
+    return null;
+  }
+  const criticalPts = [
+    ...extracts.map((e) => [e.x, e.y]),
+    ...questReachSpots(quests),
+    ...placed
+      .filter((p) => ['foreman_office', 'heart_tree', 'reliquary', 'waypoint', 'hatch'].includes(p.roomType))
+      .map((p) => walkableInRoom(p))
+      .filter(Boolean),
+  ];
+  function criticalOk(seenC) {
+    return criticalPts.every(([x, y]) => inb(x, y) && !!seenC[idx(x, y)]);
+  }
+  let seenC = floodWithContainers();
+  if (!criticalOk(seenC)) {
+    // Relocate offenders from last to first until routes reopen.
+    for (let i = containers.length - 1; i >= 0 && !criticalOk(seenC); i--) {
+      const c = containers[i];
+      const key = `${c.x},${c.y}`;
+      // Skip sealed/reliquary/armory guaranteed caches inside their rooms.
+      if (c.reliquaryInner || c.vineLocked || c.reliquaryMain) continue;
+      const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
+      if (ci < 0) continue;
+      containerCells.splice(ci, 1);
+      seenC = floodWithContainers();
+      if (criticalOk(seenC)) {
+        // Find a safe new tile
+        const neu = pickFloor((cell) => (
+          !cellTaken(cell[0], cell[1])
+          && placementSafe(cell[0], cell[1])
+          && !nearQuest(cell[0], cell[1], 2)
+          && farFrom(spawns, 6)(cell)
+        ), 300);
+        if (neu) {
+          c.x = neu[0]; c.y = neu[1];
+          containerCells.push(neu);
+        } else {
+          containers.splice(i, 1);
+        }
+        seenC = floodWithContainers();
+      } else {
+        // Still broken without this container — put it back, try another.
+        containerCells.splice(ci, 0, [c.x, c.y]);
+        seenC = floodWithContainers();
+      }
+    }
+  }
+
   // --- Props (no fake containers) ---
-  const FAKE = new Set(['crate', 'urn', 'sarcophagus', 'minecart', 'chest']);
+  const FAKE = new Set(['crate', 'urn', 'sarcophagus', 'minecart', 'chest', 'pod']);
   const propSet = (biome.propSet || []).filter((k) => !FAKE.has(k));
   const props = [];
   for (const p of placed) {
@@ -1128,6 +1273,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     placedRooms: placed.map((p) => ({
       id: p.id, type: p.roomType, x: p.x, y: p.y, w: p.w, h: p.h,
       weaponEligible: p.weaponEligible,
+      altarSpot: p.altarSpot || null,
+      spots: p.spots || null,
     })),
     miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] },
     seed,
@@ -1135,28 +1282,56 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   };
 }
 
-function buildQuestData(biomeId, placed, rng) {
+/**
+ * Place quest interactables only on reachable floor.
+ * `walk`: { pickWalkInRoom(room, prefer?), pickWalkGlobal(avoidSet), walkOk(x,y) }
+ */
+export function buildQuestData(biomeId, placed, rng, walk = null) {
+  const avoid = new Set();
+  const take = (spot) => {
+    if (!spot) return null;
+    avoid.add(`${spot.x},${spot.y}`);
+    return spot;
+  };
+  const snapRoom = (p, prefer) => {
+    if (!walk) {
+      const q = prefer || p.spots?.quest?.[0];
+      if (q) return { x: q.x, y: q.y };
+      return { x: p.x + Math.floor(p.w / 2), y: p.y + Math.floor(p.h / 2) };
+    }
+    const pref = prefer || p.spots?.quest?.[0] || {
+      x: p.x + Math.floor(p.w / 2),
+      y: p.y + Math.floor(p.h / 2),
+    };
+    return walk.pickWalkInRoom(p, pref) || walk.pickWalkGlobal(avoid);
+  };
+
   if (biomeId === 'mines') {
     const switches = placed.filter((p) => p.roomType === 'power_switch').slice(0, 3);
-    // If fewer than 3 rooms, use quest spots from normals
     while (switches.length < 3) {
       const n = placed.find((p) => p.roomType === 'normal' && !switches.includes(p));
       if (!n) break;
       switches.push(n);
     }
     const foreman = placed.find((p) => p.roomType === 'foreman_office');
+    const switchSpots = [];
+    for (let i = 0; i < Math.min(3, switches.length); i++) {
+      const spot = take(snapRoom(switches[i]));
+      if (spot) switchSpots.push({ id: 'sw' + i, x: spot.x, y: spot.y, on: false });
+    }
+    while (switchSpots.length < 3 && walk) {
+      const spot = take(walk.pickWalkGlobal(avoid));
+      if (!spot) break;
+      switchSpots.push({ id: 'sw' + switchSpots.length, x: spot.x, y: spot.y, on: false });
+    }
+    const reward = foreman ? take(snapRoom(foreman)) : (walk ? take(walk.pickWalkGlobal(avoid)) : null);
     return {
       id: 'mines_ore',
       title: 'Restart the Ore Line',
       steps: 3,
       progress: 0,
-      switches: switches.slice(0, 3).map((p, i) => {
-        const q = p.spots?.quest?.[0];
-        return { id: 'sw' + i, x: q?.x ?? (p.x + Math.floor(p.w / 2)), y: q?.y ?? (p.y + Math.floor(p.h / 2)), on: false };
-      }),
-      rewardSpot: foreman
-        ? { x: foreman.spots?.quest?.[0]?.x ?? (foreman.x + Math.floor(foreman.w / 2)), y: foreman.spots?.quest?.[0]?.y ?? (foreman.y + Math.floor(foreman.h / 2)) }
-        : null,
+      switches: switchSpots,
+      rewardSpot: reward,
       rewardRoomId: foreman?.id || null,
     };
   }
@@ -1166,53 +1341,43 @@ function buildQuestData(biomeId, placed, rng) {
     const needed = 3;
     const pods = [];
     const usedRooms = new Set();
-    const podAt = (p, ox = 0, oy = 0) => {
-      const q = p.spots?.quest?.[0];
-      if (q) return { x: q.x, y: q.y, looted: false };
-      return {
-        x: Math.min(p.x + p.w - 2, Math.max(p.x + 1, p.x + 2 + ox)),
-        y: Math.min(p.y + p.h - 2, Math.max(p.y + 1, p.y + 2 + oy)),
-        looted: false,
-      };
+    const tryPodIn = (p) => {
+      if (!p || usedRooms.has(p.id)) return false;
+      const spot = snapRoom(p);
+      if (!spot) return false;
+      usedRooms.add(p.id);
+      take(spot);
+      pods.push({ x: spot.x, y: spot.y, looted: false });
+      return true;
     };
-    // Prefer distinct normal rooms
     const normals = placed.filter((p) => p.roomType === 'normal');
     rng.shuffle(normals);
     for (const p of normals) {
       if (pods.length >= needed) break;
-      if (usedRooms.has(p.id)) continue;
-      usedRooms.add(p.id);
-      pods.push(podAt(p));
+      tryPodIn(p);
     }
-    // Extra chance pods in leftover normals
     for (const p of normals) {
+      if (pods.length >= needed + 2) break;
       if (usedRooms.has(p.id)) continue;
-      if (rng.chance(0.2)) {
-        usedRooms.add(p.id);
-        pods.push(podAt(p));
-      }
+      if (rng.chance(0.2)) tryPodIn(p);
     }
-    // Fill from nest / other rooms / hallways-adjacent fallbacks
-    const fillers = placed.filter((p) => !['spawn', 'waypoint', 'heart_tree', 'vault', 'breach', 'boss'].includes(p.roomType) && !usedRooms.has(p.id));
+    const fillers = placed.filter((p) => (
+      !['spawn', 'waypoint', 'heart_tree', 'vault', 'breach', 'boss'].includes(p.roomType)
+      && !usedRooms.has(p.id)
+    ));
     rng.shuffle(fillers);
     for (const p of fillers) {
       if (pods.length >= needed) break;
-      usedRooms.add(p.id);
-      pods.push(podAt(p));
+      tryPodIn(p);
     }
-    // Last resort: offset around heart room so we still hit ≥3
-    while (pods.length < needed && heart) {
-      const i = pods.length;
-      pods.push({
-        x: heart.x + 1 + (i % 3),
-        y: heart.y + 1 + Math.floor(i / 3),
-        looted: false,
-      });
+    // Guarantee ≥3 reachable pods even if rooms fail (hallways / global floor).
+    while (pods.length < needed && walk) {
+      const spot = take(walk.pickWalkGlobal(avoid));
+      if (!spot) break;
+      pods.push({ x: spot.x, y: spot.y, looted: false });
     }
-    while (pods.length < needed && placed[0]) {
-      const p = placed[pods.length % placed.length];
-      pods.push(podAt(p, pods.length, pods.length));
-    }
+    let heartSpot = heart ? take(snapRoom(heart)) : null;
+    if (!heartSpot && walk) heartSpot = take(walk.pickWalkGlobal(avoid));
     return {
       id: 'roots_heart',
       title: 'Feed the Heart',
@@ -1220,9 +1385,7 @@ function buildQuestData(biomeId, placed, rng) {
       progress: 0,
       seedsNeeded: needed,
       planted: 0,
-      heartTree: heart
-        ? { x: heart.spots?.quest?.[0]?.x ?? (heart.x + Math.floor(heart.w / 2)), y: heart.spots?.quest?.[0]?.y ?? (heart.y + Math.floor(heart.h / 2)) }
-        : null,
+      heartTree: heartSpot,
       pods,
       nestRoomIds: nests.map((n) => n.id),
     };
@@ -1235,26 +1398,39 @@ function buildQuestData(biomeId, placed, rng) {
     rng.shuffle(symbols);
     const order = [0, 1, 2];
     rng.shuffle(order);
+    const sealSpots = [];
+    for (let i = 0; i < Math.min(3, seals.length); i++) {
+      const spot = take(snapRoom(seals[i]));
+      if (spot) sealSpots.push({ id: 'seal' + i, x: spot.x, y: spot.y, symbol: symbols[i] });
+    }
+    while (sealSpots.length < 3 && walk) {
+      const spot = take(walk.pickWalkGlobal(avoid));
+      if (!spot) break;
+      sealSpots.push({ id: 'seal' + sealSpots.length, x: spot.x, y: spot.y, symbol: symbols[sealSpots.length] ?? sealSpots.length % 3 });
+    }
+    let plaqueSpot = plaque ? take(snapRoom(plaque)) : null;
+    if (!plaqueSpot && walk) plaqueSpot = take(walk.pickWalkGlobal(avoid));
+    const reliqSpot = reliq ? take(snapRoom(reliq)) : null;
     return {
       id: 'tombs_seals',
       title: 'Light the Seals',
       steps: 3,
       progress: 0,
-      seals: seals.slice(0, 3).map((p, i) => {
-        const q = p.spots?.quest?.[0];
-        return { id: 'seal' + i, x: q?.x ?? (p.x + Math.floor(p.w / 2)), y: q?.y ?? (p.y + Math.floor(p.h / 2)), symbol: symbols[i] };
-      }),
+      seals: sealSpots,
       order,
       pressed: [],
-      plaque: plaque
-        ? { x: plaque.spots?.quest?.[0]?.x ?? (plaque.x + Math.floor(plaque.w / 2)), y: plaque.spots?.quest?.[0]?.y ?? (plaque.y + Math.floor(plaque.h / 2)), order }
-        : null,
-      reliquaryInner: reliq
-        ? { x: reliq.x + Math.floor(reliq.w / 2), y: reliq.y + Math.floor(reliq.h / 2), roomId: reliq.id }
+      plaque: plaqueSpot ? { ...plaqueSpot, order } : null,
+      reliquaryInner: reliqSpot
+        ? { x: reliqSpot.x, y: reliqSpot.y, roomId: reliq.id }
         : null,
     };
   }
   return null;
+}
+
+/** Best-effort quest placement for caves mode (no room stamps). */
+export function buildCaveQuests(biomeId, rng, walk) {
+  return buildQuestData(biomeId, [], rng, walk);
 }
 
 function questReachSpots(quests) {
