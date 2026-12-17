@@ -1644,7 +1644,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     sfx.play('collapse');
     this.fx.shake(0.012, 300);
-    this.hud.message('Door forced open!', 'codex');
+    // Quiet feedback only — no loud floating popup (Round 4).
     if (this.isAuthority) this.noise(b.room.cracks[0][0] * TILE, b.room.cracks[0][1] * TILE, 400, false, fromNet);
     if (!fromNet && this.isAuthority) this.ev('breached', { id });
   }
@@ -1707,10 +1707,7 @@ export default class RaidScene extends Phaser.Scene {
     if (m.active) {
       if (this.isHatchLike(e)) this.hatchOpenUntil = this.time_ + m.timer;
       sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
-      this.hud.message(
-        e.type === 'waypoint' ? 'WAYPOINT ACTIVATED: hold the zone' : 'HATCH OPEN: anyone can extract',
-        e.type === 'waypoint' ? 'big red' : 'codex',
-      );
+      // No loud floating popup (Round 4); hatch timer still shows in the HUD hazard line.
       e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0xffd35a);
     }
   }
@@ -1896,9 +1893,7 @@ export default class RaidScene extends Phaser.Scene {
     this.updateVisibility();
     this.drawBars();
     this.updateCamera(dt);
-    if (!(this.time_ > RULES.raid.darkWarnFrom && this.time_ < RULES.raid.darkEndAt)) {
-      this.objectiveText = questHudText(this.quest) || '';
-    }
+    this.objectiveText = questHudText(this.quest) || '';
     this.hud.update(me, this);
     this.netTick();
     if (this.hazardLevel && this.time_ - (this.lastMiasmaDraw || 0) > 0.3) {
@@ -1929,7 +1924,10 @@ export default class RaidScene extends Phaser.Scene {
       sprint: down('sprint'),
       dodgeJust: just('dodge'),
       reloadJust: just('reload'),
-      swapJust: just('weapon1') || just('weapon2'),
+      selectPrimary: just('weapon1'),
+      selectSecondary: just('weapon2'),
+      selectMelee: just('weapon3'),
+      swapJust: false,
       interact: down('interact'),
       interactJust: just('interact'),
       uiBlock: this.paused,
@@ -2206,7 +2204,7 @@ export default class RaidScene extends Phaser.Scene {
         prompt = hasKey ? `Hold <b>${E}</b> to open the hatch (uses a hatch key)` : '<b>Escape hatch</b> · needs a hatch key';
         if (hasKey) action = () => this.tryActivateHatch(e);
       } else {
-        prompt = `Press <b>${E}</b> to call the Waypoint (long, loud)`;
+        prompt = `Press <b>${E}</b> to call the Waypoint`;
         action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
       }
       break;
@@ -2243,7 +2241,7 @@ export default class RaidScene extends Phaser.Scene {
         const melee = me.inv.eq.melee;
         if (!action) {
           if (!melee) prompt = 'Jammed door · needs a <b>melee tool</b>';
-          else prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%) · very loud`;
+          else prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%)`;
         }
       }
     }
@@ -2308,7 +2306,7 @@ export default class RaidScene extends Phaser.Scene {
         const y = sw.y * TILE + 8;
         if (!near(x, y, 26)) continue;
         return {
-          prompt: `Press <b>${E}</b> to engage the power switch (loud)`,
+          prompt: `Press <b>${E}</b> to engage the power switch`,
           action: () => this.req('quest', { event: { kind: 'switch', id: sw.id, x: sw.x, y: sw.y } }, () => this.runQuestEvent({ kind: 'switch', id: sw.id, x: sw.x, y: sw.y })),
         };
       }
@@ -2749,9 +2747,16 @@ export default class RaidScene extends Phaser.Scene {
     } else {
       this.hazardText = '';
     }
-    if (t > RULES.raid.darkWarnFrom && t < RULES.raid.darkEndAt) this.objectiveText = `The dark closes in: ${Math.ceil(RULES.raid.darkEndAt - t)}s`;
-    else this.objectiveText = questHudText(this.quest) || '';
-    if (t >= RULES.raid.darkEndAt && !this.darkEnded) {
+    const duration = RULES.raid.duration ?? RULES.raid.darkEndAt;
+    const warnAt = duration - (RULES.raid.warnRemaining ?? 120);
+    if (t >= warnAt && t < duration) {
+      if (!this.raidWarnShown && t >= warnAt) {
+        this.raidWarnShown = true;
+        this.hud.message('2:00 remaining', 'red');
+      }
+    }
+    this.objectiveText = questHudText(this.quest) || '';
+    if (t >= duration && !this.darkEnded) {
       this.darkEnded = true;
       this.ev('end', {});
       this.onEvent({ k: 'end' });

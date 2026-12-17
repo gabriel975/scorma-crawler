@@ -211,27 +211,40 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .bar.mana .fill { background: linear-gradient(#d9a8ff, #8f3fb0); }
 .bar.thin { height: 8px; }
 .hud-br { position: absolute; right: 14px; bottom: 14px; text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-.weapon-box { background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 6px 10px; min-width: 190px; }
+.weapon-box { background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 6px 10px; min-width: 160px; position: relative; }
+.weapon-box.primary { min-width: 200px; padding: 8px 12px; }
 .weapon-box .wn { font-weight: bold; letter-spacing: 1px; }
 .weapon-box .ammo { font-size: 20px; color: #fff; }
 .weapon-box .ammo span { font-size: 12px; color: var(--muted); }
-.weapon-box.alt { opacity: 0.6; transform: scale(0.9); transform-origin: right bottom; }
+.weapon-box.alt, .weapon-box.slot-sm { opacity: 0.65; transform: scale(0.82); transform-origin: right bottom; min-width: 110px; padding: 4px 8px; }
+.weapon-box .wbind { position: absolute; top: 2px; right: 4px; font-size: 10px; color: var(--muted); }
+.weapon-row { display: flex; align-items: flex-end; gap: 6px; justify-content: flex-end; }
+.melee-icon { display: inline-flex; align-items: center; gap: 6px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 4px 8px; margin-top: 4px; }
+.melee-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
+.melee-icon .melee-key { font-size: 12px; color: var(--gold); font-weight: bold; }
 .weight { font-size: 11px; color: var(--muted); }
 .weight.over { color: var(--red); }
 .hud-tl { position: absolute; left: 14px; top: 14px; display: flex; gap: 10px; align-items: flex-start; }
 .minimap { width: 150px; height: 150px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; image-rendering: pixelated; }
 .hud-tr { position: absolute; right: 14px; top: 14px; text-align: right; }
-.timer { font-size: 20px; color: #fff; text-shadow: 2px 2px 0 #000; letter-spacing: 2px; }
 .hazard { color: var(--purple); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; }
-.hud-top { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); text-align: center; }
+.hud-top { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); text-align: center; z-index: 5; }
+.timer { font-size: 28px; color: #fff; text-shadow: 2px 2px 0 #000; letter-spacing: 3px; font-weight: bold; }
+.timer.warn { color: #ffb02e; animation: timerPulse 0.9s ease-in-out infinite; }
+.timer.dead { color: #e03b3b; }
+@keyframes timerPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.boss-under-timer { margin-top: 6px; }
 .bossbar { width: 360px; height: 12px; background: #0b0a0e; box-shadow: 0 0 0 2px #000, 0 0 0 3px #8c1f2e; position: relative; margin: 4px auto 0; }
 .bossbar .fill { position: absolute; inset: 0; background: linear-gradient(#ff5a5a, #8c1f2e); transition: width 0.1s linear; }
 .bossname { color: #ff8b8b; letter-spacing: 3px; text-shadow: 2px 2px 0 #000; font-size: 13px; text-transform: uppercase; }
+.slot.drag-over { box-shadow: inset 0 0 0 2px #0b0a0e, 0 0 0 2px var(--gold) !important; }
+.drop-zone { margin-top: 8px; padding: 10px; text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; box-shadow: 0 0 0 1px var(--line); background: var(--panel2); }
+.drop-zone.drag-over { color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
 .prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(11,10,14,0.9); padding: 6px 14px; box-shadow: 0 0 0 2px #000, 0 0 0 3px var(--gold); color: #fff; font-size: 13px; }
 .prompt b { color: var(--gold); }
 .progress { width: 160px; height: 8px; background: #0b0a0e; box-shadow: 0 0 0 2px #000; margin: 6px auto 0; }
 .progress .fill { height: 100%; background: var(--gold); }
-.msgs { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); text-align: center; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.msgs { position: absolute; left: 50%; top: 110px; transform: translateX(-50%); text-align: center; display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .msg { background: rgba(11,10,14,0.85); padding: 4px 12px; color: #fff; font-size: 13px; box-shadow: 0 0 0 2px #000; animation: toast 3.2s forwards; }
 .msg.big { font-size: 20px; color: var(--gold); letter-spacing: 3px; padding: 10px 24px; }
 .msg.red { color: #ff8b8b; }

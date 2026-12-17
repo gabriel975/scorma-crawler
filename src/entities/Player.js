@@ -40,7 +40,7 @@ export class Player {
     this.fireCd = 0;
     this.swingCd = 0;
     this.hurtFlash = 0;
-    this.activeSlot = inv.eq.primary ? 'primary' : inv.eq.secondary ? 'secondary' : 'primary';
+    this.activeSlot = inv.eq.primary ? 'primary' : inv.eq.secondary ? 'secondary' : inv.eq.melee ? 'melee' : 'primary';
     this.hot = 0;
     this.haste = 0;
     this.antidote = 0;
@@ -97,26 +97,56 @@ export class Player {
     if (w && ITEMS[w.id].type === 'gun') vis += gunStats(w).vision;
     if (torch && ITEMS[torch.id].tier === 'rare') vis += 0.2;
     this.visionRange = 150 * this.stats.visionMul * vis;
-    if (!inv.eq[this.activeSlot] && inv.eq[this.activeSlot === 'primary' ? 'secondary' : 'primary']) this.activeSlot = this.activeSlot === 'primary' ? 'secondary' : 'primary';
+    if (!inv.eq[this.activeSlot]) {
+      this.activeSlot = inv.eq.primary ? 'primary' : inv.eq.secondary ? 'secondary' : inv.eq.melee ? 'melee' : 'primary';
+    }
     this.reloading = 0;
     this.casting = 0;
   }
 
   weapon() {
-    return this.inv.eq[this.activeSlot];
-  }
-  otherWeapon() {
-    return this.inv.eq[this.activeSlot === 'primary' ? 'secondary' : 'primary'];
+    return this.inv.eq[this.activeSlot] || null;
   }
 
-  swap() {
-    if (!this.otherWeapon()) return;
-    this.activeSlot = this.activeSlot === 'primary' ? 'secondary' : 'primary';
+  otherWeapon() {
+    const order = ['primary', 'secondary', 'melee'];
+    for (const s of order) {
+      if (s !== this.activeSlot && this.inv.eq[s]) return this.inv.eq[s];
+    }
+    return null;
+  }
+
+  /** Active + two smaller HUD slots + bind ids for the inactive ones. */
+  weaponSlots() {
+    const order = ['primary', 'secondary', 'melee'];
+    const binds = { primary: 'weapon1', secondary: 'weapon2', melee: 'weapon3' };
+    const active = this.weapon();
+    const rest = order.filter((s) => s !== this.activeSlot);
+    return {
+      active,
+      second: this.inv.eq[rest[0]] || null,
+      third: this.inv.eq[rest[1]] || null,
+      secondBind: binds[rest[0]],
+      thirdBind: binds[rest[1]],
+    };
+  }
+
+  selectWeapon(slot) {
+    if (!['primary', 'secondary', 'melee'].includes(slot)) return;
+    if (!this.inv.eq[slot] || this.activeSlot === slot) return;
+    this.activeSlot = slot;
     this.reloading = 0;
     this.casting = 0;
     this.fireCd = 0.15;
     sfx.play('reload', { vol: 0.5 });
     this.onEquipChanged();
+  }
+
+  swap() {
+    const order = ['primary', 'secondary', 'melee'].filter((s) => this.inv.eq[s]);
+    if (order.length < 2) return;
+    const i = order.indexOf(this.activeSlot);
+    this.selectWeapon(order[(i + 1) % order.length]);
   }
 
   speedMul() {
@@ -233,9 +263,12 @@ export class Player {
       }
     }
 
-    // Weapons
-    const w = this.weapon();
+    // Weapons — number keys select slots; scroll cycles; F bashes with melee tool while gun is active
+    if (input.selectPrimary) this.selectWeapon('primary');
+    if (input.selectSecondary) this.selectWeapon('secondary');
+    if (input.selectMelee) this.selectWeapon('melee');
     if (input.swapJust) this.swap();
+    const w = this.weapon();
     if (input.reloadJust) this.startReload();
     if (this.reloading > 0) {
       this.reloading -= dt;
@@ -247,7 +280,9 @@ export class Player {
       const d = ITEMS[w.id];
       if (d.type === 'gun') this.gunFire(w, d, input);
       else if (d.type === 'magic' && input.fireJust) this.startCast(w, d, input);
+      else if (d.type === 'melee' && (input.fireJust || (input.fire && this.swingCd <= -0.1))) this.meleeSwing();
     }
+    // F / RMB: bash with equipped melee tool (does not switch weapon)
     if ((input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
 
     this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTextureFor(w || this.inv.eq.melee, ITEMS), false, this.sprinting);

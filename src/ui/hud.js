@@ -4,6 +4,8 @@ import { TEAM_COLORS } from './lobby.js';
 import { formatTime } from './result.js';
 import { T } from '../gen/cave.js';
 import { bindLabel } from '../systems/keybinds.js';
+import { RULES } from '../data/rules.js';
+import { iconUrl } from '../gen/textures.js';
 
 export class Hud {
   constructor(scene) {
@@ -24,12 +26,17 @@ export class Hud {
     this.manaBar = bar('mana thin');
     root.appendChild(h('div.hud-bl', this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
 
-    // bottom-right weapon
-    this.weaponBox = h('div.weapon-box');
-    this.altBox = h('div.weapon-box.alt');
+    // bottom-right weapons: big active + smaller secondary/tertiary + melee key icon
+    this.weaponBox = h('div.weapon-box.primary');
+    this.slot2 = h('div.weapon-box.alt.slot-sm');
+    this.slot3 = h('div.weapon-box.alt.slot-sm');
+    this.meleeIcon = h('div.melee-icon');
     this.weightEl = h('div.weight');
-    this.meleeEl = h('div.weight');
-    root.appendChild(h('div.hud-br', this.altBox, this.weaponBox, this.meleeEl, this.weightEl));
+    root.appendChild(h('div.hud-br',
+      h('div.weapon-row', this.slot3, this.slot2, this.weaponBox),
+      this.meleeIcon,
+      this.weightEl,
+    ));
 
     // top-left minimap
     this.mini = h('canvas.minimap', { width: 150, height: 150 });
@@ -39,18 +46,19 @@ export class Hud {
     this.squad = h('div.squad');
     root.appendChild(this.squad);
 
-    // top-right timer
-    this.timerEl = h('div.timer', '0:00');
+    // top-right hazard / objective
     this.hazardEl = h('div.hazard', '');
     this.objEl = h('div.small', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
-    root.appendChild(h('div.hud-tr', this.timerEl, this.hazardEl, this.objEl));
+    root.appendChild(h('div.hud-tr', this.hazardEl, this.objEl));
 
-    // top center boss bar
-    this.bossWrap = h('div.hud-top', { style: { display: 'none' } });
+    // top center: countdown timer, boss bar directly under it
+    this.timerEl = h('div.timer', '10:00');
+    this.bossWrap = h('div.boss-under-timer', { style: { display: 'none' } });
     this.bossName = h('div.bossname', '');
     this.bossFill = h('div.fill');
     this.bossWrap.append(this.bossName, h('div.bossbar', this.bossFill));
-    root.appendChild(this.bossWrap);
+    this.hudTop = h('div.hud-top', this.timerEl, this.bossWrap);
+    root.appendChild(this.hudTop);
 
     this.msgs = h('div.msgs');
     root.appendChild(this.msgs);
@@ -69,6 +77,28 @@ export class Hud {
     this.root.remove();
   }
 
+  fillWeaponSlot(el, item, { active = false, bind = '' } = {}) {
+    clear(el);
+    if (!item) {
+      el.appendChild(h('div.wn.muted', '—'));
+      if (bind) el.appendChild(h('div.wbind', bind));
+      return;
+    }
+    const d = ITEMS[item.id];
+    el.appendChild(h('div.wn', { style: { color: tierCol(d.tier) } }, itemName(item)));
+    if (d.type === 'gun') {
+      const gs = gunStats(item);
+      const reserve = this.scene.me?.inv?.ammoCount?.(gs.ammo) ?? 0;
+      el.appendChild(h('div.ammo', this.scene.me?.reloading && active ? h('span', 'RELOADING') : `${item.mag ?? 0} `, h('span', `/ ${reserve}`)));
+    } else if (d.type === 'magic') {
+      const cd = this.scene.me?.cooldowns?.[item.uid] || 0;
+      el.appendChild(h('div.ammo', cd > 0 ? h('span', `cooldown ${cd.toFixed(1)}s`) : this.scene.me?.casting && active ? h('span', 'CASTING') : h('span', `${d.element}`)));
+    } else if (d.type === 'melee') {
+      el.appendChild(h('div.ammo', h('span', 'melee')));
+    }
+    if (bind) el.appendChild(h('div.wbind', bind));
+  }
+
   update(p, raid) {
     const s = p.stats;
     this.hpBar.set(p.hp / s.hp, `HP ${Math.ceil(p.hp)}/${s.hp}`);
@@ -83,31 +113,36 @@ export class Hud {
       return;
     }
     this.lastSlow = raid.time_;
-    const w = p.weapon();
-    clear(this.weaponBox);
-    if (w) {
-      const d = ITEMS[w.id];
-      this.weaponBox.appendChild(h('div.wn', { style: { color: tierCol(d.tier) } }, itemName(w)));
-      if (d.type === 'gun') {
-        const gs = gunStats(w);
-        const reserve = p.inv.ammoCount(gs.ammo);
-        this.weaponBox.appendChild(h('div.ammo', p.reloading ? h('span', 'RELOADING') : `${w.mag ?? 0} `, h('span', `/ ${reserve}`)));
-      } else if (d.type === 'magic') {
-        const cd = p.cooldowns[w.uid] || 0;
-        this.weaponBox.appendChild(h('div.ammo', cd > 0 ? h('span', `cooldown ${cd.toFixed(1)}s`) : p.casting ? h('span', 'CASTING') : h('span', `${d.element} · ${Math.round(ITEMS[w.id].stats.mana)} mana`)));
-      }
-    } else this.weaponBox.appendChild(h('div.wn.muted', 'No weapon'));
-    const alt = p.otherWeapon();
-    clear(this.altBox);
-    this.altBox.style.display = alt ? '' : 'none';
-    if (alt) this.altBox.appendChild(h('div.wn.small', { style: { color: tierCol(ITEMS[alt.id].tier) } }, itemName(alt), ITEMS[alt.id].type === 'gun' ? h('span.muted', ` ${alt.mag ?? 0}`) : ''));
+
+    const slots = p.weaponSlots();
+    const active = p.activeSlot;
+    this.fillWeaponSlot(this.weaponBox, slots.active, { active: true, bind: bindLabel(active === 'primary' ? 'weapon1' : active === 'secondary' ? 'weapon2' : 'weapon3') });
+    this.fillWeaponSlot(this.slot2, slots.second, { bind: bindLabel(slots.secondBind) });
+    this.fillWeaponSlot(this.slot3, slots.third, { bind: bindLabel(slots.thirdBind) });
+
+    // Melee bash key icon (F by default) — always available
+    clear(this.meleeIcon);
+    const melee = p.inv.eq.melee;
+    if (melee) {
+      const d = ITEMS[melee.id];
+      this.meleeIcon.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(melee) }));
+      this.meleeIcon.appendChild(h('span.melee-key', bindLabel('melee')));
+    } else {
+      this.meleeIcon.appendChild(h('span.muted', bindLabel('melee')));
+    }
+
     const weight = p.inv.totalWeight();
     const cap = p.inv.weightCap();
     this.weightEl.className = 'weight' + (weight > cap ? ' over' : '');
     this.weightEl.textContent = `${weight.toFixed(1)}/${cap} kg · ${p.inv.bag.length}/${p.inv.slots()} slots${weight > cap ? ' · OVERWEIGHT' : ''}`;
-    this.meleeEl.textContent = p.inv.eq.melee ? `${bindLabel('melee')}: ${itemName(p.inv.eq.melee)}` : `${bindLabel('melee')}: no melee tool`;
 
-    this.timerEl.textContent = formatTime(raid.time_);
+    // Countdown from raid duration (default 10:00)
+    const duration = RULES.raid.duration ?? 600;
+    const left = Math.max(0, duration - raid.time_);
+    this.timerEl.textContent = formatTime(left);
+    const warn = left <= (RULES.raid.warnRemaining ?? 120) && left > 0;
+    this.timerEl.className = 'timer' + (warn ? ' warn' : '') + (left <= 0 ? ' dead' : '');
+
     this.hazardEl.textContent = raid.hazardText || '';
     this.objEl.textContent = raid.objectiveText || '';
 
@@ -118,7 +153,6 @@ export class Hud {
     } else this.bossWrap.style.display = 'none';
 
     if (raid.time_ - this.lastMini > 0.25) this.updateMaps(raid, p);
-    // squad list
     clear(this.squad);
     for (const o of raid.remotePlayers()) {
       const col = TEAM_COLORS[(o.team || 1) - 1];
@@ -172,7 +206,6 @@ export class Hud {
       ctx.fillStyle = color;
       ctx.fillRect(tx * scale - r, ty * scale - r, r * 2, r * 2);
     };
-    // Extraction markers
     for (const e of raid.extractPoints) {
       if (e.type === 'lift') continue;
       const col = e.type === 'waypoint' ? '#ffd35a' : e.type === 'hatch' ? '#7fd0ff' : '#8d899c';
@@ -181,7 +214,6 @@ export class Hud {
     }
     for (const o of raid.remotePlayers()) if (!o.dead && !o.extracted && (o.team === p.team || raid.revealRivals)) dot(o.x / 16, o.y / 16, TEAM_COLORS[(o.team || 1) - 1], 2 * zoom);
     if (raid.boss && raid.bossVisible) dot(raid.boss.x / 16, raid.boss.y / 16, '#e03b3b', 3 * zoom);
-    // facing wedge
     const px = p.x / 16;
     const py = p.y / 16;
     ctx.fillStyle = '#fff';
@@ -248,8 +280,7 @@ function tierCol(t) {
 
 function hexToRgb(hex) {
   if (!hex || typeof hex !== 'string') return null;
-  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   if (!m) return null;
-  const n = parseInt(m[1], 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 }

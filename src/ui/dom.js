@@ -68,18 +68,62 @@ export function tierColor(def) {
   return TIER_COLORS[def?.tier || 'common'];
 }
 
-// Item cell used in grids. opts: { selected, onClick, size, label }
+// Item cell used in grids. opts: { selected, onClick, size, label, dragPayload, onDropPayload }
 export function itemSlot(item, opts = {}) {
   const d = itemDef(item);
   const el = h('div.slot', { cls: (opts.big ? 'big ' : '') + (opts.selected ? 'selected ' : '') + (item ? '' : 'empty ') + (opts.locked ? 'locked' : ''), onClick: opts.onClick });
   if (item && d) {
     el.appendChild(h('div.tier', { style: { background: tierColor(d) } }));
-    el.appendChild(h('img', { src: iconUrl(d.icon, 3), alt: d.name, draggable: false }));
+    const img = h('img', { src: iconUrl(d.icon, 3), alt: d.name, draggable: false });
+    el.appendChild(img);
     if (item.qty > 1) el.appendChild(h('span.qty', String(item.qty)));
     if (item.loaner) el.appendChild(h('span.qty', { style: { left: '3px', right: 'auto', color: '#8d899c' } }, 'L'));
     attachTooltip(el, item);
   }
   if (opts.label) el.appendChild(h('span.label', opts.label));
+  // HTML5 drag-and-drop (stash + raid inventory).
+  if (opts.dragPayload && item && !opts.locked) {
+    el.draggable = true;
+    el.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('application/x-scorma-item', JSON.stringify(opts.dragPayload));
+      e.dataTransfer.effectAllowed = 'move';
+      killTooltip();
+    });
+  }
+  if (opts.onDropPayload) {
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      el.classList.add('drag-over');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.classList.remove('drag-over');
+      let payload = null;
+      try { payload = JSON.parse(e.dataTransfer.getData('application/x-scorma-item') || 'null'); } catch (_) { payload = null; }
+      if (payload) opts.onDropPayload(payload, e);
+    });
+  }
+  return el;
+}
+
+/** Drop zone that accepts scorma item payloads (e.g. drop to floor). */
+export function itemDropZone(label, onDropPayload) {
+  const el = h('div.drop-zone', label);
+  el.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drag-over');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    let payload = null;
+    try { payload = JSON.parse(e.dataTransfer.getData('application/x-scorma-item') || 'null'); } catch (_) { payload = null; }
+    if (payload) onDropPayload(payload, e);
+  });
   return el;
 }
 
