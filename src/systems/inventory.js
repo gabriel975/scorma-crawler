@@ -407,9 +407,12 @@ export class Inventory {
     return true;
   }
 
-  /** Items currently in active quick-use slots (for the Q wheel). */
+  /**
+   * Active quick-use slots for the Q wheel / HUD — one entry per slot.
+   * Empty slots are `null` (shown empty); bag/safe items are never included.
+   */
   consumables() {
-    return this.activeQuickSlots().map((s) => this.eq[s]).filter(Boolean);
+    return this.activeQuickSlots().map((s) => this.eq[s] || null);
   }
 
   hasTool(toolType) {

@@ -2035,7 +2035,7 @@ export default class RaidScene extends Phaser.Scene {
     const k = this.keys;
     const qDown = !!k.quickUse?.isDown;
     if (qDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
-      // All active quick-use slots (including a 7th Mythic Heavy slot that is wheel-only).
+      // Active Quick Use slots only (empties included; bag/safe never appear). 7th is wheel-only.
       this.wheel.show(this.me.inv.consumables());
     }
     if (this.wheel.open) {
