@@ -3,6 +3,7 @@ import assert from 'assert';
 import {
   NODES, EDGES, NEIGHBORS, SKILL_TREE_VER, LEGACY_FULL_TOTALS,
   allNodeIds, fullTreeTotals, canUnlock, migrateSkillTree, sumStats, treeBounds,
+  nodeStatLabel, describeStats,
 } from '../src/data/attributes.js';
 import { Inventory } from '../src/systems/inventory.js';
 import { makeItem } from '../src/data/items.js';
@@ -33,6 +34,11 @@ for (const k of Object.keys(LEGACY_FULL_TOTALS)) {
 // Per-node examples must be smaller than the old Fleet Foot / Pack Mule single-node hits.
 assert.ok(NODES.agility_1.stats.speed <= 0.03, 'Fleet Foot-class node should be ~2–4× smaller than +6%');
 assert.ok(NODES.scavenger_1.stats.weight <= 3, 'Pack Mule-class node should be ~2–4× smaller than +8');
+assert.strictEqual(nodeStatLabel(NODES.agility_1), '+2% Move speed');
+assert.strictEqual(nodeStatLabel(NODES.scavenger_1), '+2 Carry weight');
+assert.strictEqual(nodeStatLabel(NODES.core), 'Core');
+assert.ok(!nodeStatLabel(NODES.agility_1).includes('Fleet'));
+assert.ok(describeStats(NODES.tactics_1.stats)[0].includes('Weapon damage'));
 
 const b = treeBounds();
 assert.ok(b.width > 200 && b.height > 200);

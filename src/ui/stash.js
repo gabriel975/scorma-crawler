@@ -6,7 +6,7 @@ import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts } from '../systems/inve
 import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType } from '../data/items.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
-import { NODES, EDGES, BRANCHES, canUnlock, describeStats, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
+import { NODES, EDGES, BRANCHES, canUnlock, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
@@ -776,7 +776,7 @@ class StashScreen {
         list.appendChild(h('div.list-item', { cls: (this.selectedRecipe === r.id ? 'active ' : '') + (can ? '' : 'disabled'), onClick: () => { this.selectedRecipe = r.id; this.render(); } },
           h('img', { src: iconUrl(out.icon, 2) }),
           h('span.n', h('span', { style: { color: tierColor(out) } }, r.name), h('div.tiny.muted', Object.entries(r.in).map(([id, q]) => `${ITEMS[id].name} ${this.countInStash(id)}/${q}`).join(' · '))),
-          h('span.p', can ? 'READY' : '')));
+          h('span.p', can ? '✓' : '')));
       }
       main.appendChild(list);
     }
@@ -872,6 +872,7 @@ class StashScreen {
       const isActive = active.includes(n.id);
       const avail = canUnlock(n.id, active);
       g.setAttribute('class', `node ${isActive ? 'active' : avail ? 'available' : 'locked'}${n.key ? ' key' : ''}`);
+      g.setAttribute('data-node', n.id);
       const c = document.createElementNS(ns, 'circle');
       c.setAttribute('cx', n.x); c.setAttribute('cy', n.y);
       c.setAttribute('r', n.id === 'core' ? 12 : n.key ? 9 : 7);
@@ -885,39 +886,56 @@ class StashScreen {
         sel.setAttribute('fill', 'none'); sel.setAttribute('stroke', '#fff'); sel.setAttribute('stroke-dasharray', '3 2');
         g.appendChild(sel);
       }
-      // Short label, offset radially so labels do not sit on the node or each other.
+      // Stat-only label (no flavor names), offset radially off the node.
       const ang = Math.atan2(n.y, n.x) || -Math.PI / 2;
-      const lx = n.x + Math.cos(ang) * 14;
-      const ly = n.y + Math.sin(ang) * 14;
+      const lx = n.x + Math.cos(ang) * 16;
+      const ly = n.y + Math.sin(ang) * 16;
       const t = document.createElementNS(ns, 'text');
       t.setAttribute('x', lx);
       t.setAttribute('y', ly);
       t.setAttribute('dominant-baseline', 'middle');
-      t.textContent = n.short || n.name;
+      t.setAttribute('font-size', '8');
+      t.textContent = nodeStatLabel(n);
       g.appendChild(t);
-      g.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.selectedNode = n.id;
-        sfx.play('ui');
-        this.render();
-      });
       rootG.appendChild(g);
     }
     svg.appendChild(rootG);
     main.appendChild(svg);
 
-    // Pan (drag) + zoom (wheel). Re-render only the transform when possible via direct DOM, but full render is fine.
+    // Pan (drag) + zoom (wheel). Mouseup with under ~5px movement counts as a node click.
     let dragging = false;
+    let moved = false;
     let lastX = 0; let lastY = 0;
+    let startX = 0; let startY = 0;
+    const hitNode = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const sx = ((clientX - rect.left) / rect.width) * worldW - worldW / 2;
+      const sy = ((clientY - rect.top) / rect.height) * worldH - worldH / 2;
+      const wx = (sx - cam.x) / cam.z;
+      const wy = (sy - cam.y) / cam.z;
+      let best = null;
+      let bestD = Infinity;
+      for (const n of Object.values(NODES)) {
+        const r = (n.id === 'core' ? 12 : n.key ? 9 : 7) + 6;
+        const d = Math.hypot(n.x - wx, n.y - wy);
+        if (d <= r && d < bestD) { best = n; bestD = d; }
+      }
+      return best;
+    };
     svg.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       dragging = true;
-      lastX = e.clientX; lastY = e.clientY;
+      moved = false;
+      startX = lastX = e.clientX;
+      startY = lastY = e.clientY;
       svg.classList.add('panning');
       svg.setPointerCapture(e.pointerId);
     });
     svg.addEventListener('pointermove', (e) => {
       if (!dragging) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5) moved = true;
+      if (!moved) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX; lastY = e.clientY;
@@ -928,9 +946,19 @@ class StashScreen {
       cam.y += dy * sy;
       rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
     });
-    const endDrag = () => { dragging = false; svg.classList.remove('panning'); };
+    const endDrag = (e) => {
+      const wasClick = dragging && !moved;
+      dragging = false;
+      svg.classList.remove('panning');
+      if (!wasClick || !e) return;
+      const n = hitNode(e.clientX, e.clientY);
+      if (!n) return;
+      this.selectedNode = n.id;
+      sfx.play('ui');
+      this.render();
+    };
     svg.addEventListener('pointerup', endDrag);
-    svg.addEventListener('pointercancel', endDrag);
+    svg.addEventListener('pointercancel', () => { dragging = false; moved = false; svg.classList.remove('panning'); });
     svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = svg.getBoundingClientRect();
@@ -955,11 +983,8 @@ class StashScreen {
       const isActive = active.includes(n.id);
       const avail = canUnlock(n.id, active);
       const det = h('div.detail');
-      det.appendChild(h('div.name', { style: { color: n.branch ? BRANCHES[n.branch].color : '#ffd35a' } }, n.name));
-      det.appendChild(h('div.type', n.branch ? `${BRANCHES[n.branch].name}${n.mix ? ' / ' + BRANCHES[n.mix].name : ''}${n.key ? ' · keystone' : ''}` : 'core'));
-      for (const line of describeStats(n.stats)) det.appendChild(h('div.stat', h('span', line)));
-      if (n.desc) det.appendChild(h('div.desc', n.desc));
-      if (!isActive) det.appendChild(h('div.small.mt', 'Cost: 1 pt'));
+      det.appendChild(h('div.name', { style: { color: n.branch ? BRANCHES[n.branch].color : '#ffd35a' } }, nodeStatLabel(n)));
+      if (!isActive && n.id !== 'core') det.appendChild(h('div.small.mt', 'Cost: 1 pt'));
       det.appendChild(h('div.actions', isActive ? h('span.green.small', 'Active') : avail ? btn(this.d.attrPoints > 0 ? 'Unlock' : 'No points', () => {
         if (this.d.attrPoints <= 0) { sfx.play('deny'); return; }
         this.d.attrPoints--;
@@ -1055,7 +1080,30 @@ class StashScreen {
       this.deployView = 'hub';
       this.render();
     }, 'small ghost deploy-back'));
-    top.appendChild(h('div.grow'));
+    if (party && net?.code) {
+      top.appendChild(h('div.deploy-code-row',
+        h('div.deploy-code', net.code),
+        btn('Copy', () => {
+          const text = String(net.code || '');
+          const done = () => toast('Copied room code');
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {
+              try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+                done();
+              } catch (e) { toast(text); }
+            });
+          } else {
+            toast(text);
+          }
+        }, 'small'),
+      ));
+    }
     top.appendChild(this.renderPlayerSlots(party ? net : null));
     root.appendChild(top);
 
@@ -1088,7 +1136,6 @@ class StashScreen {
       }, h('span', label), p.host ? h('span.tiny.muted', ' host') : '', p.id === net.myId ? h('span.tiny.muted', ' you') : '');
       box.appendChild(row);
     }
-    if (net.code) box.appendChild(h('div.tiny.muted', { style: { textAlign: 'right' } }, net.code));
     return box;
   }
 
