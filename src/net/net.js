@@ -129,8 +129,8 @@ export class Net {
         const used = new Set(this.roster.map((r) => r.index));
         let index = 0;
         while (used.has(index)) index++;
-        const used2 = this.roster.filter((r) => r.team === 1).length;
-        this.roster.push({ id: from, name: String(msg.name || 'Crawler').slice(0, 14), team: used2 >= 2 ? 2 : 1, index, ready: false });
+        // Default everyone to team 1 (co-op raids). Training Ground can reassign teams in Deploy.
+        this.roster.push({ id: from, name: String(msg.name || 'Crawler').slice(0, 14), team: 1, index, ready: false });
         this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code });
         this.broadcastRoster();
         this.emit('roster', this.roster);

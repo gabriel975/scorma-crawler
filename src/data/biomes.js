@@ -80,6 +80,37 @@ export const BIOMES = {
     },
     propSet: ['pillar', 'bones', 'candles'],
   },
+  // Training Ground uses the Mines palette (reported). Not in BIOME_LIST raid rotation.
+  training: {
+    id: 'training',
+    name: 'Training Ground',
+    difficulty: 1,
+    diffName: 'Practice',
+    blurb: 'A sealed arena. Nothing spent is lost.',
+    families: { machines: 100 },
+    boss: 'drill_colossus',
+    lootBonus: 0,
+    enemyCount: 0,
+    size: 36,
+    fill: 0.4,
+    hazard: null,
+    palette: {
+      floor: ['#4a4c50', '#525458', '#45474b', '#57595d'],
+      floorDetail: '#6a6c70',
+      wall: '#6e7074',
+      wallTop: '#2a2c30',
+      wallEdge: '#8a8c90',
+      accent: '#c08a3a',
+      bg: '#101214',
+      water: '#1a2830',
+      miasma: '#6b8c3a',
+    },
+    propSet: ['barrel', 'lamp_post', 'scrap', 'rail'],
+  },
 };
 
-export const BIOME_LIST = Object.values(BIOMES);
+export const BIOME_LIST = Object.values(BIOMES).filter((b) => b.id !== 'training');
+export const DEPLOY_MAPS = [
+  ...BIOME_LIST.map((b) => ({ id: b.id, name: b.name, blurb: b.blurb.split('.')[0] + '.' })),
+  { id: 'training', name: 'Training Ground', blurb: 'Practice arena. Nothing spent is lost.' },
+];

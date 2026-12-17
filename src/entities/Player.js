@@ -263,17 +263,19 @@ export class Player {
     const wants = semi ? input.fireJust : input.fire;
     if (!wants || this.fireCd > 0) return;
     if ((w.mag || 0) <= 0) {
-      if (input.fireJust) {
+      if (this.scene.training) {
+        w.mag = gs.mag; // Training: free refill, nothing spent
+      } else if (input.fireJust) {
         if (this.inv.ammoCount(gs.ammo) > 0) this.startReload();
         else {
           sfx.play('empty');
           s.hud.message(`No ${gs.ammo} ammo`, 'red');
           this.fireCd = 0.3;
         }
-      }
-      return;
+        return;
+      } else return;
     }
-    w.mag--;
+    if (!this.scene.training) w.mag--;
     this.fireCd = 1 / gs.rof;
     const stats = this.stats;
     const crit = Math.random() < stats.crit;
@@ -319,7 +321,8 @@ export class Player {
     if (!w) return;
     const gs = gunStats(w);
     const need = gs.mag - (w.mag || 0);
-    w.mag = (w.mag || 0) + this.inv.takeAmmo(gs.ammo, need);
+    if (this.scene.training) w.mag = gs.mag;
+    else w.mag = (w.mag || 0) + this.inv.takeAmmo(gs.ammo, need);
     sfx.play('reload', { vol: 0.6 });
   }
 
@@ -459,7 +462,7 @@ export class Player {
       sfx.play('heal');
     }
     if (u.throw) s.throwItem(this, u.throw);
-    this.inv.consume(item.id, 1);
+    if (!s.training) this.inv.consume(item.id, 1);
     s.hud.log(`Used ${itemName(item)}`);
     return true;
   }
