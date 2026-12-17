@@ -26,17 +26,16 @@ export class Hud {
     this.manaBar = bar('mana thin');
     root.appendChild(h('div.hud-bl', this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
 
-    // bottom-right weapons: big active + smaller alts + crowbar (V/F) + quick-use row
+    // bottom-right: weapon row, then crowbar + quick-use grouped together (stays on-screen)
     this.weaponBox = h('div.weapon-box.primary');
     this.slot2 = h('div.weapon-box.alt.slot-sm');
     this.slot3 = h('div.weapon-box.alt.slot-sm');
     this.meleeIcon = h('div.melee-icon');
-    this.quickRow = h('div.quick-row');
+    this.quickRow = h('div.hud-quick');
     this.weightEl = h('div.weight');
     root.appendChild(h('div.hud-br',
       h('div.weapon-row', this.slot3, this.slot2, this.weaponBox),
-      this.meleeIcon,
-      this.quickRow,
+      h('div.hud-tools', this.meleeIcon, this.quickRow),
       this.weightEl,
     ));
 

@@ -16,36 +16,37 @@ export const BRANCHES = {
 };
 
 // Stat keys and how they are displayed.
+// `short` is used on skill-tree node labels (no +X% values); `name` appears in detail/totals.
 export const STAT_INFO = {
-  speed: { name: 'Move speed', pct: true },
-  stamina: { name: 'Max stamina' },
-  staminaRegen: { name: 'Stamina regen', pct: true },
-  dodgeCost: { name: 'Dodge stamina cost', pct: true },
-  dodgeDist: { name: 'Dodge distance', pct: true },
-  sprintNoise: { name: 'Sprint noise', pct: true },
-  dmg: { name: 'Weapon damage', pct: true },
-  reload: { name: 'Reload time', pct: true },
-  spread: { name: 'Weapon spread', pct: true },
-  crit: { name: 'Crit chance', pct: true },
-  hp: { name: 'Max health' },
-  shield: { name: 'Shield capacity', pct: true },
-  melee: { name: 'Melee damage', pct: true },
-  mana: { name: 'Max mana' },
-  manaRegen: { name: 'Mana regen', pct: true },
-  cast: { name: 'Cast time', pct: true },
-  spell: { name: 'Spell damage', pct: true },
-  cooldown: { name: 'Spell cooldown', pct: true },
-  magicNoise: { name: 'Casting noise', pct: true },
-  weight: { name: 'Carry weight' },
-  slots: { name: 'Kit slots' },
-  luck: { name: 'Loot quality', pct: true },
-  lockpick: { name: 'Tool speed', pct: true },
-  credits: { name: 'Credits found', pct: true },
-  materials: { name: 'Materials found', pct: true },
-  vision: { name: 'Vision range', pct: true },
-  light: { name: 'Light radius', pct: true },
-  xp: { name: 'XP gain', pct: true },
-  breach: { name: 'Breach speed', pct: true },
+  speed: { name: 'Move speed', short: 'Move speed', pct: true },
+  stamina: { name: 'Max stamina', short: 'Stamina' },
+  staminaRegen: { name: 'Stamina regen', short: 'Stamina regen', pct: true },
+  dodgeCost: { name: 'Dodge stamina cost', short: 'Dodge cost', pct: true },
+  dodgeDist: { name: 'Dodge distance', short: 'Dodge dist', pct: true },
+  sprintNoise: { name: 'Sprint noise', short: 'Sprint noise', pct: true },
+  dmg: { name: 'Weapon damage', short: 'Damage', pct: true },
+  reload: { name: 'Reload time', short: 'Reload', pct: true },
+  spread: { name: 'Weapon spread', short: 'Spread', pct: true },
+  crit: { name: 'Crit chance', short: 'Crit', pct: true },
+  hp: { name: 'Max health', short: 'Max HP' },
+  shield: { name: 'Shield capacity', short: 'Shield', pct: true },
+  melee: { name: 'Melee damage', short: 'Melee', pct: true },
+  mana: { name: 'Max mana', short: 'Mana' },
+  manaRegen: { name: 'Mana regen', short: 'Mana regen', pct: true },
+  cast: { name: 'Cast time', short: 'Cast time', pct: true },
+  spell: { name: 'Spell damage', short: 'Spell dmg', pct: true },
+  cooldown: { name: 'Spell cooldown', short: 'Cooldown', pct: true },
+  magicNoise: { name: 'Casting noise', short: 'Cast noise', pct: true },
+  weight: { name: 'Carry weight', short: 'Carry weight' },
+  slots: { name: 'Kit slots', short: 'Kit slots' },
+  luck: { name: 'Loot quality', short: 'Luck', pct: true },
+  lockpick: { name: 'Tool speed', short: 'Tool speed', pct: true },
+  credits: { name: 'Credits found', short: 'Credits', pct: true },
+  materials: { name: 'Materials found', short: 'Materials', pct: true },
+  vision: { name: 'Vision range', short: 'Vision', pct: true },
+  light: { name: 'Light radius', short: 'Light', pct: true },
+  xp: { name: 'XP gain', short: 'XP', pct: true },
+  breach: { name: 'Breach speed', short: 'Breach', pct: true },
 };
 
 /**
@@ -308,12 +309,12 @@ export function describeStats(stats) {
   });
 }
 
-/** Plain bonus text for a node (no flavor names). Core → "Core". */
+/** Short stat name(s) for tree node labels — no +X% values. Core → "Core". */
 export function nodeStatLabel(nodeOrStats) {
   const stats = nodeOrStats?.stats != null ? nodeOrStats.stats : nodeOrStats;
-  const lines = describeStats(stats || {});
-  if (!lines.length) return 'Core';
-  return lines.join(' · ');
+  const keys = Object.keys(stats || {});
+  if (!keys.length) return 'Core';
+  return keys.map((k) => STAT_INFO[k]?.short || STAT_INFO[k]?.name || k).join(' · ');
 }
 
 export function xpForLevel(level) {

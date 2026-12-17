@@ -161,13 +161,12 @@ class StashScreen {
       this.render();
       return;
     }
-    if (this.tab === 'deploy' && (this.deployView === 'solo' || this.deployView === 'multi')) {
-      this.deployView = 'hub';
-      this.render();
+    // In a multiplayer room, Esc must NOT leave/close the room — only Leave/Close Room does.
+    if (liveNet?.connected || this.deployView === 'party') {
+      showSettings(() => this.render());
       return;
     }
-    if (this.tab === 'deploy' && this.deployView === 'party') {
-      this.leaveParty();
+    if (this.tab === 'deploy' && (this.deployView === 'solo' || this.deployView === 'multi')) {
       this.deployView = 'hub';
       this.render();
       return;
@@ -253,36 +252,52 @@ class StashScreen {
       onClick: () => { sfx.play('ui'); this.tab = 'attributes'; this.profileOpen = false; this.render(); },
     }, svg, lvl);
     if (d.attrPoints > 0) circle.appendChild(h('span.xp-badge', String(d.attrPoints)));
-    const nameKids = [d.name];
-    if (partyNet) {
-      const me = partyNet.roster.find((p) => p.id === partyNet.myId);
-      const ready = !!(me && (me.host || me.ready));
-      nameKids.push(h('span.party-ready', { cls: ready ? 'on' : '', title: ready ? 'Ready' : 'Not ready' }, ready ? '✓' : '○'));
-    }
     const name = h('button.profile-name', {
       onClick: (e) => { e.currentTarget.blur(); sfx.play('ui'); this.profileOpen = !this.profileOpen; this.render(); },
-    }, ...nameKids);
+    }, d.name);
     return h('div.profile-chip', name, circle);
   }
 
   renderPartyPeers(net) {
-    const peers = (net.roster || []).filter((p) => p.id !== net.myId);
+    // Full roster including host and local player, each with ready status.
+    const roster = net.roster || [];
     const row = h('div.party-peers');
-    if (!peers.length) {
+    if (!roster.length) {
       row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting for players…')));
       return row;
     }
-    for (const p of peers) {
+    for (const p of roster) {
       const ready = !!(p.host || p.ready);
+      const isYou = p.id === net.myId;
       row.appendChild(h('div.party-peer', {
+        cls: isYou ? 'you' : '',
         style: { borderColor: TEAM_COLORS[(p.team || 1) - 1] },
         title: ready ? 'Ready' : 'Not ready',
       },
         h('span.party-peer-name', p.name || 'Crawler'),
+        p.host ? h('span.tiny.muted', 'host') : '',
         h('span.party-ready', { cls: ready ? 'on' : '' }, ready ? '✓' : '○'),
       ));
     }
+    if (roster.length < 4) {
+      row.appendChild(h('span.party-peer.empty', h('span.muted', 'Waiting…')));
+    }
     return row;
+  }
+
+  confirmLeaveParty() {
+    const isHost = !!liveNet?.isHost;
+    const title = isHost ? 'Close room?' : 'Leave room?';
+    const body = isHost
+      ? 'Everyone will be disconnected.'
+      : 'You will leave this multiplayer room.';
+    const okLabel = isHost ? 'Close room' : 'Leave room';
+    modal(title, [h('p', body)], [['Cancel'], [okLabel, () => {
+      this.leaveParty();
+      this.deployView = 'hub';
+      this.tab = 'deploy';
+      this.render();
+    }, 'danger']]);
   }
 
   renderPartyRoomCode(net) {
@@ -309,6 +324,7 @@ class StashScreen {
       h('span.party-code-label', 'ROOM'),
       h('span.party-code-val', code),
       btn('Copy', copy, 'small'),
+      btn(net.isHost ? 'Close' : 'Leave', () => this.confirmLeaveParty(), 'small danger'),
     );
   }
 
@@ -813,7 +829,7 @@ class StashScreen {
     const stock = this.traderStock();
     const sel = this.findSelected();
     main.appendChild(h('h2', 'Trader · Buy'));
-    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Skill reset is also sold here.'));
+    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day.'));
 
     const bySection = Object.fromEntries(TRADER_SECTIONS.map((s) => [s.id, []]));
     for (const s of stock) {
@@ -833,25 +849,6 @@ class StashScreen {
       }
       main.appendChild(list);
     }
-
-    const cost = resetCost(this.d.attrNodes);
-    main.appendChild(h('h3.mt', 'Skill reset'));
-    const resetList = h('div.list');
-    resetList.appendChild(h('div.list-item', { onClick: () => {
-      if (cost === 0) { toast('Nothing to reset'); return; }
-      if (this.d.credits < cost) { sfx.play('deny'); toast('Not enough credits'); return; }
-      modal('Skill reset?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost}.`)], [['Cancel'], ['Reset', () => {
-        this.d.credits -= cost;
-        this.d.attrPoints += this.d.attrNodes.length - 1;
-        this.d.attrNodes = ['core'];
-        save.commit();
-        sfx.play('buy');
-        this.inv = this.makeInventory();
-        this.normalize();
-        this.render();
-      }, 'primary']]);
-    } }, h('img', { src: iconUrl('rune', 2) }), h('span.n', 'Skill reset', h('div.tiny.muted', 'Refund every spent attribute point.')), h('span.p', String(cost))));
-    main.appendChild(resetList);
 
     side.appendChild(h('h2', 'Sell from stash'));
     side.appendChild(h('div.small.muted', 'Trader pays 50% of value. Loaner gear is worthless.'));
@@ -1119,7 +1116,9 @@ class StashScreen {
       const isActive = active.includes(n.id);
       const avail = canUnlock(n.id, active);
       const det = h('div.detail');
-      det.appendChild(h('div.name', { style: { color: n.branch ? BRANCHES[n.branch].color : '#ffd35a' } }, nodeStatLabel(n)));
+      det.appendChild(h('div.name', { style: { color: n.branch ? BRANCHES[n.branch].color : '#ffd35a' } }, n.name || nodeStatLabel(n)));
+      det.appendChild(h('div.small.muted', nodeStatLabel(n)));
+      for (const line of describeStats(n.stats || {})) det.appendChild(h('div.stat', h('span', line)));
       if (!isActive && n.id !== 'core') det.appendChild(h('div.small.mt', 'Cost: 1 pt'));
       det.appendChild(h('div.actions', isActive ? h('span.green.small', 'Active') : avail ? btn(this.d.attrPoints > 0 ? 'Unlock' : 'No points', () => {
         if (this.d.attrPoints <= 0) { sfx.play('deny'); return; }
@@ -1139,6 +1138,28 @@ class StashScreen {
     for (const line of describeStats(totals)) tl.appendChild(h('div.stat', h('span', line)));
     if (!Object.keys(totals).length) tl.appendChild(h('div.muted.small', 'No bonuses yet.'));
     side.appendChild(tl);
+    const cost = resetCost(this.d.attrNodes);
+    side.appendChild(h('div.mt', btn(
+      cost > 0 ? `Reset skill tree (${cost})` : 'Reset skill tree',
+      () => this.resetSkillTree(),
+      cost > 0 ? 'small' : 'small ghost',
+    )));
+  }
+
+  resetSkillTree() {
+    const cost = resetCost(this.d.attrNodes);
+    if (cost === 0) { toast('Nothing to reset'); return; }
+    if (this.d.credits < cost) { sfx.play('deny'); toast('Not enough credits'); return; }
+    modal('Reset skill tree?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost} credits.`)], [['Cancel'], ['Reset', () => {
+      this.d.credits -= cost;
+      this.d.attrPoints += this.d.attrNodes.length - 1;
+      this.d.attrNodes = ['core'];
+      save.commit();
+      sfx.play('buy');
+      this.inv = this.makeInventory();
+      this.normalize();
+      this.render();
+    }, 'primary']]);
   }
 
   // ------------------------------------------------------------ Journal
@@ -1208,14 +1229,17 @@ class StashScreen {
     const party = this.deployView === 'party';
     const net = liveNet;
     const training = this.biome === 'training';
-    // Party roster + room code live in the lobby top bar; Deploy only keeps a back control.
+    // Party roster + room code live in the lobby top bar; Deploy keeps Leave/Close or back.
     const root = h('div.deploy-play.slim-top');
     const top = h('div.deploy-top.slim');
-    top.appendChild(btn('✕', () => {
-      if (party) this.leaveParty();
-      this.deployView = 'hub';
-      this.render();
-    }, 'small ghost deploy-back'));
+    if (party) {
+      top.appendChild(btn(liveNet?.isHost ? 'Close room' : 'Leave room', () => this.confirmLeaveParty(), 'small danger deploy-back'));
+    } else {
+      top.appendChild(btn('✕', () => {
+        this.deployView = 'hub';
+        this.render();
+      }, 'small ghost deploy-back'));
+    }
     root.appendChild(top);
 
     const cols = h('div.deploy-cols');
