@@ -70,7 +70,8 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .topbar.party .brand { letter-spacing: 2px; font-size: 13px; }
 .party-peers { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .party-peer { display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 2px 6px; background: var(--panel2); border-left: 3px solid var(--line); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
-.party-peer.empty { opacity: 0.7; border-left-color: transparent; background: transparent; max-width: none; }
+.party-peer.you { box-shadow: inset 0 0 0 1px rgba(255, 211, 90, 0.35); }
+.party-peer.empty { opacity: 0.7; border-left-color: transparent; background: transparent; max-width: none; flex-shrink: 0; }
 .party-peer-name { overflow: hidden; text-overflow: ellipsis; }
 .party-ready { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex-shrink: 0; color: var(--muted); font-size: 12px; line-height: 1; }
 .party-ready.on { color: var(--green); }
@@ -236,7 +237,7 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .bar.stam .fill { background: linear-gradient(#9fe08a, #4c9a3a); }
 .bar.mana .fill { background: linear-gradient(#d9a8ff, #8f3fb0); }
 .bar.thin { height: 8px; }
-.hud-br { position: absolute; right: 14px; bottom: 14px; text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.hud-br { position: absolute; right: 14px; bottom: 14px; max-width: min(420px, calc(100vw - 28px)); text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .weapon-box { background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 6px 10px; min-width: 160px; position: relative; }
 .weapon-box.primary { min-width: 200px; padding: 8px 12px; }
 .weapon-box .wn { font-weight: bold; letter-spacing: 1px; }
@@ -245,14 +246,16 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .weapon-box.alt, .weapon-box.slot-sm { opacity: 0.65; transform: scale(0.82); transform-origin: right bottom; min-width: 110px; padding: 4px 8px; }
 .weapon-box .wbind { position: absolute; top: 2px; right: 4px; font-size: 10px; color: var(--muted); }
 .weapon-row { display: flex; align-items: flex-end; gap: 6px; justify-content: flex-end; }
-.melee-icon { display: inline-flex; align-items: center; gap: 6px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 4px 8px; margin-top: 4px; }
+.melee-icon { display: inline-flex; align-items: center; gap: 6px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 4px 8px; flex-shrink: 0; }
 .melee-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
 .melee-icon .melee-key { font-size: 12px; color: var(--gold); font-weight: bold; }
-.quick-row { display: flex; gap: 4px; justify-content: flex-end; margin-top: 2px; flex-wrap: wrap; max-width: 280px; }
-.quick-slot { position: relative; width: 36px; height: 36px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; display: flex; align-items: center; justify-content: center; }
-.quick-slot img { width: 24px; height: 24px; image-rendering: pixelated; }
-.quick-slot .qty { position: absolute; right: 2px; bottom: 0; font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; }
-.quick-slot .qbind { position: absolute; top: 0; left: 2px; font-size: 9px; color: var(--muted); }
+/* Group crowbar + quick-use under the weapon row so slots stay on-screen with the HUD cluster. */
+.hud-tools { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.hud-quick { display: flex; gap: 3px; justify-content: flex-end; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
+.hud-quick .quick-slot { position: relative; width: 32px; height: 32px; flex: 0 0 32px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; display: flex; align-items: center; justify-content: center; }
+.hud-quick .quick-slot img { width: 22px; height: 22px; image-rendering: pixelated; }
+.hud-quick .quick-slot .qty { position: absolute; right: 1px; bottom: -1px; font-size: 9px; color: #fff; text-shadow: 1px 1px 0 #000; }
+.hud-quick .quick-slot .qbind { position: absolute; top: -1px; left: 1px; font-size: 8px; color: var(--muted); }
 .weight { font-size: 11px; color: var(--muted); }
 .weight.over { color: var(--red); }
 .hud-tl { position: absolute; left: 14px; top: 14px; display: flex; gap: 10px; align-items: flex-start; }
