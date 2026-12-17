@@ -283,27 +283,27 @@ function applyPlantSeed(state, event, ctx) {
     out.messages.push('The Heart Tree blooms.');
 
     const spot = tree || state.heartTree || { x: event.x, y: event.y };
-    const loot = [];
+    // Heartbloom is a bonus on top of normal big-container loot (not a replacement).
+    const bonus = [];
     const rng = ctx?.rng;
     const chance = RULES.quests?.heartbloomChance ?? 0.12;
     const roll = rng ? rng.chance(chance) : Math.random() < chance;
-    if (roll) loot.push(makeItem('c_heartbloom'));
+    if (roll) bonus.push(makeItem('c_heartbloom'));
 
     out.rewardContainers.push({
       x: spot?.x,
       y: spot?.y,
-      kind: 'crate',
+      kind: 'main_big',
       questReward: true,
       questId: state.id,
       label: 'bloom_pod',
-      items: loot.length ? loot : undefined,
-      bonusItems: loot.length ? loot : undefined,
+      bonusItems: bonus.length ? bonus : undefined,
     });
     out.spawns.push({
       kind: 'bloom_pod',
       x: spot?.x,
       y: spot?.y,
-      items: loot,
+      items: bonus,
     });
     out.unlocks.push({ type: 'heart_bloom', spot });
   }

@@ -6,13 +6,14 @@ import { sfx } from '../systems/sfx.js';
 const SHIELDS = { cult_gunner: 20, cult_caster: 30, golem: 40, turret: 30, drone: 0, drill_colossus: 200, tomb_lich: 150 };
 
 export class Enemy {
-  constructor(scene, { id, type, x, y, hp, remote = false }) {
+  constructor(scene, { id, type, x, y, hp, remote = false, nest = false }) {
     this.scene = scene;
     this.id = id;
     this.type = type;
     this.def = enemyDef(type);
     this.isBoss = !!scene.bossTypes[type];
     this.remote = remote;
+    this.nest = !!nest;
     this.maxHp = Math.round(this.def.hp * scene.hpScale);
     this.hp = hp ?? this.maxHp;
     this.maxShield = SHIELDS[type] || 0;
