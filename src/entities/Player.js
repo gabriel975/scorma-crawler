@@ -524,7 +524,8 @@ export class Player {
       sfx.play('heal');
     }
     if (u.throw) s.throwItem(this, u.throw);
-    if (!s.training) this.inv.consume(item.id, 1);
+    // Decrement this exact stack only (never bag/safe just because the id matches).
+    if (!s.training) this.inv.removeUid(item.uid, 1);
     s.hud.log(`Used ${itemName(item)}`);
     return true;
   }
