@@ -535,9 +535,10 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     unite(e.i, e.j);
     connectDoors(e.pair.da, e.pair.db);
   }
-  // Fewer loops at high room counts so the map stays readable.
+  // Fewer loops at high room counts so the map stays readable (near-zero at 30).
   const baseLoop = R.loopChance ?? 0.2;
-  const loopScale = Math.max(0.12, 1 - Math.max(0, targetRooms - 16) / 18);
+  const overMin = Math.max(0, targetRooms - 16);
+  const loopScale = Math.max(0.04, Math.pow(0.82, overMin));
   const loopChance = baseLoop * loopScale;
   for (const e of edges) {
     if (rng.chance(loopChance)) connectDoors(e.pair.da, e.pair.db);
@@ -1069,7 +1070,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (addContainer(c[0], c[1], 'weapon')) extraWeapons++;
   }
 
-  // Reachability with containers treated as solid — relocate any that trap routes.
+  // Reachability with containers treated as solid — relocate any that trap routes
+  // or seal off floor tiles (e.g. two diagonal containers cutting a corner).
   function floodWithContainers() {
     const block = new Set(containerCells.map(([x, y]) => `${x},${y}`));
     const seenC = new Uint8Array(W * H);
@@ -1112,39 +1114,74 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   function criticalOk(seenC) {
     return criticalPts.every(([x, y]) => inb(x, y) && !!seenC[idx(x, y)]);
   }
+  // Floor reachable without containers (baseline for cut-off detection).
+  const seenFree = floodFrom(spawns[0][0], spawns[0][1]);
+  function cutOffCount(seenC) {
+    const block = new Set(containerCells.map(([x, y]) => `${x},${y}`));
+    let n = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!seenFree[idx(x, y)]) continue;
+        if (block.has(`${x},${y}`)) continue;
+        if (blocksReach(grid[idx(x, y)])) continue;
+        if (!seenC[idx(x, y)]) n++;
+      }
+    }
+    return n;
+  }
+  function placementScoreOk(seenC) {
+    return criticalOk(seenC) && cutOffCount(seenC) === 0;
+  }
+  function tryRelocateContainer(c, i) {
+    const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
+    if (ci < 0) return false;
+    const seenBefore = floodWithContainers();
+    const before = cutOffCount(seenBefore);
+    const critBefore = criticalOk(seenBefore);
+    containerCells.splice(ci, 1);
+    const seenWithout = floodWithContainers();
+    const after = cutOffCount(seenWithout);
+    const critAfter = criticalOk(seenWithout);
+    const helps = (after < before) || (!critBefore && critAfter);
+    if (!helps) {
+      containerCells.splice(ci, 0, [c.x, c.y]);
+      return false;
+    }
+    const neu = pickFloor((cell) => (
+      !cellTaken(cell[0], cell[1])
+      && placementSafe(cell[0], cell[1])
+      && !nearQuest(cell[0], cell[1], 2)
+      && farFrom(spawns, 6)(cell)
+    ), 400);
+    if (neu) {
+      c.x = neu[0]; c.y = neu[1];
+      containerCells.push(neu);
+      const seenNew = floodWithContainers();
+      if (placementScoreOk(seenNew) || cutOffCount(seenNew) < before) {
+        return true;
+      }
+      // New spot still seals — drop instead of keeping the offender.
+      containerCells.pop();
+      containers.splice(i, 1);
+      return true;
+    }
+    containers.splice(i, 1);
+    return true;
+  }
+
   let seenC = floodWithContainers();
-  if (!criticalOk(seenC)) {
-    // Relocate offenders from last to first until routes reopen.
-    for (let i = containers.length - 1; i >= 0 && !criticalOk(seenC); i--) {
+  // Pass 1: reopen critical routes; Pass 2: clear any sealed-off floor tiles.
+  for (let pass = 0; pass < 4 && !placementScoreOk(seenC); pass++) {
+    for (let i = containers.length - 1; i >= 0; i--) {
+      if (placementScoreOk(seenC)) break;
       const c = containers[i];
-      const key = `${c.x},${c.y}`;
       // Skip sealed/reliquary/armory guaranteed caches inside their rooms.
       if (c.reliquaryInner || c.vineLocked || c.reliquaryMain) continue;
-      const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
-      if (ci < 0) continue;
-      containerCells.splice(ci, 1);
-      seenC = floodWithContainers();
-      if (criticalOk(seenC)) {
-        // Find a safe new tile
-        const neu = pickFloor((cell) => (
-          !cellTaken(cell[0], cell[1])
-          && placementSafe(cell[0], cell[1])
-          && !nearQuest(cell[0], cell[1], 2)
-          && farFrom(spawns, 6)(cell)
-        ), 300);
-        if (neu) {
-          c.x = neu[0]; c.y = neu[1];
-          containerCells.push(neu);
-        } else {
-          containers.splice(i, 1);
-        }
-        seenC = floodWithContainers();
-      } else {
-        // Still broken without this container — put it back, try another.
-        containerCells.splice(ci, 0, [c.x, c.y]);
+      if (tryRelocateContainer(c, i)) {
         seenC = floodWithContainers();
       }
     }
+    seenC = floodWithContainers();
   }
 
   // --- Props (no fake containers) ---
