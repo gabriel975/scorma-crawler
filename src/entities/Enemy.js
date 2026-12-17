@@ -222,6 +222,13 @@ export class Enemy {
       if (Math.abs(this.knockVx) < 2 && Math.abs(this.knockVy) < 2) this.knockVx = this.knockVy = 0;
     }
 
+    // Practice dummies never chase or attack.
+    if (this.def.dummy) {
+      this.sprite.body.setVelocity(0, 0);
+      this.animate(false);
+      return;
+    }
+
     if (this.frozen > 0 || this.stun > 0) {
       this.sprite.body.setVelocity(this.knockVx, this.knockVy);
       this.animate(false);

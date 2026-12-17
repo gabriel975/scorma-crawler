@@ -17,7 +17,6 @@ export function showLobby(mode, code = '') {
   let biome = 'mines';
   let status = mode === 'host' ? 'Creating room...' : `Joining ${code.toUpperCase()}...`;
   let started = false;
-  const chatLog = [];
 
   const render = () => {
     clear(panel);
@@ -38,18 +37,11 @@ export function showLobby(mode, code = '') {
       if (!p) { cards.appendChild(h('div.pcard.empty', h('div.pn', 'Open slot'))); continue; }
       const card = h('div.pcard', { style: { borderTop: `3px solid ${TEAM_COLORS[p.team - 1]}` } },
         h('div.pn', p.name, p.host ? h('span.tiny.muted', ' (host)') : ''),
-        h('div.tiny.muted', `Team ${p.team}${p.id === net.myId ? ' · you' : ''}`),
         h('div.tiny', p.host || p.ready ? h('span.green', 'READY') : h('span.muted', 'not ready')));
-      if (p.id === net.myId) {
-        const pick = h('div.team-pick');
-        for (let t = 1; t <= 4; t++) pick.appendChild(h('div.team-dot', { cls: p.team === t ? 'on' : '', style: { background: TEAM_COLORS[t - 1] }, title: `Team ${t}`, onClick: () => { net.setTeam(t); sfx.play('ui'); } }));
-        card.appendChild(pick);
-      }
       cards.appendChild(card);
     }
     panel.appendChild(cards);
-    const teams = new Set(net.roster.map((r) => r.team));
-    panel.appendChild(h('div.small.muted', teams.size > 1 ? 'Multiple teams: rival crawlers can hurt and loot each other. Same-team players share revives.' : 'Everyone on one team: full co-op. Pick different team colors for PvP.'));
+    // Team selection removed from raid lobby — teams exist only in Training Ground (Deploy party).
 
     panel.appendChild(h('h3.mt', 'Biome'));
     const bs = h('div.biomes');
@@ -58,22 +50,6 @@ export function showLobby(mode, code = '') {
         h('div.bn', b.name), h('div.bd', `${b.diffName} · ${b.blurb}`)));
     }
     panel.appendChild(bs);
-    if (!net.isHost) panel.appendChild(h('div.tiny.muted', 'The host picks the biome.'));
-
-    const chat = h('div.chat.mt');
-    for (const c of chatLog) chat.appendChild(h('div', h('span.gold', c.name + ': '), c.text));
-    const input = h('input.field.normal', { placeholder: 'Say something...', maxLength: 120, onKeyDown: (e) => {
-      if (e.key === 'Enter' && input.value.trim()) {
-        const text = input.value.trim();
-        input.value = '';
-        if (net.isHost) { chatLog.push({ name: me.name, text }); net.broadcast({ t: 'chat', name: me.name, text }); render(); }
-        else net.send({ t: 'chat', text });
-      }
-      e.stopPropagation();
-    } });
-    panel.appendChild(chat);
-    panel.appendChild(input);
-    chat.scrollTop = chat.scrollHeight;
 
     const actions = h('div.actions.mt');
     if (net.isHost) {
@@ -99,26 +75,28 @@ export function showLobby(mode, code = '') {
     started = true;
     net.locked = true;
     const seed = randomSeed();
-    const hasBoss = Math.random() < 0.2;
-    const roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: r.team, index: r.index }));
-    // Host gen + preset rooms travel with start so rooms-mode maps match on every peer.
+    const training = biome === 'training';
+    const hasBoss = training ? false : Math.random() < 0.2;
+    // Raids are co-op only — no team selection in this flow.
+    const roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: 1, index: r.index }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
     net.broadcast({ t: 'start', seed, biome, hasBoss, roster, genOverrides, presetRooms });
-    app.startRaid({ biome: BIOMES[biome], seed, hasBoss, net, roster, myId: net.myId, genOverrides, presetRooms });
+    app.startRaid({ biome: BIOMES[biome], seed, hasBoss, net, roster, myId: net.myId, genOverrides, presetRooms, training });
   };
 
   net.on('roster', () => { if (!started) render(); });
   net.on('biome', (m) => { biome = m.biome; if (!started) render(); });
-  net.on('chat', (m) => { chatLog.push({ name: m.name || '?', text: m.text }); if (!started) render(); });
   net.on('left', (m) => { toast(`${m.name || 'A crawler'} left`); });
   net.on('start', (m) => {
     if (started || net.isHost) return;
     started = true;
+    const training = m.biome === 'training';
     app.startRaid({
-      biome: BIOMES[m.biome], seed: m.seed, hasBoss: m.hasBoss, net, roster: m.roster, myId: net.myId,
+      biome: BIOMES[m.biome], seed: m.seed, hasBoss: training ? false : m.hasBoss, net, roster: m.roster, myId: net.myId,
       genOverrides: m.genOverrides || null,
       presetRooms: m.presetRooms || [],
+      training,
     });
   });
   net.on('hostLost', () => {

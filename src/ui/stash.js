@@ -9,11 +9,14 @@ import { RECIPES } from '../data/recipes.js';
 import { NODES, EDGES, BRANCHES, canUnlock, describeStats, sumStats, xpForLevel, resetCost, STAT_INFO } from '../data/attributes.js';
 import { ENEMIES, BOSSES, FAMILIES } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
-import { BIOME_LIST, BIOMES } from '../data/biomes.js';
+import { BIOMES, DEPLOY_MAPS } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
 import { iconUrl, spriteUrl, ENEMY_SPRITES } from '../gen/textures.js';
-import { Rng } from '../systems/rng.js';
+import { Rng, randomSeed } from '../systems/rng.js';
 import { showHelp, showSettings } from './menu.js';
+import { createNet, clearNet, net as liveNet } from '../net/net.js';
+import { TEAM_COLORS } from './lobby.js';
+import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import {
   STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
   matchesStashFilter, traderSection, craftCategoryForRecipe,
@@ -36,6 +39,7 @@ export function getStashScreen() {
 export function detachStash() {
   if (!screen) return;
   window.removeEventListener('keydown', screen._onKey);
+  screen._clearNetHandlers?.();
   screen = null;
 }
 
@@ -53,8 +57,20 @@ class StashScreen {
     this.profileOpen = false;
     this.stashFilter = 'all';
     this.sellFilter = 'all';
+    this.deployView = 'hub'; // hub | solo | multi | party
+    this.trainingMonsters = false;
+    this.trainingFriendlyFire = false;
+    this.partyStatus = '';
+    this.partyStarted = false;
+    this.hoveredUid = null;
+    this._netUnsubs = [];
     this._onKey = (e) => this.onKey(e);
     this.normalize();
+    // Resume an existing party session if net is still live (tab switches).
+    if (liveNet?.connected) {
+      this.deployView = 'party';
+      this.bindNet(liveNet);
+    }
   }
 
   makeInventory() {
@@ -108,16 +124,27 @@ class StashScreen {
 
   onKey(e) {
     if (e.key !== 'Escape' || e.repeat) return;
+    // Overlays (Settings / How to Play / modals) are closed by the global capture handler.
+    if (hasOverlay()) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
       e.target.blur();
       e.preventDefault();
       return;
     }
-    // Overlays (Settings / How to Play / modals) are closed by the global Esc handler.
-    if (hasOverlay()) return;
     e.preventDefault();
     if (this.profileOpen) {
       this.profileOpen = false;
+      this.render();
+      return;
+    }
+    if (this.tab === 'deploy' && (this.deployView === 'solo' || this.deployView === 'multi')) {
+      this.deployView = 'hub';
+      this.render();
+      return;
+    }
+    if (this.tab === 'deploy' && this.deployView === 'party') {
+      this.leaveParty();
+      this.deployView = 'hub';
       this.render();
       return;
     }
@@ -836,63 +863,452 @@ class StashScreen {
 
   // ------------------------------------------------------------ Deploy
   renderDeploy(body) {
-    const main = h('div.stash-main');
-    const side = h('div.stash-side');
-    body.append(main, side);
-    main.appendChild(h('h2', 'Choose a biome'));
-    const cards = h('div.biomes');
-    for (const b of BIOME_LIST) {
-      cards.appendChild(h('div.biome', { cls: this.biome === b.id ? 'active' : '', onClick: () => { this.biome = b.id; sfx.play('ui'); this.render(); } },
-        h('div.bn', b.name), h('div.tiny', { style: { color: ['#58c45e', '#ffd35a', '#e03b3b'][b.difficulty - 1] } }, `${b.diffName} · loot +${Math.round(b.lootBonus * 100)}%`),
-        h('div.bd', b.blurb),
-        h('div.mt', Object.entries(b.families).map(([f, p]) => h('span.fam', { style: { color: FAMILIES[f].color } }, `${FAMILIES[f].name} ${p}%`))),
-        h('div.tiny.muted.mt', `Boss: ${BOSSES[b.boss].name} (1 in 5 raids)`)));
-    }
-    main.appendChild(cards);
-    const b = BIOMES[this.biome];
-    const keys = this.inv.allItems().filter((i) => i.id === 'key_vault');
-    main.appendChild(h('div.mt.small', keys.length ? h('span.gold', `Carrying ${keys.length} vault key(s): ${keys.map((k) => BIOMES[k.map]?.name).join(', ')}`) : h('span.muted', 'No vault keys in your loadout. Vault keys drop from bosses (or very rarely from loot).')));
+    body.classList.add('deploy-body');
+    body.style.gridTemplateColumns = '1fr';
+    if (this.deployView === 'hub') this.renderDeployHub(body);
+    else if (this.deployView === 'multi') this.renderDeployMulti(body);
+    else this.renderDeployLoadout(body); // solo + party
+  }
 
-    const inv = this.inv;
-    const weapons = inv.allItems().filter((i) => ['gun', 'magic', 'melee'].includes(ITEMS[i.id].type));
-    main.appendChild(h('h2.mt', { style: { marginTop: '24px' } }, 'Mode'));
-    const guard = (fn) => {
-      if (!weapons.length) {
-        modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the free starter kit, or go back and equip something.')], [['Go back'], ['Take free kit', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
-        return;
-      }
-      fn();
-    };
-    main.appendChild(h('div.row.mt',
-      btn(`Deploy solo · ${b.name}`, () => guard(() => app.soloRaid(this.biome)), 'primary big'),
-    ));
-    main.appendChild(h('div.small.muted.mt', 'Solo: quieter runs, but hatch still needs a Hatch Key. You die instantly at 0 HP.'));
-    const code = h('input.field', { value: this.joinCode, placeholder: 'ROOM CODE', maxLength: 5, style: { width: '180px' }, onInput: (e) => { this.joinCode = e.target.value; } });
-    main.appendChild(h('div.row.mt', { style: { marginTop: '18px' } },
-      btn('Host a room', () => guard(() => app.lobby('host')), 'big'),
+  renderDeployHub(body) {
+    const wrap = h('div.deploy-hub');
+    wrap.appendChild(btn('Single Player', () => { this.deployView = 'solo'; sfx.play('ui'); this.render(); }, 'primary big deploy-hub-btn'));
+    wrap.appendChild(btn('Multiplayer', () => { this.deployView = 'multi'; sfx.play('ui'); this.render(); }, 'primary big deploy-hub-btn'));
+    body.appendChild(wrap);
+  }
+
+  renderDeployMulti(body) {
+    const wrap = h('div.deploy-multi');
+    wrap.appendChild(btn('✕', () => { this.deployView = 'hub'; this.render(); }, 'small ghost deploy-back'));
+    if (this.partyStatus) wrap.appendChild(h('div.muted.mt', this.partyStatus));
+    const code = h('input.field', {
+      value: this.joinCode,
+      placeholder: 'Enter code',
+      maxLength: 5,
+      style: { width: '200px' },
+      onInput: (e) => { this.joinCode = e.target.value.toUpperCase(); },
+      onKeyDown: (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') this.joinParty();
+      },
+    });
+    wrap.appendChild(h('div.row.mt', { style: { gap: '10px', alignItems: 'center' } },
       code,
-      btn('Join', () => guard(() => { if (this.joinCode.trim().length < 4) { toast('Enter a room code'); return; } app.lobby('join', this.joinCode.trim()); }), 'big'),
+      btn('Join', () => this.joinParty(), 'big'),
     ));
-    main.appendChild(h('div.small.muted.mt', 'Online: up to 4 crawlers per raid over peer-to-peer WebRTC. Same team = squad (shared extraction, revives). Different teams = rivals (PvP, loot their bodies). The host picks the biome.'));
+    wrap.appendChild(h('div.row.mt', btn('Host room', () => this.hostParty(), 'primary big')));
+    body.appendChild(wrap);
+  }
 
-    side.appendChild(h('h2', 'Loadout check'));
-    const stats = computeStats(this.d, inv);
-    const weight = inv.totalWeight();
-    const rows = [
-      ['Primary', inv.eq.primary ? itemName(inv.eq.primary) : '-'],
-      ['Secondary', inv.eq.secondary ? itemName(inv.eq.secondary) : '-'],
-      ['Melee', inv.eq.melee ? itemName(inv.eq.melee) : 'NONE (cannot force jammed doors)'],
-      ['Kit', inv.kitDef().name],
-      ['Shield', inv.eq.shield ? `${itemName(inv.eq.shield)} (${ITEMS[inv.eq.shield.id].capacity})` : 'none'],
-      ['Tools', [inv.eq.tool1, inv.eq.tool2].filter(Boolean).map(itemName).join(', ') || 'none'],
-      ['Safe pocket', inv.eq.safe ? itemName(inv.eq.safe) : this.hasLoaner() ? 'disabled (loaner)' : 'empty'],
-      ['Bag', `${inv.bag.length}/${inv.slots()} slots`],
-      ['Weight', `${weight.toFixed(1)}/${inv.weightCap()} kg${weight > inv.weightCap() ? ' OVER' : ''}`],
-      ['Health / Mana', `${stats.hp} / ${stats.mana}`],
-    ];
-    for (const [k, v] of rows) side.appendChild(h('div.stat', h('span', k), h('b', v)));
-    const ammoNeeds = [inv.eq.primary, inv.eq.secondary].filter((w) => w && ITEMS[w.id].type === 'gun').map((w) => ITEMS[w.id].stats.ammo);
-    for (const a of new Set(ammoNeeds)) side.appendChild(h('div.stat', h('span', `${a} ammo`), h('b', { cls: inv.ammoCount(a) ? '' : 'red' }, inv.ammoCount(a))));
-    side.appendChild(h('div.small.muted.mt', 'Everything you carry in is lost on death, except the Safe Pocket. Extract to keep it all, plus what you found.'));
+  renderDeployLoadout(body) {
+    const party = this.deployView === 'party';
+    const net = liveNet;
+    const training = this.biome === 'training';
+    const root = h('div.deploy-play');
+
+    const top = h('div.deploy-top');
+    top.appendChild(btn('✕', () => {
+      if (party) this.leaveParty();
+      this.deployView = 'hub';
+      this.render();
+    }, 'small ghost deploy-back'));
+    top.appendChild(h('div.grow'));
+    top.appendChild(this.renderPlayerSlots(party ? net : null));
+    root.appendChild(top);
+
+    const cols = h('div.deploy-cols');
+    cols.appendChild(this.renderDeployStashCol());
+    cols.appendChild(this.renderDeployInvCol());
+    cols.appendChild(this.renderDeployMapsCol(party, net, training));
+    root.appendChild(cols);
+
+    root.appendChild(this.renderDeployBottom(party, net, training));
+    body.appendChild(root);
+  }
+
+  renderPlayerSlots(net) {
+    const box = h('div.deploy-slots');
+    if (!net) {
+      box.appendChild(h('div.deploy-slot', h('span', 'Player 1 — Ready')));
+      return box;
+    }
+    for (let i = 0; i < 4; i++) {
+      const p = net.roster[i];
+      if (!p) {
+        box.appendChild(h('div.deploy-slot.empty', h('span.muted', `Player ${i + 1}`)));
+        continue;
+      }
+      const ready = p.host || p.ready;
+      const label = `Player ${i + 1} — ${ready ? 'Ready' : 'Not ready'}`;
+      const row = h('div.deploy-slot', {
+        style: { borderLeft: `3px solid ${TEAM_COLORS[(p.team || 1) - 1]}` },
+      }, h('span', label), p.host ? h('span.tiny.muted', ' host') : '', p.id === net.myId ? h('span.tiny.muted', ' you') : '');
+      box.appendChild(row);
+    }
+    if (net.code) box.appendChild(h('div.tiny.muted', { style: { textAlign: 'right' } }, net.code));
+    return box;
+  }
+
+  renderDeployStashCol() {
+    const col = h('div.deploy-col');
+    col.appendChild(h('h3', 'Stash'));
+    col.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
+    const filtered = this.sortedStash(this.stashFilter);
+    const grid = h('div.grid');
+    const sel = this.findSelected();
+    for (const it of filtered) {
+      const slot = itemSlot(it, {
+        selected: sel && sel.item.uid === it.uid,
+        onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
+      });
+      slot.onmouseenter = () => { this.hoveredUid = it.uid; this.refreshDeployInfo(); };
+      slot.onmouseleave = () => { if (this.hoveredUid === it.uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
+      grid.appendChild(slot);
+    }
+    col.appendChild(grid);
+    return col;
+  }
+
+  renderDeployInvCol() {
+    const inv = this.inv;
+    const col = h('div.deploy-col');
+    col.appendChild(h('h3', 'Inventory'));
+    const sel = this.findSelected();
+    const lo = h('div.loadout');
+    for (const slot of EQUIP_SLOTS) {
+      const locked = slot === 'safe' && this.hasLoaner();
+      const el = itemSlot(inv.eq[slot], {
+        big: true, label: SLOT_NAMES[slot], locked,
+        selected: sel && sel.where === slot,
+        onClick: () => {
+          if (locked) { toast('No Safe Pocket with loaner gear'); return; }
+          if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
+        },
+      });
+      if (inv.eq[slot]) {
+        el.onmouseenter = () => { this.hoveredUid = inv.eq[slot].uid; this.refreshDeployInfo(); };
+        el.onmouseleave = () => { if (this.hoveredUid === inv.eq[slot].uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
+      }
+      lo.appendChild(el);
+    }
+    col.appendChild(lo);
+    const bag = h('div.grid');
+    for (let i = 0; i < inv.slots(); i++) {
+      const it = inv.bag[i];
+      const el = itemSlot(it, {
+        selected: sel && it && sel.item.uid === it.uid,
+        onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
+      });
+      if (it) {
+        el.onmouseenter = () => { this.hoveredUid = it.uid; this.refreshDeployInfo(); };
+        el.onmouseleave = () => { if (this.hoveredUid === it.uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
+      }
+      bag.appendChild(el);
+    }
+    col.appendChild(bag);
+    // Equip actions for selected stash/bag item (same behavior as loadout tab).
+    const actions = h('div.actions.mt');
+    if (sel && sel.where === 'stash') {
+      const item = sel.item;
+      for (const slot of EQUIP_SLOTS) {
+        if (!slotAccepts(slot, item)) continue;
+        if (slot === 'safe' && this.hasLoaner()) continue;
+        if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) continue;
+        actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
+      }
+      if (!['kit'].includes(ITEMS[item.id].type)) actions.appendChild(btn('Add to bag', () => this.stashToBag(item), 'small'));
+    } else if (sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
+      const item = sel.item;
+      if (sel.where === 'bag') {
+        for (const slot of EQUIP_SLOTS) {
+          if (!slotAccepts(slot, item) || (slot === 'safe' && this.hasLoaner())) continue;
+          if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) continue;
+          actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.normalize(); this.render(); }, 'small primary'));
+        }
+        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.persist(); this.render(); }, 'small'));
+      } else {
+        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.normalize(); this.render(); }, 'small'));
+      }
+    }
+    if (actions.childNodes.length) col.appendChild(actions);
+    return col;
+  }
+
+  renderDeployMapsCol(party, net, training) {
+    const col = h('div.deploy-col');
+    col.appendChild(h('h3', 'Maps'));
+    const hostControls = !party || net?.isHost;
+    const cards = h('div.deploy-maps');
+    for (const m of DEPLOY_MAPS) {
+      const card = h('div.biome', {
+        cls: this.biome === m.id ? 'active' : '',
+        onClick: () => {
+          if (party && !net?.isHost) return;
+          this.biome = m.id;
+          sfx.play('ui');
+          if (party && net?.isHost) net.broadcast({ t: 'biome', biome: m.id });
+          this.render();
+        },
+      }, h('div.bn', m.name), h('div.bd', m.blurb));
+      cards.appendChild(card);
+    }
+    col.appendChild(cards);
+
+    if (training && hostControls) {
+      const opts = h('div.deploy-training.mt');
+      opts.appendChild(btn(this.trainingMonsters ? 'Monsters: On' : 'Monsters: Off', () => {
+        this.trainingMonsters = !this.trainingMonsters;
+        if (party && net?.isHost) net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
+        this.render();
+      }, 'small'));
+      if (party) {
+        opts.appendChild(btn(this.trainingFriendlyFire ? 'Friendly fire: On' : 'Friendly fire: Off', () => {
+          this.trainingFriendlyFire = !this.trainingFriendlyFire;
+          if (net?.isHost) net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
+          this.render();
+        }, 'small'));
+        // Team pick (Training Ground only) — existing team UI moved here.
+        const me = net?.me();
+        if (me) {
+          const pick = h('div.team-pick');
+          for (let t = 1; t <= 4; t++) {
+            pick.appendChild(h('div.team-dot', {
+              cls: me.team === t ? 'on' : '',
+              style: { background: TEAM_COLORS[t - 1] },
+              title: `Team ${t}`,
+              onClick: () => { net.setTeam(t); sfx.play('ui'); this.render(); },
+            }));
+          }
+          opts.appendChild(pick);
+        }
+      }
+      col.appendChild(opts);
+    } else if (training && party && !hostControls) {
+      // Non-host can still pick their own team in training.
+      const me = net?.me();
+      if (me) {
+        const pick = h('div.team-pick.mt');
+        for (let t = 1; t <= 4; t++) {
+          pick.appendChild(h('div.team-dot', {
+            cls: me.team === t ? 'on' : '',
+            style: { background: TEAM_COLORS[t - 1] },
+            title: `Team ${t}`,
+            onClick: () => { net.setTeam(t); sfx.play('ui'); this.render(); },
+          }));
+        }
+        col.appendChild(pick);
+      }
+    }
+    return col;
+  }
+
+  renderDeployBottom(party, net, training) {
+    const row = h('div.deploy-bottom');
+    const itemInfo = h('div.deploy-box', { id: 'deploy-item-info' });
+    this.fillItemInfo(itemInfo);
+    row.appendChild(itemInfo);
+
+    row.appendChild(btn('Free Kit', () => this.takeFreeKit(), 'big'));
+
+    const other = h('div.deploy-box', { id: 'deploy-other-info' });
+    this.fillOtherInfo(other);
+    row.appendChild(other);
+
+    const deployBtn = (() => {
+      if (!party) {
+        return btn('Deploy', () => this.guardDeploy(() => {
+          app.soloRaid(this.biome, {
+            training: training,
+            trainingMonsters: this.trainingMonsters,
+          });
+        }), 'primary big deploy-go');
+      }
+      if (net?.isHost) {
+        return btn('Deploy', () => {
+          const allReady = net.roster.every((r) => r.host || r.ready);
+          if (!allReady) { toast('Not everyone is ready'); return; }
+          this.guardDeploy(() => this.startPartyRaid());
+        }, 'primary big deploy-go');
+      }
+      const me = net?.me();
+      return btn(me?.ready ? 'Not ready' : 'Ready', () => { net.setReady(!me.ready); this.render(); }, me?.ready ? 'big' : 'primary big deploy-go');
+    })();
+    row.appendChild(deployBtn);
+    return row;
+  }
+
+  fillItemInfo(el) {
+    clear(el);
+    el.appendChild(h('div.tiny.muted', 'Item info'));
+    let item = null;
+    if (this.hoveredUid) {
+      item = this.d.stash.find((i) => i.uid === this.hoveredUid) || this.inv.find(this.hoveredUid)?.item;
+    }
+    if (!item) {
+      const sel = this.findSelected();
+      item = sel?.item;
+    }
+    if (!item) {
+      el.appendChild(h('div.muted.small', '—'));
+      return;
+    }
+    const d = itemDef(item);
+    el.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
+    el.appendChild(h('div.type', typeName(d)));
+    for (const [k, v] of statLines(item).slice(0, 4)) el.appendChild(h('div.stat', h('span', k), h('b', v)));
+  }
+
+  fillOtherInfo(el) {
+    clear(el);
+    el.appendChild(h('div.tiny.muted', 'Other info'));
+    const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
+    const weight = this.inv.totalWeight();
+    const cap = this.inv.weightCap();
+    el.appendChild(h('div.small', map?.name || this.biome));
+    el.appendChild(h('div.small', `${weight.toFixed(1)} / ${cap} kg`));
+  }
+
+  refreshDeployInfo() {
+    const itemEl = this.root?.querySelector('#deploy-item-info');
+    const otherEl = this.root?.querySelector('#deploy-other-info');
+    if (itemEl) this.fillItemInfo(itemEl);
+    if (otherEl) this.fillOtherInfo(otherEl);
+  }
+
+  guardDeploy(fn) {
+    const weapons = this.inv.allItems().filter((i) => ['gun', 'magic', 'melee'].includes(ITEMS[i.id].type));
+    if (!weapons.length) {
+      modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the free starter kit, or go back and equip something.')], [['Go back'], ['Take free kit', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
+      return;
+    }
+    fn();
+  }
+
+  _clearNetHandlers() {
+    for (const u of this._netUnsubs) try { u(); } catch (_) { /* ignore */ }
+    this._netUnsubs = [];
+  }
+
+  bindNet(net) {
+    this._clearNetHandlers();
+    this._netUnsubs.push(net.on('roster', () => { if (!this.partyStarted) this.render(); }));
+    this._netUnsubs.push(net.on('biome', (m) => { this.biome = m.biome; if (!this.partyStarted) this.render(); }));
+    this._netUnsubs.push(net.on('trainOpts', (m) => {
+      this.trainingMonsters = !!m.monsters;
+      this.trainingFriendlyFire = !!m.ff;
+      if (!this.partyStarted) this.render();
+    }));
+    this._netUnsubs.push(net.on('left', (m) => { toast(`${m.name || 'A crawler'} left`); }));
+    this._netUnsubs.push(net.on('start', (m) => {
+      if (this.partyStarted || net.isHost) return;
+      this.partyStarted = true;
+      const training = m.biome === 'training';
+      app.startRaid({
+        biome: BIOMES[m.biome],
+        seed: m.seed,
+        hasBoss: training ? false : m.hasBoss,
+        net,
+        roster: m.roster,
+        myId: net.myId,
+        genOverrides: m.genOverrides || null,
+        presetRooms: m.presetRooms || [],
+        training,
+        trainingMonsters: !!m.trainingMonsters,
+        trainingFriendlyFire: !!m.trainingFriendlyFire,
+        trainingSnapshot: training ? JSON.stringify(save.data.loadout) : null,
+      });
+    }));
+    this._netUnsubs.push(net.on('hostLost', () => {
+      if (this.partyStarted) return;
+      toast('Lost connection to host');
+      this.leaveParty();
+      this.deployView = 'hub';
+      this.render();
+    }));
+    this._netUnsubs.push(net.on('error', (e) => console.warn('net error', e)));
+  }
+
+  hostParty() {
+    this.partyStatus = 'Creating room...';
+    this.partyStarted = false;
+    this.render();
+    const net = createNet();
+    this.bindNet(net);
+    net.host(save.data.name).then(() => {
+      this.partyStatus = '';
+      this.deployView = 'party';
+      this.render();
+    }).catch((err) => {
+      this.partyStatus = `Could not connect: ${err?.message || err}`;
+      clearNet();
+      this._clearNetHandlers();
+      this.render();
+    });
+  }
+
+  joinParty() {
+    const code = this.joinCode.trim();
+    if (code.length < 4) { toast('Enter a room code'); return; }
+    this.partyStatus = `Joining ${code.toUpperCase()}...`;
+    this.partyStarted = false;
+    this.render();
+    const net = createNet();
+    this.bindNet(net);
+    net.join(code, save.data.name).then(() => {
+      this.partyStatus = '';
+      this.deployView = 'party';
+      this.render();
+    }).catch((err) => {
+      this.partyStatus = `Could not connect: ${err?.message || err}`;
+      clearNet();
+      this._clearNetHandlers();
+      this.render();
+    });
+  }
+
+  leaveParty() {
+    this._clearNetHandlers();
+    clearNet();
+    this.partyStatus = '';
+    this.partyStarted = false;
+  }
+
+  startPartyRaid() {
+    const net = liveNet;
+    if (!net?.isHost || this.partyStarted) return;
+    this.partyStarted = true;
+    net.locked = true;
+    const training = this.biome === 'training';
+    const seed = randomSeed();
+    const hasBoss = training ? false : Math.random() < 0.2;
+    let roster = net.roster.map((r) => ({ id: r.id, name: r.name, team: r.team, index: r.index }));
+    if (!training) roster = roster.map((r) => ({ ...r, team: 1 }));
+    const genOverrides = getGenOverrides();
+    const presetRooms = getPresetRoomList();
+    net.broadcast({
+      t: 'start',
+      seed,
+      biome: this.biome,
+      hasBoss,
+      roster,
+      genOverrides,
+      presetRooms,
+      trainingMonsters: this.trainingMonsters,
+      trainingFriendlyFire: this.trainingFriendlyFire,
+    });
+    app.startRaid({
+      biome: BIOMES[this.biome],
+      seed,
+      hasBoss,
+      net,
+      roster,
+      myId: net.myId,
+      genOverrides,
+      presetRooms,
+      training,
+      trainingMonsters: this.trainingMonsters,
+      trainingFriendlyFire: this.trainingFriendlyFire,
+      trainingSnapshot: training ? JSON.stringify(save.data.loadout) : null,
+    });
   }
 }

@@ -38,16 +38,36 @@ export const app = {
     showLobby(mode, code);
   },
 
-  // Start a solo raid from the stash.
-  soloRaid(biomeId) {
+  // Start a solo raid / training session from the stash.
+  soloRaid(biomeId, opts = {}) {
+    const training = biomeId === 'training' || !!opts.training;
     const seed = randomSeed();
-    const hasBoss = Math.random() < 0.2;
-    this.startRaid({ biome: BIOMES[biomeId], seed, hasBoss, net: null, roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }], myId: 'me' });
+    const hasBoss = training ? false : Math.random() < 0.2;
+    this.startRaid({
+      biome: BIOMES[biomeId],
+      seed,
+      hasBoss,
+      net: null,
+      roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
+      myId: 'me',
+      training,
+      trainingMonsters: !!opts.trainingMonsters,
+      trainingFriendlyFire: false,
+      trainingSnapshot: training ? JSON.stringify(save.data.loadout) : null,
+    });
   },
 
   startRaid(cfg) {
     closeAllUi();
     this.stopRaid();
+    const training = !!cfg.training || cfg.biome?.id === 'training';
+    if (training && !cfg.trainingSnapshot) {
+      cfg.trainingSnapshot = JSON.stringify(save.data.loadout);
+    }
+    // Raids are co-op only: force a single team unless this is Training Ground.
+    if (!training && cfg.roster) {
+      cfg.roster = cfg.roster.map((r) => ({ ...r, team: 1 }));
+    }
     this.current = cfg;
     this.game.scene.start('Raid', cfg);
   },

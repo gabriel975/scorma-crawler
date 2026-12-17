@@ -115,6 +115,15 @@ export const ENEMIES = {
     codex: 'Void bolts track you: dodge late. Resists void.',
     drops: ['mat_crystal', 'mat_powder', 'mat_cloth'],
   },
+  // Stationary practice target for the Training Ground (no XP / drops).
+  target_dummy: {
+    name: 'Target Dummy', family: 'machines', hp: 500, speed: 0, dmg: 0, size: 16, xp: 0,
+    see: 0, fov: 0, hear: 0, atk: 'melee', atkRange: 0, atkRate: 99, armor: 0,
+    dummy: true, knockResist: 1,
+    desc: 'A bolted practice target.',
+    codex: 'Does not fight back.',
+    drops: [],
+  },
 };
 
 export const BOSSES = {

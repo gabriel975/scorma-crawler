@@ -55,14 +55,15 @@ window.addEventListener('keydown', (e) => {
 });
 
 // Esc closes top overlay on title / non-raid screens (stash has its own handler).
+// Capture phase + stopImmediatePropagation so stash/lobby back never also fires.
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat) return;
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (app.game?.scene?.isActive?.('Raid')) return;
-  if (hasOverlay()) {
-    e.preventDefault();
-    closeTopOverlay();
-  }
-});
+  if (!hasOverlay()) return;
+  // Close overlay even if focus is in an input inside Settings / modals.
+  e.preventDefault();
+  closeTopOverlay();
+  e.stopImmediatePropagation();
+}, true);
 
 export default game;

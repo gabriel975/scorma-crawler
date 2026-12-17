@@ -209,6 +209,7 @@ export function bakeAllTextures(scene) {
   const dn = normalize(S.DRONE);
   bakeSheet(scene, 'e_drone', [dn, dn.map((r) => r.replace(/u/g, 'w'))], 12, 12);
   bakeSprite(scene, 'e_turret', S.TURRET);
+  bakeSprite(scene, 'e_target_dummy', S.TURRET);
   const gn = normalize(S.GOLEM);
   bakeSheet(scene, 'e_golem', [gn, walkFrame(gn)], gn[0].length, gn.length);
   const sn = normalize(S.SWARM);
@@ -308,5 +309,6 @@ export function spriteUrl(rows, scale = 3) {
 export const ENEMY_SPRITES = {
   zombie: S.ZOMBIE, skeleton_archer: S.SKELETON, wraith: S.WRAITH, drone: S.DRONE, turret: S.TURRET, golem: S.GOLEM,
   crawler: S.CRAWLER, hound: S.HOUND, swarm: S.SWARM, cult_gunner: S.CULT_GUNNER, cult_caster: S.CULT_CASTER,
+  target_dummy: S.TURRET,
   drill_colossus: S.DRILL_COLOSSUS, rootmother: S.ROOTMOTHER, tomb_lich: S.TOMB_LICH,
 };

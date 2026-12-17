@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
+import { generateTrainingLevel } from '../gen/training.js';
 import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
 import { Effects } from '../systems/effects.js';
@@ -68,10 +69,15 @@ export default class RaidScene extends Phaser.Scene {
     this.myId = cfg.myId;
     this.roster = cfg.roster;
     this.solo = !this.net;
-    this.pvp = new Set(this.roster.map((r) => r.team)).size > 1;
+    this.training = !!cfg.training || cfg.biome?.id === 'training';
+    this.trainingMonsters = !!cfg.trainingMonsters;
+    this.trainingFriendlyFire = !!cfg.trainingFriendlyFire;
+    // Raids are co-op only; PvP / teams exist only in Training Ground.
+    this.pvp = this.training && (this.trainingFriendlyFire || new Set(this.roster.map((r) => r.team)).size > 1);
     this.biome = cfg.biome;
     this.seed = cfg.seed;
-    this.hasBoss = cfg.hasBoss;
+    this.hasBoss = this.training ? false : cfg.hasBoss;
+    this.trainingSnapshot = cfg.trainingSnapshot || null;
     this.bossTypes = BOSSES;
     const n = this.roster.length;
     this.hpScale = 1 + (n - 1) * RULES.scaling.enemyHpPerExtraPlayer;
@@ -84,7 +90,23 @@ export default class RaidScene extends Phaser.Scene {
     this.hostRng = new Rng((this.seed + 77) >>> 0);
     // Hand-built maps or gen overrides (solo / host-sent). Guests receive genOverrides on start.
     if (cfg.handLevel) this.level = cfg.handLevel;
-    else {
+    else if (this.training) {
+      this.level = generateTrainingLevel({ seed: this.seed, players: n });
+      if (!this.trainingMonsters) {
+        // Dummies only when monsters are off (shooting range).
+        this.level.enemies = (this.level.enemies || []).filter((e) => e.type === 'target_dummy');
+      } else {
+        // Monsters on: keep a few scrap drones instead of only dummies.
+        const midX = Math.floor(this.level.w / 2);
+        const midY = Math.floor(this.level.h / 2);
+        this.level.enemies = [
+          ...this.level.enemies.filter((e) => e.type === 'target_dummy').slice(0, 2),
+          { type: 'drone', x: midX - 6, y: midY, id: 'tr_m0' },
+          { type: 'drone', x: midX + 6, y: midY, id: 'tr_m1' },
+          { type: 'turret', x: midX, y: midY - 8, id: 'tr_m2' },
+        ];
+      }
+    } else {
       const genOverrides = cfg.genOverrides || ((this.solo || this.isAuthority) ? getGenOverrides() : null);
       const presetRooms = cfg.presetRooms
         || ((this.solo || this.isAuthority) ? getPresetRoomList() : []);
@@ -147,7 +169,8 @@ export default class RaidScene extends Phaser.Scene {
 
     document.activeElement?.blur?.();
     this.hud.message(`${this.biome.name}`, 'big');
-    this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
+    if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
+    else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
   }
@@ -156,7 +179,8 @@ export default class RaidScene extends Phaser.Scene {
   buildMap() {
     const lvl = this.level;
     const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: lvl.w, height: lvl.h });
-    const tiles = map.addTilesetImage(`tiles_${this.biome.id}`, `tiles_${this.biome.id}`, TILE, TILE, 0, 0);
+    const tileKey = this.biome.id === 'training' ? 'tiles_mines' : `tiles_${this.biome.id}`;
+    const tiles = map.addTilesetImage(tileKey, tileKey, TILE, TILE, 0, 0);
     const ground = map.createBlankLayer('ground', tiles).setDepth(0);
     const fog = map.createBlankLayer('fog', tiles).setDepth(5000);
     const rng = new Rng(this.seed + 1);
@@ -960,11 +984,26 @@ export default class RaidScene extends Phaser.Scene {
 
   killEnemy(e, from, element) {
     if (!this.isAuthority) return;
+    // Training dummies: reset HP, no loot / XP.
+    if (this.training && e.def?.dummy) {
+      e.hp = e.maxHp;
+      e.dead = false;
+      this.fx.number(e.x, e.y, 'RESET', '#8d899c');
+      return;
+    }
     this.ev('die', { id: e.id, from, el: element });
     const def = e.def;
-    if (from === this.myId) this.creditKill(e.type, def.xp);
-    else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp: def.xp });
+    if (!this.training) {
+      if (from === this.myId) this.creditKill(e.type, def.xp);
+      else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp: def.xp });
+    }
     // drops
+    if (this.training) {
+      e.dead = true;
+      e.sprite.destroy();
+      this.enemies.delete(e.id);
+      return;
+    }
     const killer = from === this.myId ? this.me : this.remote.get(from);
     const luck = killer?.stats?.luck ?? killer?.luck ?? 0;
     if (e.isBoss) {
@@ -1026,6 +1065,8 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   hitRival(o, dmg, element, vx, vy) {
+    if (!this.pvp) return;
+    if (this.training && !this.trainingFriendlyFire && o.team === this.me.team) return;
     const l = Math.hypot(vx, vy) || 1;
     const msg = { t: 'pvp', to: o.id, dmg: Math.round(dmg * 0.7), el: element, kx: (vx / l) * 80, ky: (vy / l) * 80 };
     if (this.isAuthority) this.net.sendTo(o.id, { ...msg, from: this.myId });
@@ -2004,12 +2045,41 @@ export default class RaidScene extends Phaser.Scene {
       h('h1.title', { style: { fontSize: '28px' } }, this.solo ? 'PAUSED' : 'MENU'),
       this.solo ? null : h('div.muted.small', 'The raid keeps running in multiplayer.'),
       btn('Resume', () => this.togglePause(), 'primary big'),
-      btn('Abandon raid (counts as death)', () => {
-        modal('Abandon the raid?', [h('p', 'You lose everything you carry except the Safe Pocket.')], [['Stay'], ['Abandon', () => { this.togglePause(); this.onLocalDeath('abandoned the raid'); }, 'danger']]);
-      }, 'danger'),
+      this.training
+        ? btn('End training', () => { this.togglePause(); this.endTraining(); }, 'danger')
+        : btn('Abandon raid (counts as death)', () => {
+          modal('Abandon the raid?', [h('p', 'You lose everything you carry except the Safe Pocket.')], [['Stay'], ['Abandon', () => { this.togglePause(); this.onLocalDeath('abandoned the raid'); }, 'danger']]);
+        }, 'danger'),
     );
     ui().appendChild(el);
     this.pauseEl = el;
+  }
+
+  restoreTrainingLoadout() {
+    if (!this.trainingSnapshot) return;
+    try {
+      const snap = JSON.parse(this.trainingSnapshot);
+      const inv = new Inventory(snap, { slots: this.me.stats.slots, weight: this.me.stats.weight });
+      this.me.inv = inv;
+      this.me.onEquipChanged?.();
+      if (this.raidInv?.open) this.raidInv.render();
+    } catch (_) { /* ignore */ }
+  }
+
+  endTraining() {
+    if (this.finished) return;
+    this.finished = true;
+    this.restoreTrainingLoadout();
+    if (this.trainingSnapshot) {
+      try {
+        save.data.loadout = JSON.parse(this.trainingSnapshot);
+        save.commit();
+      } catch (_) { /* ignore */ }
+    }
+    this.shutdownRaid();
+    app.leaveMultiplayer();
+    app.stash('deploy');
+    this.scene.stop();
   }
 
   interactKey() {
@@ -2645,8 +2715,8 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     // portals disabled (nextPortal = Infinity); keep empty portals array
-    // spawn director
-    if (t >= this.nextSpawn) {
+    // spawn director (disabled in training)
+    if (!this.training && t >= this.nextSpawn) {
       const interval = Math.max(35, 90 - t / 12);
       this.nextSpawn = t + interval;
       const alive = [...this.enemies.values()].filter((e) => !e.dead).length;
@@ -2656,7 +2726,7 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     // hazards
-    if (t >= this.hazardStart) {
+    if (!this.training && t >= this.hazardStart) {
       const level = 1 + Math.floor((t - this.hazardStart) / 25);
       if (level > this.hazardLevel) this.setHazard(level);
       if (this.biome.hazard === 'cavein' && t >= this.nextCavein) {
@@ -2862,6 +2932,10 @@ export default class RaidScene extends Phaser.Scene {
   onLocalZeroHp(source) {
     const me = this.me;
     if (me.dead || me.downed) return;
+    if (this.training) {
+      this.trainingRespawn();
+      return;
+    }
     const mates = [...this.remote.values()].filter((r) => r.team === me.team && !r.dead && !r.extracted && !r.downed);
     if (this.solo || !mates.length) {
       this.onLocalDeath(source);
@@ -2918,8 +2992,27 @@ export default class RaidScene extends Phaser.Scene {
     this.time.delayedCall(1100, () => this.finishRaid('extracted', type));
   }
 
+  trainingRespawn() {
+    const me = this.me;
+    this.restoreTrainingLoadout();
+    me.hp = me.stats.hp;
+    me.shield = me.shieldMax;
+    me.dead = false;
+    me.downed = false;
+    me.hurtFlash = 0;
+    const sp = this.spawnFor(me.index, me.team);
+    me.sprite.setPosition(sp[0] * TILE + 8, sp[1] * TILE + 8);
+    me.avatar?.setVisual?.(me.x, me.y, me.aim, false, null, false);
+    this.hud.message('Respawned', '');
+    sfx.play('heal');
+  }
+
   finishRaid(outcome, detail, lostItems = []) {
     if (this.finished) return;
+    if (this.training) {
+      this.endTraining();
+      return;
+    }
     this.finished = true;
     const me = this.me;
     const d = save.data;
