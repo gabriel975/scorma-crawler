@@ -46,6 +46,8 @@ function playerPortrait() {
 export function showStash(tab = 'lobby') {
   // Legacy deploy tab → lobby home.
   if (tab === 'deploy') tab = 'lobby';
+  // Always detach first so a prior orphaned StashScreen cannot keep net/key handlers.
+  detachStash();
   screen = new StashScreen(tab);
   screen.mount();
 }
@@ -90,11 +92,8 @@ class StashScreen {
     this._netUnsubs = [];
     this._onKey = (e) => this.onKey(e);
     this.normalize();
-    // Resume an existing party session if net is still live (tab switches).
-    if (liveNet?.connected) {
-      this.bindNet(liveNet);
-      liveNet.setLevel?.(this.d.level);
-    }
+    // Net resume happens in mount() — bindNet/setLevel emit 'roster' which calls
+    // render(), and render requires this.root (set only after mount).
   }
 
   makeInventory() {
@@ -158,6 +157,13 @@ class StashScreen {
     this.root = root;
     ui().appendChild(root);
     window.addEventListener('keydown', this._onKey);
+    // Resume an existing party session only after root exists. setLevel emits
+    // 'roster', and the roster handler calls render() — that used to run in the
+    // constructor and crash with a black screen on multiplayer "Back to party".
+    if (liveNet?.connected) {
+      this.bindNet(liveNet);
+      liveNet.setLevel?.(this.d.level);
+    }
     this.render();
   }
 
@@ -250,6 +256,8 @@ class StashScreen {
   }
 
   render() {
+    // Net events can fire before mount finishes; never touch a missing root.
+    if (!this.root) return;
     killTooltip();
     const savedScroll = this.captureScroll();
     clear(this.root);
