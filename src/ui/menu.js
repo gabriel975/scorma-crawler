@@ -26,7 +26,7 @@ export function showHelp(onClose) {
     [k('dodge'), 'Dodge roll toward your movement (brief invulnerability).'],
     [k('interact'), 'Interact: open containers, doors, quest objects, extracts, revive a squadmate.'],
     [`Hold ${k('interact')}`, 'Force jammed doors / cut vines / breach caches with your crowbar. Very loud.'],
-    [`Hold ${k('quickUse')}`, 'Quick-use wheel: heals, grenades, tools in your Quick Use slots (slots 7+ are wheel-only).'],
+    [`Hold ${k('quickUse')}`, 'Quick-use wheel: ready a Quick Use item, then left-click to use it (slots 7+ are wheel-only).'],
     [k('inventory'), 'Inventory and map. Game keeps running (also in solo).'],
     [`${k('weapon1')} / ${k('weapon2')} / ${k('weapon3')} / scroll`, 'Select Weapon 1 / 2 / 3 (gun or magic).'],
     [k('crowbar'), 'Wield your crowbar (always carried).'],

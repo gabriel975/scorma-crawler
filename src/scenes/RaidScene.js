@@ -562,8 +562,13 @@ export default class RaidScene extends Phaser.Scene {
     this.wheel = new Wheel();
     this.raidInv = new RaidInventory(this.me, {
       drop: (item, qty) => this.dropItem(item, qty),
-      use: (item) => this.me.useConsumable(item),
-      changed: () => {},
+      use: (item) => {
+        this.me.useConsumable(item);
+        this.me.heldQuickItem(); // clear held if that stack was depleted
+      },
+      changed: () => {
+        this.me.onEquipChanged();
+      },
     });
   }
 
@@ -572,6 +577,7 @@ export default class RaidScene extends Phaser.Scene {
     this.applyKeybinds();
     this.prevLeft = false;
     this.prevRight = false;
+    this.suppressUseClick = false;
     this.input.mouse?.disableContextMenu();
     this.input.on('wheel', (p, objs, dx, dy) => {
       if (dy !== 0 && !this.wheel.open) this.me.swap();
@@ -2013,7 +2019,11 @@ export default class RaidScene extends Phaser.Scene {
     const p = this.input.activePointer;
     const cam = this.cameras.main;
     const world = p.positionToCamera(cam);
-    const left = p.leftButtonDown() && !this.wheel.open;
+    // Suppress attack/use until mouse-up after selecting from the Q wheel (or other UI).
+    if (this.suppressUseClick) {
+      if (!p.leftButtonDown()) this.suppressUseClick = false;
+    }
+    const left = p.leftButtonDown() && !this.wheel.open && !this.suppressUseClick;
     const right = p.rightButtonDown();
     const input = {
       mx: (down('right') ? 1 : 0) - (down('left') ? 1 : 0),
@@ -2035,7 +2045,7 @@ export default class RaidScene extends Phaser.Scene {
       swapJust: false,
       interact: down('interact'),
       interactJust: just('interact'),
-      uiBlock: this.paused,
+      uiBlock: this.paused || !!this.raidInv?.open,
     };
     for (let i = 0; i < 6; i++) {
       if (just(`quick${i + 1}`)) { input.quickSlotJust = i; break; }
@@ -2110,7 +2120,9 @@ export default class RaidScene extends Phaser.Scene {
       if (!qDown) {
         const sel = this.wheel.hide();
         if (sel) {
-          this.me.useConsumable(sel);
+          // Ready in hand — do not consume on the same click/release that picked the wedge.
+          this.me.holdQuickItem(sel);
+          this.suppressUseClick = true;
           if (this.raidInv.open) this.raidInv.render();
         }
       }
