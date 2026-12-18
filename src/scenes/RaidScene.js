@@ -328,9 +328,14 @@ export default class RaidScene extends Phaser.Scene {
     }
     this.doors = new Map();
     for (const v of lvl.rooms.vaults || []) {
-      const [dx, dy] = v.door;
-      const sprite = this.add.image(dx * TILE + 8, dy * TILE + 8, 'vault_door').setDepth(dy * TILE + 16);
-      this.doors.set(v.id, { room: v, tx: dx, ty: dy, sprite, open: false });
+      const tiles = (v.tiles && v.tiles.length) ? v.tiles : (v.door ? [v.door] : []);
+      if (!tiles.length) continue;
+      const sprites = tiles.map(([dx, dy]) =>
+        this.add.image(dx * TILE + 8, dy * TILE + 8, 'vault_door').setDepth(dy * TILE + 16));
+      const [dx, dy] = tiles[0];
+      this.doors.set(v.id, {
+        room: v, tx: dx, ty: dy, tiles, sprites, sprite: sprites[0], open: false,
+      });
     }
     this.breaches = new Map();
     for (const b of lvl.rooms.breach || []) {
@@ -1681,8 +1686,15 @@ export default class RaidScene extends Phaser.Scene {
       // validate: the opener must have told us they have a key (trust); host-side we just open
     }
     door.open = true;
-    this.setTile(door.tx, door.ty, T.VAULT_FLOOR);
-    this.tweens.add({ targets: door.sprite, alpha: 0, y: door.sprite.y - 6, duration: 600, onComplete: () => door.sprite.destroy() });
+    const tiles = (door.tiles && door.tiles.length) ? door.tiles : [[door.tx, door.ty]];
+    for (const [tx, ty] of tiles) this.setTile(tx, ty, T.VAULT_FLOOR);
+    const sprites = (door.sprites && door.sprites.length) ? door.sprites : (door.sprite ? [door.sprite] : []);
+    for (const sprite of sprites) {
+      this.tweens.add({
+        targets: sprite, alpha: 0, y: sprite.y - 6, duration: 600,
+        onComplete: () => sprite.destroy(),
+      });
+    }
     sfx.play('unlock');
     this.fx.shake(0.004, 200);
     if (!fromNet && this.isAuthority) this.ev('door', { id, by });
@@ -2302,9 +2314,12 @@ export default class RaidScene extends Phaser.Scene {
       }
       break;
     }
-    // vault doors
+    // vault doors (any tile of a wide/linked door)
     if (!action) for (const d of this.doors.values()) {
-      if (d.open || !near(d.tx * TILE + 8, d.ty * TILE + 8, Ix.radiusDefault ?? 26)) continue;
+      if (d.open) continue;
+      const tiles = (d.tiles && d.tiles.length) ? d.tiles : [[d.tx, d.ty]];
+      const reach = Ix.radiusDefault ?? 26;
+      if (!tiles.some(([tx, ty]) => near(tx * TILE + 8, ty * TILE + 8, reach))) continue;
       const hasKey = me.inv.allItems().some((i) => i.id === 'key_vault' && i.map === this.biome.id);
       prompt = hasKey ? `Press <b>${E}</b> to unlock the vault` : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
       if (hasKey) action = () => this.tryOpenDoor(d);
