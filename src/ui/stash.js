@@ -150,7 +150,7 @@ class StashScreen {
   }
 
   hasLoaner() {
-    return this.inv.allItems().some((i) => i.loaner);
+    return this.inv.hasLoaner?.() ?? this.inv.allItems().some((i) => i.loaner);
   }
 
   mount() {
@@ -605,7 +605,11 @@ class StashScreen {
       const locked = this.hasLoaner();
       for (const slot of sSlots) srow.appendChild(this.renderEquipSlot(inv, slot, sel, { locked }));
       safe.appendChild(srow);
-      if (locked) safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
+      if (locked) {
+        safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
+      } else if (!inv.eq.kit) {
+        safe.appendChild(h('div.small.muted', 'Empty run: 1 Safe Pocket (kept on death). Free Kit trades this away.'));
+      }
       wrap.appendChild(safe);
     }
     return wrap;
@@ -625,7 +629,7 @@ class StashScreen {
 
     loadoutPane.appendChild(h('h2', 'Loadout'));
     loadoutPane.appendChild(h('div.bars',
-      h('span', 'Kit: ', h('b', inv.kitDef().name)),
+      h('span', 'Kit: ', h('b', inv.eq.kit ? inv.kitDef().name : 'None')),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),

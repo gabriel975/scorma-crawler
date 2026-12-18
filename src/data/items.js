@@ -218,7 +218,7 @@ function buildKitItems() {
     id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Pockets', tier: 'common',
     icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {},
     quickUse: 3, quickUseBonus: 0, safeSlots: 0,
-    desc: 'Just your pockets. Barely holds anything. 3 quick-use, no safe pocket.',
+    desc: 'Just your pockets. Barely holds anything. 3 quick-use, no safe pocket (Free Kit tradeoff). Going in with no kit equipped still gets 1 Safe Pocket.',
   });
   for (const [kitType, k] of Object.entries(KIT_TYPES)) {
     if (kitType === 'basic') continue;

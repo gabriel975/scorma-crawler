@@ -395,7 +395,12 @@ export default class RaidScene extends Phaser.Scene {
     const jitter = this.roster.filter((r) => r.team === me.team).indexOf(me);
     const x = sp[0] * TILE + 8 + (jitter % 2) * 14 - 7;
     const y = sp[1] * TILE + 8 + Math.floor(jitter / 2) * 14 - 7;
-    this.me = new Player(this, { id: me.id, name: me.name, team: me.team, x, y, inv, stats, noSafePocket: inv.allItems().some((i) => i.loaner), color: TEAM_COLORS[me.team - 1] });
+    // Free Kit / loaner gear disables Safe Pocket; naked (no kit) keeps 1 slot via inv.safeSlotCount().
+    this.me = new Player(this, {
+      id: me.id, name: me.name, team: me.team, x, y, inv, stats,
+      noSafePocket: inv.hasLoaner?.() ?? inv.allItems().some((i) => i.loaner),
+      color: TEAM_COLORS[me.team - 1],
+    });
     this.physics.add.collider(this.me.sprite, this.ground);
     this.physics.add.collider(this.me.sprite, this.propGroup);
     const cam = this.cameras.main;
