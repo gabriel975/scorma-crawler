@@ -35,6 +35,7 @@ export class Player {
     this.sprinting = false;
     this.sneaking = false;
     this.reloading = 0;
+    this.reloadTotal = 0;
     this.casting = 0;
     this.castData = null;
     this.cooldowns = {};
@@ -105,7 +106,14 @@ export class Player {
     // Dropped / kit-shrunk / depleted quick-use — exit held state so click isn't stuck.
     if (this.heldQuickUid && !this.heldQuickItem()) this.heldQuickUid = null;
     this.reloading = 0;
+    this.reloadTotal = 0;
     this.casting = 0;
+  }
+
+  /** 0–1 progress through the current reload, or 0 if not reloading. */
+  reloadProgress() {
+    if (!(this.reloading > 0) || !(this.reloadTotal > 0)) return 0;
+    return Math.max(0, Math.min(1, 1 - this.reloading / this.reloadTotal));
   }
 
   /** Currently held quick-use stack, or null (also clears stale held uid). */
@@ -130,6 +138,7 @@ export class Player {
     if (!inQuick) return false;
     this.heldQuickUid = item.uid;
     this.reloading = 0;
+    this.reloadTotal = 0;
     this.casting = 0;
     this.fireCd = 0.12;
     sfx.play('item', { vol: 0.55 });
@@ -171,6 +180,7 @@ export class Player {
       if (this.activeSlot === 'crowbar') return;
       this.activeSlot = 'crowbar';
       this.reloading = 0;
+      this.reloadTotal = 0;
       this.casting = 0;
       this.fireCd = 0.15;
       sfx.play('reload', { vol: 0.5 });
@@ -184,6 +194,7 @@ export class Player {
     if (this.activeSlot === slot) return;
     this.activeSlot = slot;
     this.reloading = 0;
+    this.reloadTotal = 0;
     this.casting = 0;
     this.fireCd = 0.15;
     sfx.play('reload', { vol: 0.5 });
@@ -327,7 +338,11 @@ export class Player {
     if (input.reloadJust) this.startReload();
     if (this.reloading > 0) {
       this.reloading -= dt;
-      if (this.reloading <= 0) this.finishReload();
+      if (this.reloading <= 0) {
+        this.reloading = 0;
+        this.reloadTotal = 0;
+        this.finishReload();
+      }
     } else if (this.casting > 0) {
       this.casting -= dt;
       if (this.casting <= 0) this.finishCast();
@@ -407,12 +422,14 @@ export class Player {
       if (this.inv.ammoCount(gs.ammo) <= 0 && (w.mag || 0) < gs.mag) this.scene.hud.message(`No ${gs.ammo} ammo`, 'red');
       return;
     }
-    this.reloading = gs.reload * this.stats.reloadMul;
+    this.reloadTotal = gs.reload * this.stats.reloadMul;
+    this.reloading = this.reloadTotal;
     this.casting = 0;
     sfx.play('reload');
   }
 
   finishReload() {
+    this.reloadTotal = 0;
     const w = this.weapon();
     if (!w) return;
     const gs = gunStats(w);
@@ -458,6 +475,7 @@ export class Player {
     this.swingCd = d.stats.swing;
     this.avatar.swing = 1;
     this.reloading = 0;
+    this.reloadTotal = 0;
     sfx.play('melee');
     const dmg = Math.round(d.stats.dmg * this.stats.meleeMul);
     this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, d.stats.knock, d.element || 'physical');
