@@ -862,7 +862,7 @@ class StashScreen {
     this.render();
   }
 
-  takeFreeKit() {
+  applyFreeKit({ onDone } = {}) {
     const inv = this.inv;
     const run = () => {
       for (const s of EQUIP_SLOTS) if (inv.eq[s]) { if (!inv.eq[s].loaner) this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
@@ -878,10 +878,16 @@ class StashScreen {
       this.selected = null;
       sfx.play('item');
       this.normalize();
-      this.render();
+      if (onDone) onDone();
+      else this.render();
     };
-    if (inv.allItems().some((i) => !i.loaner)) modal('Take the free starter kit?', [h('p', 'Your current loadout goes back to the stash. Loaner gear is returned after the raid, cannot be sold, and disables the Safe Pocket.')], [['Cancel'], ['Take it', run, 'primary']]);
-    else run();
+    if (inv.allItems().some((i) => !i.loaner)) {
+      modal('Take the free starter kit?', [h('p', 'Your current loadout goes back to the stash. Loaner gear is returned after the raid, cannot be sold, and disables the Safe Pocket.')], [['Cancel'], ['Take it', run, 'primary']]);
+    } else run();
+  }
+
+  takeFreeKit() {
+    this.applyFreeKit();
   }
 
   // ------------------------------------------------------------ Trader
@@ -1652,7 +1658,6 @@ class StashScreen {
     const itemInfo = h('div.deploy-box.item-info', { id: 'deploy-item-info' });
     this.fillItemInfo(itemInfo);
     detail.appendChild(itemInfo);
-    detail.appendChild(h('div.mt', btn('Free Kit', () => this.takeFreeKit(), 'big')));
     cols.appendChild(detail);
     root.appendChild(cols);
 
@@ -1665,10 +1670,18 @@ class StashScreen {
     lobbyBtn.title = 'Back to Lobby';
     bottom.appendChild(lobbyBtn);
     bottom.appendChild(h('div'));
+    const readyWrap = h('div.pre-raid-ready-wrap');
+    const freeReadyBtn = btn('Ready Up with Free Kit', () => this.onPreRaidReadyWithFreeKit(party, net), 'big pre-raid-free-ready');
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
-    bottom.appendChild(readyBtn);
+    readyWrap.appendChild(freeReadyBtn);
+    readyWrap.appendChild(readyBtn);
+    bottom.appendChild(readyWrap);
     root.appendChild(bottom);
     body.appendChild(root);
+  }
+
+  onPreRaidReadyWithFreeKit(party, net) {
+    this.applyFreeKit({ onDone: () => this.onPreRaidReady(party, net) });
   }
 
   onPreRaidReady(party, net) {

@@ -361,6 +361,20 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   text-align: center;
   align-self: end;
 }
+.pre-raid-ready-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.pre-raid-free-ready {
+  min-width: 132px;
+  min-height: 120px;
+  max-width: 160px;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: normal;
+  padding: 10px 12px;
+}
 
 /* ---------- lobby home ---------- */
 .stash-body.lobby-body { grid-template-columns: 1fr; }
