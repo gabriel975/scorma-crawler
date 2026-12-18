@@ -436,7 +436,6 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   position: relative;
   align-self: stretch;
 }
-.lobby-stage-title { position: absolute; top: 10px; left: 14px; margin: 0; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
 .lobby-stage-row { display: flex; align-items: flex-end; justify-content: center; gap: 28px; width: 100%; min-height: 220px; }
 .lobby-figure { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 110px; cursor: default; position: relative; }
 .lobby-figure.local { transform: translateY(-6px); }
@@ -461,6 +460,10 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   gap: 14px;
   align-items: stretch;
   justify-content: space-between;
+}
+.lobby-bottom.solo {
+  grid-template-columns: minmax(200px, 280px);
+  justify-content: end;
 }
 .lobby-chat {
   background: var(--panel);

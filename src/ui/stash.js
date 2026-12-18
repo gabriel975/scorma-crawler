@@ -1392,8 +1392,8 @@ class StashScreen {
     main.appendChild(this.renderLobbyStage(net));
     root.appendChild(main);
 
-    const bottom = h('div.lobby-bottom');
-    bottom.appendChild(this.renderLobbyChat(net));
+    const bottom = h('div.lobby-bottom', { cls: net ? '' : 'solo' });
+    if (net) bottom.appendChild(this.renderLobbyChat(net));
     bottom.appendChild(this.renderLobbyActions(net));
     root.appendChild(bottom);
     body.appendChild(root);
@@ -1401,7 +1401,6 @@ class StashScreen {
 
   renderLobbyStage(net) {
     const stage = h('div.lobby-stage');
-    stage.appendChild(h('h3.lobby-stage-title', 'Party'));
     const row = h('div.lobby-stage-row');
     const local = {
       id: net?.myId || 'local',
