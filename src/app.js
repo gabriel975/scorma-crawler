@@ -58,6 +58,7 @@ export const app = {
   },
 
   startRaid(cfg) {
+    detachStash();
     closeAllUi();
     this.stopRaid();
     const training = !!cfg.training || cfg.biome?.id === 'training';
@@ -93,6 +94,7 @@ export const app = {
   },
 
   returnToParty(tab = 'lobby') {
+    detachStash();
     closeAllUi();
     this.stopRaid();
     showStash(tab);
