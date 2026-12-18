@@ -358,21 +358,20 @@ class StashScreen {
     const net = liveNet;
     if (!net?.isHost || !p || p.id === net.myId) return;
     modal('Transfer host?', [h('p', `Make ${p.name || 'this player'} the party leader?`)], [['Cancel'], ['Promote', () => {
-      if (!net.transferHost(p.id)) return;
-      const code = net.code;
       const name = save.data.name;
-      const joinSeq = net.me()?.joinSeq;
-      const prevId = net.myId;
       const level = save.data.level;
-      net.leave({ announce: false }).then(() => {
-        setTimeout(() => {
-          createNet().join(code, name, { rejoin: true, prevId, joinSeq, level }).then(() => {
-            this.bindNet(liveNet);
-            this.peerMenu = null;
-            this.goLobby();
-            toast(`Host transferred to ${p.name || 'player'}`);
-          }).catch((e) => toast(e.message || 'Transfer failed'));
-        }, 600);
+      this.peerMenu = null;
+      this.partyStatus = 'Transferring host…';
+      this.render();
+      net.transferHostAndBecomeClient(p.id, { name, level }).then(() => {
+        this.bindNet(liveNet);
+        this.partyStatus = '';
+        this.goLobby();
+        toast(`Host transferred to ${p.name || 'player'}`);
+      }).catch((e) => {
+        toast(e?.message || 'Host transfer failed — left the party');
+        this.leaveParty();
+        this.goLobby();
       });
     }, 'danger']]);
   }
@@ -1929,15 +1928,18 @@ class StashScreen {
     }));
     this._netUnsubs.push(net.on('hostHandOff', (m) => {
       if (this.partyStarted) return;
-      const code = m.code || net.code;
+      // Old host follows transferHostAndBecomeClient — ignore broadcast echo if any.
+      if (net.isHost || net._handingOff) return;
       const name = save.data.name;
-      const joinSeq = net.me()?.joinSeq;
-      const prevId = net.myId;
       const level = save.data.level;
-      net.beginHostClaimRace({ name, code, roster: m.roster }).then((res) => {
+      const follow = m?.deliberate
+        ? net.followDeliberateHandOff(m, { name, level })
+        : net.beginHostClaimRace({ name, code: m.code || net.code, roster: m.roster });
+      follow.then((res) => {
         this.bindNet(liveNet);
         liveNet.setLevel?.(level);
         this.tab = 'lobby';
+        this.partyStatus = '';
         this.render();
         toast(res.becameHost ? 'You are now the host' : 'Host migrated');
       }).catch(() => {
@@ -1945,7 +1947,6 @@ class StashScreen {
         this.leaveParty();
         this.goLobby();
       });
-      void prevId; void joinSeq;
     }));
     this._netUnsubs.push(net.on('biome', (m) => { this.biome = m.biome; if (!this.partyStarted) this.render(); }));
     this._netUnsubs.push(net.on('trainOpts', (m) => {

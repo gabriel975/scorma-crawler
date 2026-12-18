@@ -72,9 +72,16 @@ export function remapRosterForHostClaim(rosterSeed, {
       host: true,
       level: lv,
     });
+    target = seed[0];
   }
 
   for (const r of seed) {
+    if (r !== target && r.id === newHostId) {
+      // Old host used the shared room-code peer id. Park their row under a
+      // temporary id so joinSeq identity survives until they rejoin as a client.
+      r.id = `pending:${r.joinSeq ?? 'member'}`;
+      r.host = false;
+    }
     if (r.id !== newHostId) r.host = false;
     if (r.level == null) r.level = 1;
   }
@@ -87,10 +94,14 @@ export function remapRosterForHostClaim(rosterSeed, {
 /** Apply a guest rejoin hello onto an existing roster slot (by id / prevId / joinSeq). */
 export function applyRosterRejoin(roster, fromId, msg = {}) {
   const seed = (roster || []).map((r) => ({ ...r }));
+  // Prefer joinSeq over prevId: after a deliberate transfer the new host reuses the
+  // room-code peer id, so prevId === old host peer id would otherwise match the host.
   let existing =
     seed.find((r) => r.id === fromId)
-    || (msg.prevId ? seed.find((r) => r.id === msg.prevId) : null)
-    || (msg.joinSeq != null ? seed.find((r) => r.joinSeq === msg.joinSeq) : null);
+    || (msg.joinSeq != null ? seed.find((r) => r.joinSeq === msg.joinSeq) : null)
+    || (msg.prevId
+      ? seed.find((r) => r.id === msg.prevId && (msg.joinSeq == null || r.joinSeq === msg.joinSeq))
+      : null);
 
   if (!existing) return { roster: seed, matched: false };
 
@@ -101,10 +112,15 @@ export function applyRosterRejoin(roster, fromId, msg = {}) {
   if (msg.joinSeq != null && existing.joinSeq == null) existing.joinSeq = msg.joinSeq;
 
   // Remove stale rows for the same joinSeq / prevId under a different peer id.
+  // Never drop the current host when they reused the old room-code peer id as prevId.
   const out = seed.filter((r) => {
     if (r === existing) return true;
-    if (msg.prevId && r.id === msg.prevId) return false;
     if (msg.joinSeq != null && r.joinSeq === msg.joinSeq && r.id !== fromId) return false;
+    if (msg.prevId && r.id === msg.prevId) {
+      if (msg.joinSeq != null && r.joinSeq !== msg.joinSeq) return true;
+      if (r.host) return true;
+      return false;
+    }
     return true;
   });
 
