@@ -1509,16 +1509,11 @@ class StashScreen {
     const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
     const mapName = map?.name || this.biome;
 
+    // Host / solo: Select Map above Ready Up. Guests: Ready Up / Unready only (Stash is in top nav).
     if (!net || net.isHost) {
       col.appendChild(btn(`Select Map · ${mapName}`, () => {
         sfx.play('ui');
         this.mapSelectOpen = true;
-        this.render();
-      }, 'big lobby-action-mid'));
-    } else {
-      col.appendChild(btn('Stash Management', () => {
-        sfx.play('ui');
-        this.tab = 'loadout';
         this.render();
       }, 'big lobby-action-mid'));
     }
