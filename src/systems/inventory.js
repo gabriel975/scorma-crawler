@@ -77,9 +77,11 @@ function kitQuickBase(kit) {
 }
 
 function kitSafeBase(kit) {
+  // Equipped Pockets / Free Kit kit_basic: 0. Real kits: Worn–Fine 1, Master–Mythic 2.
+  // (Naked runs with no kit equipped are handled in Inventory.safeSlotCount — 1 slot.)
   if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 0;
   const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
-  return tierIdx >= 3 ? 2 : 1; // Master/Mythic 2, Worn/Sturdy/Fine 1
+  return tierIdx >= 3 ? 2 : 1;
 }
 
 // Inventory used both for the loadout (stash screen) and during a raid.
@@ -108,9 +110,23 @@ export class Inventory {
     return Math.max(0, Math.min(QUICK_SLOTS.length, base + bonus));
   }
 
-  /** Safe-pocket slots granted by current kit (0–2). */
+  /** True if any loadout item is Free Kit loaner gear. */
+  hasLoaner() {
+    return this.allItems().some((i) => i?.loaner);
+  }
+
+  /**
+   * Safe-pocket slots (0–2).
+   * - Free Kit / any loaner gear: 0 (tradeoff for starter gear)
+   * - No kit equipped (naked run): 1
+   * - Equipped real kits: Worn/Sturdy/Fine = 1, Master/Mythic = 2
+   * - Equipped Pockets (kit_basic): 0
+   */
   safeSlotCount() {
-    const kit = this.kitDef();
+    if (this.hasLoaner()) return 0;
+    if (!this.eq.kit) return 1;
+    const kit = ITEMS[this.eq.kit.id] || this.kitDef();
+    if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 0;
     if (kit.safeSlots != null) return Math.max(0, Math.min(SAFE_SLOTS.length, kit.safeSlots));
     return kitSafeBase(kit);
   }
