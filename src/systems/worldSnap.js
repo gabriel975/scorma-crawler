@@ -140,7 +140,7 @@ export function applyWorldSnapshot(scene, snap) {
 
   for (const d of snap.doors || []) {
     const local = scene.doors?.get?.(d.id);
-    if (local && d.open) local.open = true;
+    if (local && d.open && !local.open) scene.openDoor?.(d.id, null, true);
   }
 
   for (const e of snap.extracts || []) {

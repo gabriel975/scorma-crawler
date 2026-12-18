@@ -259,12 +259,14 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     return x < 2 || y < 2 || x + w >= W - 2 || y + h >= H - 2;
   }
 
-  /** Mark a 2-tile-wide doorway on the room perimeter. */
-  function openDoorway(wx, wy, dir) {
-    if (!inb(wx, wy)) return;
-    grid[idx(wx, wy)] = T.FLOOR;
-    doorOpen[idx(wx, wy)] = 1;
-    roomMask[idx(wx, wy)] = 1;
+  /**
+   * Tiles that form a doorway span along the wall (primary + one adjacent).
+   * openDoorway carves these as floor; locked rooms must seal every tile in the span
+   * so players cannot walk around a single door/lock in a 2-wide opening.
+   */
+  function doorwaySpanTiles(wx, wy, dir) {
+    const tiles = [[wx, wy]];
+    if (!inb(wx, wy)) return tiles;
     const along = (dir === 'n' || dir === 's')
       ? [[1, 0], [-1, 0]]
       : [[0, 1], [0, -1]];
@@ -272,12 +274,31 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       const nx = wx + dx;
       const ny = wy + dy;
       if (!inb(nx, ny) || !roomMask[idx(nx, ny)]) continue;
-      // Prefer expanding onto a wall/edge tile of the same room.
-      grid[idx(nx, ny)] = T.FLOOR;
-      doorOpen[idx(nx, ny)] = 1;
-      roomMask[idx(nx, ny)] = 1;
+      tiles.push([nx, ny]);
       break;
     }
+    return tiles;
+  }
+
+  /** Mark a 2-tile-wide doorway on the room perimeter. */
+  function openDoorway(wx, wy, dir) {
+    const tiles = doorwaySpanTiles(wx, wy, dir);
+    for (const [tx, ty] of tiles) {
+      grid[idx(tx, ty)] = T.FLOOR;
+      doorOpen[idx(tx, ty)] = 1;
+      roomMask[idx(tx, ty)] = 1;
+    }
+    return tiles;
+  }
+
+  /** Stamp a blocking door tile across the full doorway span. */
+  function sealDoorwaySpan(wx, wy, dir, tile) {
+    const tiles = doorwaySpanTiles(wx, wy, dir);
+    for (const [tx, ty] of tiles) {
+      grid[idx(tx, ty)] = tile;
+      doorOpen[idx(tx, ty)] = 0;
+    }
+    return tiles;
   }
 
   function stamp(preset, x, y, meta = {}) {
@@ -644,35 +665,42 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   for (const p of placed) {
     if (p.roomType === 'vault') {
-      // Outer vault door = VAULT_DOOR on first doorway; interior vault floor
+      // Outer vault door = VAULT_DOOR across the full doorway span; interior vault floor
       for (let ly = 1; ly < p.h - 1; ly++)
         for (let lx = 1; lx < p.w - 1; lx++) {
           const gx = p.x + lx; const gy = p.y + ly;
           if (roomMask[idx(gx, gy)] && grid[idx(gx, gy)] === T.FLOOR) grid[idx(gx, gy)] = T.VAULT_FLOOR;
         }
       const d = p.doors[0];
-      if (d) {
-        grid[idx(d.wx, d.wy)] = T.VAULT_DOOR;
-        doorOpen[idx(d.wx, d.wy)] = 0; // vault door blocks until unlocked
+      let doorTiles = d
+        ? sealDoorwaySpan(d.wx, d.wy, d.dir, T.VAULT_DOOR)
+        : [[p.x + Math.floor(p.w / 2), p.y + p.h - 1]];
+      if (!d) {
+        const [dx, dy] = doorTiles[0];
+        grid[idx(dx, dy)] = T.VAULT_DOOR;
+        doorOpen[idx(dx, dy)] = 0;
       }
       rooms.vaults.push({
         id: p.id, x: p.x, y: p.y, w: p.w, h: p.h,
         cx: p.x + p.w / 2, cy: p.y + p.h / 2,
-        door: d ? [d.wx, d.wy] : [p.x + Math.floor(p.w / 2), p.y + p.h - 1],
+        door: doorTiles[0],
+        tiles: doorTiles,
         side: [0, 1], kind: 'vault',
       });
     }
     if (p.roomType === 'breach') {
       const cracks = [];
       for (const d of p.doors) {
-        grid[idx(d.wx, d.wy)] = T.CRACK; // jammed door
-        doorOpen[idx(d.wx, d.wy)] = 0;
-        cracks.push([d.wx, d.wy]);
+        // Jam the full 2-wide doorway so nothing walks around the lock.
+        for (const [tx, ty] of sealDoorwaySpan(d.wx, d.wy, d.dir, T.CRACK)) {
+          cracks.push([tx, ty]);
+        }
       }
       if (!cracks.length) {
         const dx = p.x + Math.floor(p.w / 2);
         const dy = p.y + p.h - 1;
         grid[idx(dx, dy)] = T.CRACK;
+        doorOpen[idx(dx, dy)] = 0;
         cracks.push([dx, dy]);
       }
       rooms.breach.push({
@@ -685,12 +713,12 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       rooms.boss = { cx: p.x + p.w / 2, cy: p.y + p.h / 2, r: Math.min(p.w, p.h) / 2 };
     }
     if (p.roomType === 'reliquary') {
-      // Jam EVERY doorway so the room can't be bypassed.
+      // Jam EVERY doorway (full span) so the room can't be bypassed.
       const cracks = [];
       for (const d of p.doors) {
-        grid[idx(d.wx, d.wy)] = T.CRACK;
-        doorOpen[idx(d.wx, d.wy)] = 0;
-        cracks.push([d.wx, d.wy]);
+        for (const [tx, ty] of sealDoorwaySpan(d.wx, d.wy, d.dir, T.CRACK)) {
+          cracks.push([tx, ty]);
+        }
       }
       if (!cracks.length) {
         const dx = p.x + Math.floor(p.w / 2);
@@ -980,11 +1008,13 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   let cid = 0;
   const containerCells = [];
 
-  // Doorway tiles (and the tile just outside each door) must stay clear.
+  // Doorway span tiles (and the tile just outside each door) must stay clear.
   const doorTiles = new Set();
   for (const p of placed) {
     for (const d of p.doors || []) {
-      doorTiles.add(`${d.wx},${d.wy}`);
+      for (const [tx, ty] of doorwaySpanTiles(d.wx, d.wy, d.dir)) {
+        doorTiles.add(`${tx},${ty}`);
+      }
       const ox = d.dir === 'e' ? 1 : d.dir === 'w' ? -1 : 0;
       const oy = d.dir === 's' ? 1 : d.dir === 'n' ? -1 : 0;
       doorTiles.add(`${d.wx + ox},${d.wy + oy}`);
@@ -1481,22 +1511,23 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   // Re-assert doors after corridor reconnect / reachability carves
-  for (const p of placed) {
-    for (let di = 0; di < p.doors.length; di++) {
-      const d = p.doors[di];
-      if (!inb(d.wx, d.wy)) continue;
-      if (p.roomType === 'vault' && di === 0) {
-        grid[idx(d.wx, d.wy)] = T.VAULT_DOOR;
-        doorOpen[idx(d.wx, d.wy)] = 0;
-      } else if (p.roomType === 'breach' || p.roomType === 'reliquary') {
-        // All breach/reliquary doorways stay jammed.
-        grid[idx(d.wx, d.wy)] = T.CRACK;
-        doorOpen[idx(d.wx, d.wy)] = 0;
-      } else {
-        openDoorway(d.wx, d.wy, d.dir);
+  function reassertLockedDoors() {
+    for (const p of placed) {
+      for (let di = 0; di < p.doors.length; di++) {
+        const d = p.doors[di];
+        if (!inb(d.wx, d.wy)) continue;
+        if (p.roomType === 'vault' && di === 0) {
+          sealDoorwaySpan(d.wx, d.wy, d.dir, T.VAULT_DOOR);
+        } else if (p.roomType === 'breach' || p.roomType === 'reliquary') {
+          // All breach/reliquary doorway spans stay jammed.
+          sealDoorwaySpan(d.wx, d.wy, d.dir, T.CRACK);
+        } else {
+          openDoorway(d.wx, d.wy, d.dir);
+        }
       }
     }
   }
+  reassertLockedDoors();
 
   // Fix dead-end hallways / orphan doorways: every doorway must lead into a hallway or room.
   fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng);
@@ -1506,6 +1537,30 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   sealHallwayDeadEnds(grid, W, H, roomMask);
   ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, 3);
   sealIsolatedHallCells(grid, W, H, roomMask);
+
+  // Hallway passes must not leave walkable gaps beside locked doors.
+  reassertLockedDoors();
+  // Keep vault/breach metadata in sync with the final sealed spans (sprites + open/breach clear all tiles).
+  for (const v of rooms.vaults) {
+    const p = placed.find((x) => x.id === v.id);
+    const d = p?.doors?.[0];
+    if (!d) continue;
+    v.tiles = doorwaySpanTiles(d.wx, d.wy, d.dir);
+    v.door = v.tiles[0];
+  }
+  for (const b of rooms.breach) {
+    const baseId = b.reliquary ? String(b.id).replace(/_jam$/, '') : b.id;
+    const p = placed.find((x) => x.id === baseId);
+    if (!p?.doors?.length) continue;
+    const cracks = [];
+    for (const d of p.doors) {
+      for (const tile of doorwaySpanTiles(d.wx, d.wy, d.dir)) cracks.push(tile);
+    }
+    if (cracks.length) {
+      b.cracks = cracks;
+      b.door = cracks[0];
+    }
+  }
 
   return {
     w: W, h: H, grid, spawns, rooms,
