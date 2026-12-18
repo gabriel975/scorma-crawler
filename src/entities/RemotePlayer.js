@@ -2,11 +2,12 @@ import { Avatar } from './Avatar.js';
 
 // A peer's crawler as seen locally. Positions are interpolated between network updates.
 export class RemotePlayer {
-  constructor(scene, { id, name, team, x, y, color }) {
+  constructor(scene, { id, name, team, x, y, color, joinSeq = null }) {
     this.scene = scene;
     this.id = id;
     this.name = name;
     this.team = team;
+    this.joinSeq = joinSeq;
     this.local = false;
     this.avatar = new Avatar(scene, x, y, { physics: false, label: name, color });
     this.tx = x;
@@ -22,6 +23,8 @@ export class RemotePlayer {
     this.downed = false;
     this.dead = false;
     this.extracted = false;
+    this.lostConn = false;
+    this._deathFxPlayed = false;
     this.held = null;
     this.vx = 0;
     this.vy = 0;
@@ -33,6 +36,13 @@ export class RemotePlayer {
   }
 
   apply(m) {
+    // Disconnect / leave marks stay sticky so a late ps cannot revive a ghost.
+    if (this.lostConn || this.dead || this.extracted) {
+      if (m.dd) this.dead = true;
+      if (m.ex) this.extracted = true;
+      this.avatar.setVisible(false);
+      return;
+    }
     this.tx = m.x;
     this.ty = m.y;
     this.aim = m.a;
@@ -42,8 +52,26 @@ export class RemotePlayer {
     this.shield = m.sh;
     this.shieldMax = m.sm;
     this.downed = !!m.dn;
-    this.dead = !!m.dd;
-    this.extracted = !!m.ex;
+    // Dead / extracted are sticky once set (no mid-raid respawn outside training).
+    if (m.ex) this.extracted = true;
+    if (m.dd) {
+      // Prefer scene death presentation (FX + spectate end) over a silent hide.
+      if (typeof this.scene.markRemoteDead === 'function') {
+        this.scene.markRemoteDead(this.id, {
+          joinSeq: this.joinSeq,
+          x: this.tx,
+          y: this.ty,
+          playFx: true,
+          log: false,
+          lostConn: false,
+        });
+      } else {
+        this.dead = true;
+        this.downed = false;
+        this.avatar.setVisible(false);
+      }
+      return;
+    }
     this.held = m.w;
     this.vx = m.vx;
     this.vy = m.vy;

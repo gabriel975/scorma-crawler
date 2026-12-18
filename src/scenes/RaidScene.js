@@ -417,6 +417,7 @@ export default class RaidScene extends Phaser.Scene {
       const rj = this.roster.filter((x) => x.team === r.team).indexOf(r);
       const rp = new RemotePlayer(this, {
         id: r.id, name: r.name, team: r.team,
+        joinSeq: r.joinSeq ?? null,
         x: s[0] * TILE + 8 + (rj % 2) * 14 - 7,
         y: s[1] * TILE + 8 + Math.floor(rj / 2) * 14 - 7,
         color: TEAM_COLORS[r.team - 1],
@@ -664,7 +665,11 @@ export default class RaidScene extends Phaser.Scene {
     const net = this.net;
     if (!net) return;
     const on = (t, fn) => this.netHandlers.push(net.on(t, fn));
-    on('roster', (roster) => this.applyRosterNames(roster));
+    on('roster', (roster) => {
+      this.applyRosterNames(roster);
+      // Belt-and-suspenders if a `left` packet was missed mid-raid.
+      if (!this._migratingHost) this.reconcileRemotesAgainstRoster(roster, { killMissing: true });
+    });
     on('name', (m) => {
       if (!m?.id) return;
       if (m.id === this.myId) {
@@ -752,8 +757,30 @@ export default class RaidScene extends Phaser.Scene {
       if (!this.isAuthority) return;
       for (const it of m.items) this.spawnPickup({ x: m.x + (Math.random() - 0.5) * 24, y: m.y + (Math.random() - 0.5) * 24, item: it });
       if (m.credits > 0) this.spawnPickup({ x: m.x, y: m.y, credits: m.credits });
-      this.hud.log(`${this.remote.get(from)?.name || 'A crawler'} died`);
-      net.broadcast({ t: 'ev', k: 'log', text: `${this.remote.get(from)?.name || 'A crawler'} died` }, from);
+      const rp = this.findRemote(from, m.joinSeq);
+      const name = rp?.name || m.name || 'A crawler';
+      // Mark dead with FX before logging so late ps cannot leave a standing ghost.
+      this.markRemoteDead(from, {
+        joinSeq: m.joinSeq ?? rp?.joinSeq,
+        x: m.x,
+        y: m.y,
+        name,
+        log: false,
+        lostConn: false,
+      });
+      this.hud.log(`${name} died`);
+      net.broadcast({
+        t: 'ev',
+        k: 'playerGone',
+        id: from,
+        joinSeq: m.joinSeq ?? rp?.joinSeq ?? null,
+        x: m.x,
+        y: m.y,
+        name,
+        cause: 'died',
+        fromDeathMsg: true,
+      }, from);
+      net.broadcast({ t: 'ev', k: 'log', text: `${name} died` }, from);
     });
     on('projHit', (m) => {
       const p = this.projectiles.find((x) => x.netId === m.id);
@@ -768,20 +795,16 @@ export default class RaidScene extends Phaser.Scene {
       this.time_ = m.time;
     });
     on('ev', (m) => this.onEvent(m));
-    on('left', (m) => {
-      const rp = this.remote.get(m.id);
-      if (rp) {
-        this.hud.log(`${rp.name || 'A crawler'} disconnected`);
-        rp.dead = true;
-        rp.setVisible(false);
-      }
-    });
+    on('left', (m) => this.onRemoteLeft(m));
     on('hostLost', () => {
       if (this.finished || this._migratingHost) return;
+      this.markDepartingHostDead();
       this.beginHostMigration({ deliberate: false });
     });
     on('hostHandOff', (m) => {
       if (this.finished) return;
+      // Deliberate leave strips the old host from the handoff roster; transfer keeps them.
+      this.reconcileRemotesAgainstRoster(m.roster || [], { killMissing: true });
       this.beginHostMigration({ deliberate: true, handOff: m });
     });
     on('worldSnap', (m) => {
@@ -841,9 +864,150 @@ export default class RaidScene extends Phaser.Scene {
       case 'lightning': this.fx.lightning(m.pts); break;
       case 'log': this.hud.log(m.text); break;
       case 'msg': this.hud.message(m.text, m.cls || ''); break;
+      case 'playerGone': this.onRemotePlayerGone(m); break;
       case 'end': this.hud.message('THE DARK CLOSES IN', 'big red'); if (!this.me.dead && !this.me.extracted) this.onLocalDeath('lost to the dark'); break;
       default: break;
     }
+  }
+
+  findRemote(id, joinSeq = null) {
+    if (id != null && this.remote.has(id)) return this.remote.get(id);
+    if (joinSeq != null) {
+      for (const rp of this.remote.values()) {
+        if (rp.joinSeq === joinSeq) return rp;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Consistent mid-raid remote death: hide live sprite/nametag, play death FX,
+   * and keep the tombstone so spectate / AI stop treating them as alive.
+   * Idempotent — already dead or extracted remotes are left alone.
+   */
+  markRemoteDead(id, opts = {}) {
+    const {
+      joinSeq = null,
+      x = null,
+      y = null,
+      name = null,
+      playFx = true,
+      log = true,
+      lostConn = true,
+    } = opts;
+    const rp = this.findRemote(id, joinSeq);
+    if (!rp) return null;
+    if (rp.extracted) return rp;
+    const alreadyDead = !!rp.dead;
+    if (x != null && Number.isFinite(x)) { rp.x = x; rp.tx = x; }
+    if (y != null && Number.isFinite(y)) { rp.y = y; rp.ty = y; }
+    rp.dead = true;
+    rp.downed = false;
+    rp.hp = 0;
+    rp.lostConn = rp.lostConn || !!lostConn;
+    if (playFx && !rp._deathFxPlayed) {
+      rp._deathFxPlayed = true;
+      sfx.play('death', { vol: 0.6 });
+      this.fx.blood(rp.x, rp.y, 0x8c1f2e);
+    }
+    rp.setVisible(false);
+    if (this.interactHold > 0) this.interactHold = 0;
+    if (log && !alreadyDead) {
+      const n = name || rp.name || 'A crawler';
+      this.hud.log(`${n} died`);
+    }
+    if (!alreadyDead) this.checkSpectateRaidEnd();
+    return rp;
+  }
+
+  onRemoteLeft(m) {
+    const rp = this.findRemote(m?.id, m?.joinSeq);
+    if (!rp || rp.extracted || rp.dead) return;
+    const name = m?.name || rp.name || 'A crawler';
+    this.markRemoteDead(m.id, {
+      joinSeq: m?.joinSeq ?? rp.joinSeq,
+      name,
+      lostConn: true,
+    });
+    // Authority re-broadcasts a reliable death event so guests who miss `left`
+    // still get the same FX / state (and host already applied locally).
+    if (this.isAuthority && this.net) {
+      this.net.broadcast({
+        t: 'ev',
+        k: 'playerGone',
+        id: m.id,
+        joinSeq: m?.joinSeq ?? rp.joinSeq ?? null,
+        x: rp.x,
+        y: rp.y,
+        name,
+        cause: 'left',
+      });
+    }
+  }
+
+  onRemotePlayerGone(m) {
+    if (!m) return;
+    // Host already applied via died/left; guests (and any peer that missed left) apply here.
+    // Death-message path also broadcasts a separate `log` ev — skip duplicate feed lines.
+    this.markRemoteDead(m.id, {
+      joinSeq: m.joinSeq,
+      x: m.x,
+      y: m.y,
+      name: m.name,
+      log: !m.fromDeathMsg,
+      lostConn: m.cause === 'left',
+    });
+  }
+
+  markDepartingHostDead() {
+    const roster = this.net?.roster || this.roster || [];
+    const host = roster.find((r) => r.host && r.id !== this.myId);
+    if (!host) return;
+    this.markRemoteDead(host.id, { joinSeq: host.joinSeq, name: host.name, lostConn: true });
+  }
+
+  /** Kill remotes whose joinSeq/id is no longer in the live roster (mid-raid leave). */
+  reconcileRemotesAgainstRoster(roster, { killMissing = false } = {}) {
+    if (!killMissing || !roster) return;
+    const liveIds = new Set(roster.map((r) => r.id));
+    const liveSeqs = new Set(roster.map((r) => r.joinSeq).filter((s) => s != null));
+    for (const [id, rp] of this.remote) {
+      if (rp.dead || rp.extracted) continue;
+      const inRoster = liveIds.has(id) || (rp.joinSeq != null && liveSeqs.has(rp.joinSeq));
+      if (!inRoster) {
+        this.markRemoteDead(id, { joinSeq: rp.joinSeq, name: rp.name, lostConn: true });
+      }
+    }
+  }
+
+  /** After peer-id remap from host migration, re-key remotes by joinSeq. */
+  remapRemotesToRoster(roster) {
+    if (!roster?.length) return;
+    const bySeq = new Map();
+    for (const rp of this.remote.values()) {
+      if (rp.joinSeq != null) bySeq.set(rp.joinSeq, rp);
+    }
+    const next = new Map();
+    const kept = new Set();
+    for (const r of roster) {
+      if (r.id === this.myId) continue;
+      let rp = this.remote.get(r.id) || (r.joinSeq != null ? bySeq.get(r.joinSeq) : null);
+      if (!rp) continue;
+      rp.id = r.id;
+      if (r.joinSeq != null) rp.joinSeq = r.joinSeq;
+      if (r.name && rp.name !== r.name) rp.setName(r.name);
+      next.set(r.id, rp);
+      kept.add(rp);
+    }
+    // Preserve dead/extracted tombstones and kill anyone who vanished from the roster.
+    for (const [id, rp] of this.remote) {
+      if (kept.has(rp)) continue;
+      if (!rp.dead && !rp.extracted) {
+        this.markRemoteDead(id, { joinSeq: rp.joinSeq, name: rp.name, lostConn: true });
+      }
+      if (!next.has(rp.id)) next.set(rp.id, rp);
+    }
+    this.remote = next;
   }
 
   bc(msg, except = null) {
@@ -3148,6 +3312,8 @@ export default class RaidScene extends Phaser.Scene {
           onProgress: () => {},
         });
       this.isAuthority = !!result.becameHost;
+      this.myId = this.net.myId;
+      if (this.me) this.me.id = this.myId;
       if (result.becameHost && this.lastWorldSnap) {
         try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn(e); }
       }
@@ -3155,10 +3321,14 @@ export default class RaidScene extends Phaser.Scene {
       for (const off of this.netHandlers) try { off(); } catch (_) { /* ignore */ }
       this.netHandlers = [];
       this.buildNet();
+      this.remapRemotesToRoster(this.net.roster || []);
       const hostName = this.net.roster.find((r) => r.host)?.name || 'host';
       toast(`Host migrated to ${hostName}`);
       // Re-announce local player state
-      try { this.net.send(this.me.netState()); } catch (_) { /* ignore */ }
+      try {
+        if (this.isAuthority) this.net.broadcast({ ...this.me.netState(), from: this.myId });
+        else this.net.send(this.me.netState());
+      } catch (_) { /* ignore */ }
     } catch (err) {
       console.warn('host migration failed', err);
       toast('Could not migrate host — returning to stash');
@@ -3343,11 +3513,29 @@ export default class RaidScene extends Phaser.Scene {
     for (const it of me.inv.allItems()) if (!me.inv.isSafeItem(it)) lost.push(it);
     if (this.net) {
       const items = lost.filter((i) => !i.loaner).map((i) => ({ ...i }));
+      const joinSeq = this.net.me()?.joinSeq ?? null;
+      // Immediate final pose so remotes don't freeze while waiting for spectate ticks.
+      const st = me.netState();
       if (this.isAuthority) {
         items.forEach((it) => this.spawnPickup({ x: me.x + (Math.random() - 0.5) * 24, y: me.y + (Math.random() - 0.5) * 24, item: it }));
         if (me.credits > 0) this.spawnPickup({ x: me.x, y: me.y, credits: me.credits });
         this.ev('log', { text: `${me.name} died` });
-      } else this.net.send({ t: 'died', x: me.x, y: me.y, items, credits: me.credits });
+        this.net.broadcast({ ...st, from: this.myId });
+        this.net.broadcast({
+          t: 'ev',
+          k: 'playerGone',
+          id: this.myId,
+          joinSeq,
+          x: me.x,
+          y: me.y,
+          name: me.name,
+          cause: 'died',
+          fromDeathMsg: true,
+        });
+      } else {
+        this.net.send(st);
+        this.net.send({ t: 'died', x: me.x, y: me.y, items, credits: me.credits, joinSeq, name: me.name });
+      }
     }
     const othersAlive = this.net && this.livingSpectateTargets().length > 0;
     if (othersAlive) {
