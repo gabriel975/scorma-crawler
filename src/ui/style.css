@@ -379,31 +379,35 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 /* ---------- lobby home ---------- */
 .stash-body.lobby-body { grid-template-columns: 1fr; }
 .lobby-root {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
+  position: relative;
   height: 100%;
   min-height: 0;
-  padding: 8px 16px 10px;
-  gap: 8px;
+  overflow: hidden;
   /* Open lobby — no outer frame boxing the whole screen */
   background: transparent;
   border: 0;
   box-shadow: none;
 }
-.lobby-top-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.lobby-top-actions {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
 .lobby-room-btns { display: flex; gap: 8px; }
 .lobby-join-row { display: flex; gap: 8px; align-items: center; }
-.lobby-main {
-  display: grid;
-  grid-template-columns: minmax(200px, 260px) 1fr;
-  gap: 14px;
-  align-items: start;
-  min-height: 0;
-  overflow: hidden;
-  border: 0;
-  background: transparent;
-}
 .lobby-quests {
+  position: absolute;
+  top: 8px;
+  left: 16px;
+  z-index: 3;
+  pointer-events: auto;
+  width: min(260px, calc(100% - 32px));
   background: var(--panel);
   border: 3px solid var(--line);
   padding: 8px 10px;
@@ -411,7 +415,6 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   height: fit-content;
   max-height: none;
   overflow: visible;
-  align-self: start;
 }
 .lobby-quests h3 { margin: 0 0 6px; letter-spacing: 2px; text-transform: uppercase; font-size: 11px; color: var(--muted); }
 .quest-cards { display: flex; flex-direction: column; gap: 5px; }
@@ -428,18 +431,24 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .quests-tab { padding: 16px; overflow: auto; height: 100%; }
 .quests-tab .quest-cards { max-width: 720px; gap: 12px; }
 .lobby-stage {
+  /* Centered on the full lobby viewport — not the leftover column between side panels */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  pointer-events: auto;
+  width: max-content;
+  max-width: calc(100% - 32px);
   /* Open stage — no border/frame around player models */
   background: radial-gradient(ellipse at center, rgba(26, 22, 36, 0.55) 0%, transparent 72%);
   border: 0;
   box-shadow: none;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 8px 4px;
-  position: relative;
-  align-self: stretch;
 }
 .lobby-stage-row { display: flex; align-items: flex-end; justify-content: center; gap: 28px; width: 100%; min-height: 220px; }
 .lobby-figure { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 110px; cursor: default; position: relative; }
@@ -460,12 +469,20 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .lobby-figure-ready { font-size: 11px; color: var(--muted); }
 .lobby-figure-ready.on { color: var(--green); }
 .lobby-bottom {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 10px;
+  z-index: 3;
+  /* Empty middle of the bottom bar must not steal clicks from the stage */
+  pointer-events: none;
   display: grid;
   grid-template-columns: minmax(240px, 360px) minmax(200px, 280px);
   gap: 14px;
   align-items: stretch;
   justify-content: space-between;
 }
+.lobby-bottom > * { pointer-events: auto; }
 .lobby-bottom.solo {
   grid-template-columns: minmax(200px, 280px);
   justify-content: end;

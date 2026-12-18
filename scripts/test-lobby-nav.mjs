@@ -34,7 +34,11 @@ assert.ok(net.includes('kick('), 'kick API');
 assert.ok(net.includes('setLevel'), 'level sync');
 assert.ok(css.includes('.top-nav'), 'top nav styles');
 assert.ok(css.includes('.lobby-stage'), 'lobby stage styles');
+assert.ok(/\.lobby-stage \{[^}]*left:\s*50%/s.test(css) && /\.lobby-stage \{[^}]*translate\(-50%,\s*-50%\)/s.test(css), 'stage centered on lobby viewport');
+assert.ok(/\.lobby-quests \{[^}]*position:\s*absolute/s.test(css), 'quests corner overlay');
+assert.ok(/\.lobby-bottom \{[^}]*pointer-events:\s*none/s.test(css), 'bottom bar passes clicks through');
 assert.ok(!css.includes('.side-tabs {'), 'side-tabs CSS removed');
+assert.ok(!stash.includes('lobby-main'), 'lobby-main column layout removed');
 
 assert.strictEqual(LOBBY_QUESTS.length, 3);
 assert.ok(QUEST_DEFS.mines.title.includes('Ore'));
