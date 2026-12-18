@@ -1,4 +1,4 @@
-import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID } from '../data/items.js';
+import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID, NAKED_BAG_SLOTS } from '../data/items.js';
 
 export const WEAPON_SLOTS = ['weapon1', 'weapon2', 'weapon3'];
 export const QUICK_SLOTS = [
@@ -202,8 +202,16 @@ export class Inventory {
     return out;
   }
 
+  /**
+   * In-raid / loadout bag capacity.
+   * - No kit equipped (naked): NAKED_BAG_SLOTS (10)
+   * - Free Kit / kit_basic: 8
+   * - Real kits: kit def slots (12+ by tier; Heavy adds more)
+   * Skill-tree `slots` bonuses stack on top via this.bonus.slots.
+   */
   slots() {
-    return this.kitDef().slots + (this.bonus.slots || 0);
+    const base = this.eq.kit ? this.kitDef().slots : NAKED_BAG_SLOTS;
+    return base + (this.bonus.slots || 0);
   }
 
   weightCap() {

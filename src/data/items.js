@@ -194,14 +194,19 @@ const TOOLS = [
 TOOLS.forEach((t) => def({ type: 'tool', icon: `t_${t.toolType}`, slots: ['toolmod'], tags: ['tool'], ...t }));
 
 // ---------------------------------------------------------------- Kits (backpacks)
+// Bag slots:
+//   Naked (no kit equipped): 10 — see Inventory.slots()
+//   Free Kit / kit_basic: 8
+//   Worn…Mythic kits: 12 + tier*3 (+ Heavy bonus.slots)
 // quickUseBonus / safeSlotsBonus are kit-type modifiers on top of tier bases:
-//   Pockets: quick 3, safe 0
+//   Pockets/Free Kit: quick 3, safe 0
 //   Worn/Sturdy/Fine/Master/Mythic: quick 4–8, safe 1/1/1/2/2
 //   Heavy +1 quick-use (up to 9)
+export const NAKED_BAG_SLOTS = 10;
 export const KIT_TYPES = {
   basic: { name: 'Pockets', desc: 'Just your pockets.', bonus: {}, quickUseBonus: 0, safeSlotsBonus: 0 },
   shadow: { name: 'Shadow Kit', desc: 'Quieter footsteps and casts, smaller noise rings.', bonus: { noise: -0.3 }, quickUseBonus: 0, safeSlotsBonus: 0 },
-  heavy: { name: 'Heavy Kit', desc: 'Lots of space. Slower and louder. +1 quick-use slot.', bonus: { noise: 0.25, speed: -0.1, slots: 12, weight: 10 }, quickUseBonus: 1, safeSlotsBonus: 0 },
+  heavy: { name: 'Heavy Kit', desc: 'Lots of space. Slower and louder. +1 quick-use slot.', bonus: { noise: 0.25, speed: -0.1, slots: 6, weight: 10 }, quickUseBonus: 1, safeSlotsBonus: 0 },
   arcane: { name: 'Arcane Kit', desc: 'More mana and faster mana regen.', bonus: { mana: 40, manaRegen: 0.5 }, quickUseBonus: 0, safeSlotsBonus: 0 },
   scout: { name: 'Scout Kit', desc: 'Faster movement and stamina regen.', bonus: { speed: 0.12, stamina: 0.3 }, quickUseBonus: 0, safeSlotsBonus: 0 },
 };
@@ -216,9 +221,9 @@ function kitSafeSlotsForTier(i) {
 function buildKitItems() {
   def({
     id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Pockets', tier: 'common',
-    icon: 'k_basic', weight: 0, value: 0, slots: 12, weightCap: 12, maxShieldTier: 0, bonus: {},
+    icon: 'k_basic', weight: 0, value: 0, slots: 8, weightCap: 12, maxShieldTier: 0, bonus: {},
     quickUse: 3, quickUseBonus: 0, safeSlots: 0,
-    desc: 'Just your pockets. Limited bag space. 3 quick-use, no safe pocket (Free Kit tradeoff). Going in with no kit equipped still gets 1 Safe Pocket.',
+    desc: 'Free Kit pockets: 8 bag slots, 3 quick-use, no safe pocket. Going in with no kit equipped still gets 10 bag slots and 1 Safe Pocket.',
   });
   for (const [kitType, k] of Object.entries(KIT_TYPES)) {
     if (kitType === 'basic') continue;
@@ -235,7 +240,7 @@ function buildKitItems() {
         icon: `k_${kitType}`,
         weight: 0.5 + i * 0.1,
         value: Math.round(120 * tierVal(tier)),
-        slots: 16 + i * 6 + (k.bonus.slots || 0),
+        slots: 12 + i * 3 + (k.bonus.slots || 0),
         weightCap: 18 + i * 6 + (k.bonus.weight || 0),
         maxShieldTier: i + 1,
         bonus: k.bonus,
