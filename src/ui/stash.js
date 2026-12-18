@@ -1406,7 +1406,15 @@ class StashScreen {
       team: net?.me()?.team || 1,
       isLocal: true,
     };
-    const others = (net?.roster || []).filter((p) => p.id !== net.myId);
+    // Prefer joinSeq uniqueness so a post-transfer duplicate never paints twice.
+    const seenSeq = new Set();
+    const roster = (net?.roster || []).filter((p) => {
+      if (p.joinSeq == null) return true;
+      if (seenSeq.has(p.joinSeq)) return false;
+      seenSeq.add(p.joinSeq);
+      return true;
+    });
+    const others = roster.filter((p) => p.id !== net.myId);
     // Flank: left half, local center, right half.
     const left = others.slice(0, Math.ceil(others.length / 2));
     const right = others.slice(Math.ceil(others.length / 2));

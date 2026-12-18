@@ -1,5 +1,8 @@
 import Peer from 'peerjs';
 import { PROTOCOL_VERSION, DEFAULT_TURN } from '../config.js';
+import { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
+
+export { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
 
 // Room-code multiplayer over WebRTC with PeerJS. No dedicated game server: the free PeerJS
 // broker only introduces peers; afterwards traffic is peer-to-peer. The host is the
@@ -155,11 +158,14 @@ export class Net {
   }
 
   /** Re-register the SAME room code as host (used after migration). */
-  claimHost(code, name, rosterSeed = null) {
+  claimHost(code, name, rosterSeed = null, opts = {}) {
     this.name = name;
     this.isHost = true;
     this.closed = false;
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    // Capture identity BEFORE PeerJS assigns the shared room-code id.
+    const prevPeerId = opts.prevId != null ? opts.prevId : this.myId;
+    const myJoinSeq = opts.joinSeq != null ? opts.joinSeq : (this.me()?.joinSeq ?? null);
     return new Promise((resolve, reject) => {
       const peer = new Peer(PREFIX + code, peerOptions());
       let settled = false;
@@ -183,25 +189,14 @@ export class Net {
         this.connected = true;
         this.conns.clear();
         this.hostConn = null;
-        // Remap host roster entry to new peer id; keep joinSeq/index/teams.
-        const seed = (rosterSeed || this.roster || []).map((r) => ({ ...r }));
-        const oldHost = seed.find((r) => r.host) || seed.find((r) => r.id === this.myId);
-        for (const r of seed) {
-          if (r.host || (oldHost && r.id === oldHost.id)) {
-            r.id = id;
-            r.host = true;
-            r.name = name;
-          } else {
-            r.host = false;
-          }
-        }
-        if (!seed.some((r) => r.id === id)) {
-          seed.unshift({
-            id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true, level: this.level || 1,
-          });
-        }
-        for (const r of seed) if (r.level == null) r.level = 1;
-        this.roster = seed;
+        // Remap this member's old client peer → room-code peer; dedupe by joinSeq.
+        this.roster = remapRosterForHostClaim(rosterSeed || this.roster, {
+          newHostId: id,
+          name,
+          prevId: prevPeerId,
+          joinSeq: myJoinSeq,
+          level: this.level || 1,
+        });
         this.nextJoinSeq = Math.max(1, ...this.roster.map((r) => (r.joinSeq ?? 0) + 1));
         peer.on('connection', (conn) => this.acceptConnection(conn));
         peer.on('error', (e) => this.emit('error', e));
@@ -234,7 +229,12 @@ export class Net {
           this.sendTo(from, { t: 'reject', reason: 'Version mismatch: ask the host to refresh.' });
           return;
         }
-        if (this.roster.length >= 4 && !this.roster.some((r) => r.id === from || (msg.prevId && r.id === msg.prevId))) {
+        const knownMember = this.roster.some((r) => (
+          r.id === from
+          || (msg.prevId && r.id === msg.prevId)
+          || (msg.joinSeq != null && r.joinSeq === msg.joinSeq)
+        ));
+        if (this.roster.length >= 4 && !knownMember) {
           this.sendTo(from, { t: 'reject', reason: 'Room is full (4 players).' });
           return;
         }
@@ -242,15 +242,10 @@ export class Net {
           this.sendTo(from, { t: 'reject', reason: 'Raid already in progress.' });
           return;
         }
-        // Rejoin after host migration: match by prevId / name+joinSeq when provided.
-        let existing = this.roster.find((r) => r.id === from)
-          || (msg.prevId ? this.roster.find((r) => r.id === msg.prevId) : null)
-          || (msg.joinSeq != null ? this.roster.find((r) => r.joinSeq === msg.joinSeq && !r.host) : null);
-        if (existing) {
-          existing.id = from;
-          existing.name = String(msg.name || existing.name || 'Crawler').slice(0, 14);
-          existing.level = Math.max(1, (msg.level | 0) || existing.level || 1);
-          existing.host = false;
+        // Rejoin after host migration/transfer: match by prevId / joinSeq (stable member id).
+        const rejoined = applyRosterRejoin(this.roster, from, msg);
+        if (rejoined.matched) {
+          this.roster = rejoined.roster;
           this.conns.set(from, this.conns.get(from));
           this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, rejoin: !!msg.rejoin, locked: !!this.locked });
           this.broadcastRoster();
@@ -348,6 +343,7 @@ export class Net {
   }
 
   broadcastRoster() {
+    this.roster = dedupeRosterByJoinSeq(this.roster, this.isHost ? this.myId : null);
     // Ensure host flag is consistent
     for (const r of this.roster) r.host = this.isHost ? r.id === this.myId : !!r.host;
     this.broadcast({ t: 'roster', roster: this.roster });
@@ -398,7 +394,7 @@ export class Net {
             settled = true;
             this.code = code;
             this.connected = true;
-            this.roster = msg.roster;
+            this.roster = dedupeRosterByJoinSeq(msg.roster || []);
             this.locked = !!msg.locked;
             this.emit('roster', this.roster);
             resolve(code);
@@ -413,12 +409,12 @@ export class Net {
             return;
           }
           if (msg.t === 'roster') {
-            this.roster = msg.roster;
+            this.roster = dedupeRosterByJoinSeq(msg.roster || []);
             this.emit('roster', this.roster);
             return;
           }
           if (msg.t === 'lobby') {
-            this.roster = msg.roster || this.roster;
+            this.roster = dedupeRosterByJoinSeq(msg.roster || this.roster || []);
             this.locked = false;
             this.emit('lobby', msg);
             this.emit('roster', this.roster);
@@ -537,16 +533,15 @@ export class Net {
     if (this._migrating) return Promise.reject(new Error('Already migrating'));
     this._migrating = true;
     const mySeq = this.me()?.joinSeq ?? 99;
-    const remaining = (roster || this.roster || [])
-      .filter((r) => r.id !== this.myId || true)
-      .slice();
-    // Prefer stored roster without old host entries that are gone.
-    const sorted = [...remaining].sort((a, b) => (a.joinSeq ?? 99) - (b.joinSeq ?? 99));
+    const remaining = (roster || this.roster || []).map((r) => ({ ...r }));
+    const sorted = dedupeRosterByJoinSeq(remaining)
+      .sort((a, b) => (a.joinSeq ?? 99) - (b.joinSeq ?? 99));
     const rank = Math.max(0, sorted.findIndex((r) => r.id === this.myId || r.joinSeq === mySeq));
     const delay = CLAIM_BASE_MS + rank * CLAIM_STEP_MS;
     const roomCode = code || this.code;
     const prevId = this.myId;
     const joinSeq = mySeq;
+    // Clear host flags; claimHost remaps by prevId/joinSeq (not by host flag alone).
     const rosterSeed = sorted.map((r) => ({ ...r, host: false }));
 
     return new Promise((resolve, reject) => {
@@ -563,7 +558,7 @@ export class Net {
 
         try {
           onProgress?.('claiming');
-          await this.claimHost(roomCode, name || this.name, rosterSeed);
+          await this.claimHost(roomCode, name || this.name, rosterSeed, { prevId, joinSeq });
           this._migrating = false;
           resolve({ becameHost: true, code: roomCode });
         } catch (err) {
@@ -572,7 +567,9 @@ export class Net {
             onProgress?.('rejoining');
             this.isHost = false;
             this.closed = false;
-            await this.join(roomCode, name || this.name, { rejoin: true, prevId, joinSeq });
+            await this.join(roomCode, name || this.name, {
+              rejoin: true, prevId, joinSeq, level: this.level,
+            });
             this._migrating = false;
             resolve({ becameHost: false, code: roomCode });
           } catch (e2) {
