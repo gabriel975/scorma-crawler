@@ -424,7 +424,7 @@ export class Player {
   }
 
   useQuickSlot(index) {
-    // index 0..5 → quick1..quick6 (keys 4–9); quick7 is wheel-only
+    // index 0..5 → quick1..quick6 (keys 4–9); slots 7+ are wheel-only
     const slots = this.inv.activeQuickSlots();
     if (index < 0 || index >= Math.min(6, slots.length)) return;
     const item = this.inv.eq[slots[index]];

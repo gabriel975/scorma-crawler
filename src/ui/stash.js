@@ -227,8 +227,31 @@ class StashScreen {
     this.render();
   }
 
+  captureScroll() {
+    const out = {};
+    if (!this.root) return out;
+    this.root.querySelectorAll('[data-scroll]').forEach((el) => {
+      const key = el.getAttribute('data-scroll');
+      if (!key) return;
+      out[key] = { top: el.scrollTop, left: el.scrollLeft };
+    });
+    return out;
+  }
+
+  restoreScroll(saved) {
+    if (!this.root || !saved) return;
+    this.root.querySelectorAll('[data-scroll]').forEach((el) => {
+      const key = el.getAttribute('data-scroll');
+      const s = saved[key];
+      if (!s) return;
+      el.scrollTop = s.top;
+      el.scrollLeft = s.left;
+    });
+  }
+
   render() {
     killTooltip();
+    const savedScroll = this.captureScroll();
     clear(this.root);
     this.d = save.data;
     const d = this.d;
@@ -280,6 +303,8 @@ class StashScreen {
     }
     if (this.profileOpen) this.root.appendChild(this.renderProfilePanel());
     if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
+    // Restore after layout so scrollHeight is valid.
+    requestAnimationFrame(() => this.restoreScroll(savedScroll));
   }
 
   renderProfileChip(partyNet = null) {
@@ -590,9 +615,9 @@ class StashScreen {
   renderLoadout(body) {
     const inv = this.inv;
     body.classList.add('loadout-body');
-    const loadoutPane = h('div.loadout-pane');
-    const stashPane = h('div.stash-pane');
-    const side = h('div.stash-side');
+    const loadoutPane = h('div.loadout-pane', { 'data-scroll': 'loadout' });
+    const stashPane = h('div.stash-pane', { 'data-scroll': 'stash' });
+    const side = h('div.stash-side', { 'data-scroll': 'loadout-side' });
     body.append(loadoutPane, stashPane, side);
     const stats = computeStats(this.d, inv);
     const weight = inv.totalWeight();
@@ -847,7 +872,7 @@ class StashScreen {
       inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
       inv.ensureBagSlots();
       inv.add(makeItem('ammo_light', 36, { loaner: true }));
-      // Pockets kit has 1 quick-use slot — put a bandage there; rest in bag.
+      // Pockets kit has 3 quick-use slots — put a bandage in the first; rest in bag.
       inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
       inv.add(makeItem('c_flare', 1, { loaner: true }));
       this.selected = null;
@@ -922,8 +947,8 @@ class StashScreen {
   }
 
   renderTrader(body) {
-    const main = h('div.stash-main');
-    const side = h('div.stash-side');
+    const main = h('div.stash-main', { 'data-scroll': 'trader' });
+    const side = h('div.stash-side', { 'data-scroll': 'trader-side' });
     body.append(main, side);
     const stock = this.traderStock();
     const sel = this.findSelected();
@@ -983,8 +1008,8 @@ class StashScreen {
   }
 
   renderCrafting(body) {
-    const main = h('div.stash-main');
-    const side = h('div.stash-side');
+    const main = h('div.stash-main', { 'data-scroll': 'craft' });
+    const side = h('div.stash-side', { 'data-scroll': 'craft-side' });
     body.append(main, side);
     main.appendChild(h('h2', 'Workbench'));
     main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Materials come from enemies and containers.'));
@@ -1055,7 +1080,7 @@ class StashScreen {
   renderAttributes(body) {
     body.style.gridTemplateColumns = '1fr 320px';
     const main = h('div.tree-stage');
-    const side = h('div.stash-side');
+    const side = h('div.stash-side', { 'data-scroll': 'tree-side' });
     body.append(main, side);
     const active = this.d.attrNodes;
     const bounds = treeBounds();
@@ -1270,8 +1295,8 @@ class StashScreen {
 
   // ------------------------------------------------------------ Journal
   renderJournal(body) {
-    const main = h('div.stash-main');
-    const side = h('div.stash-side');
+    const main = h('div.stash-main', { 'data-scroll': 'journal' });
+    const side = h('div.stash-side', { 'data-scroll': 'journal-side' });
     body.append(main, side);
     body.style.gridTemplateColumns = '300px 1fr';
     main.appendChild(h('h2', 'Field Journal'));
@@ -1613,17 +1638,18 @@ class StashScreen {
     body.style.gridTemplateColumns = '1fr';
     const net = liveNet?.connected ? liveNet : null;
     const party = !!net;
-    const root = h('div.deploy-play.slim-top pre-raid');
+    // Classes must be dot-separated — a space in the tag breaks h()/classList.add and blanks the screen.
+    const root = h('div.deploy-play.slim-top.pre-raid');
     const top = h('div.deploy-top.slim', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px' } },
       btn('← Lobby', () => { this.preRaid = false; this.tab = 'lobby'; this.render(); }, 'small ghost'),
       h('span.muted.small', 'Pre-raid stash — Ready Up when your loadout is set'),
     );
     root.appendChild(top);
 
-    const cols = h('div.deploy-cols pre-raid-cols');
+    const cols = h('div.deploy-cols.pre-raid-cols');
     cols.appendChild(this.renderDeployStashCol());
     cols.appendChild(this.renderDeployInvCol());
-    const detail = h('div.deploy-col');
+    const detail = h('div.deploy-col', { 'data-scroll': 'pre-detail' });
     detail.appendChild(h('h3', 'Item'));
     const itemInfo = h('div.deploy-box.item-info', { id: 'deploy-item-info' });
     this.fillItemInfo(itemInfo);
@@ -1632,7 +1658,7 @@ class StashScreen {
     cols.appendChild(detail);
     root.appendChild(cols);
 
-    const bottom = h('div.deploy-bottom pre-raid-bottom');
+    const bottom = h('div.deploy-bottom.pre-raid-bottom');
     bottom.appendChild(h('div'));
     bottom.appendChild(h('div'));
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
@@ -1658,7 +1684,7 @@ class StashScreen {
   }
 
   renderDeployStashCol() {
-    const col = h('div.deploy-col');
+    const col = h('div.deploy-col', { 'data-scroll': 'pre-stash' });
     col.appendChild(h('h3', 'Stash'));
     col.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     const filtered = this.sortedStash(this.stashFilter);
@@ -1679,7 +1705,7 @@ class StashScreen {
 
   renderDeployInvCol() {
     const inv = this.inv;
-    const col = h('div.deploy-col');
+    const col = h('div.deploy-col', { 'data-scroll': 'pre-inv' });
     col.appendChild(h('h3', 'Inventory'));
     const sel = this.findSelected();
     col.appendChild(this.renderLoadoutSections(inv, sel));
