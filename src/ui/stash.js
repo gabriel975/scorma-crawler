@@ -1354,6 +1354,9 @@ class StashScreen {
     const net = liveNet?.connected ? liveNet : null;
     const root = h('div.lobby-root');
 
+    // Centered player stage (full lobby viewport), corner panels overlay on top.
+    root.appendChild(this.renderLobbyStage(net));
+
     const topActions = h('div.lobby-top-actions');
     topActions.appendChild(h('div.lobby-room-btns',
       btn('Host Room', () => { sfx.play('ui'); this.hostParty(); }, 'primary'),
@@ -1383,14 +1386,10 @@ class StashScreen {
     if (net) topActions.appendChild(this.renderPartyRoomCode(net));
     root.appendChild(topActions);
 
-    const main = h('div.lobby-main');
-    const quests = h('div.lobby-quests',
+    root.appendChild(h('div.lobby-quests',
       h('h3', 'Quests'),
       this.renderQuestCards(false),
-    );
-    main.appendChild(quests);
-    main.appendChild(this.renderLobbyStage(net));
-    root.appendChild(main);
+    ));
 
     const bottom = h('div.lobby-bottom', { cls: net ? '' : 'solo' });
     if (net) bottom.appendChild(this.renderLobbyChat(net));

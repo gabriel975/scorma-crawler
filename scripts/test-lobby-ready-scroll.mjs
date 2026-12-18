@@ -27,6 +27,7 @@ assert.ok(raidInv.includes('captureScroll'), 'raid inv scroll capture');
 assert.ok(/\.lobby-quests \{[^}]*height:\s*fit-content/s.test(css), 'lobby quests fit 3 cards');
 assert.ok(/\.lobby-quests \{[^}]*overflow:\s*visible/s.test(css), 'lobby quests no scroll');
 assert.ok(css.includes('.lobby-stage') && /lobby-stage \{[^}]*border:\s*0/s.test(css), 'lobby stage border removed');
+assert.ok(/\.lobby-stage \{[^}]*transform:\s*translate\(-50%,\s*-50%\)/s.test(css), 'lobby stage viewport-centered');
 
 assert.strictEqual(QUICK_SLOTS.length, 9);
 assert.strictEqual(ITEMS.kit_basic.quickUse, 3);
