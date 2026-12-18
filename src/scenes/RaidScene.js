@@ -731,7 +731,11 @@ export default class RaidScene extends Phaser.Scene {
       else if (m.kind === 'zone') this.addZone(m.zone);
       else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
       else if (m.kind === 'trap') this.addTrap(m.x, m.y, m.owner);
-      else if (m.kind === 'revive') this.net.sendTo(m.to, { t: 'revived', by: from });
+      else if (m.kind === 'revive') {
+        // sendTo(self) is a no-op (no PeerJS self-conn); apply locally when host is the target.
+        if (m.to === this.myId) this.reviveLocal();
+        else this.net.sendTo(m.to, { t: 'revived', by: from });
+      }
       else if (m.kind === 'explode') {
         this.explode(m.x, m.y, m.r, m.dmg, from, m.el, true);
         this.noise(m.x, m.y, 340, false, true);
@@ -2355,7 +2359,11 @@ export default class RaidScene extends Phaser.Scene {
       if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
       prompt = `Hold <b>${E}</b> to revive ${o.name}`;
       holdTime = Ix.reviveHold ?? 4;
-      action = () => this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
+      action = () => {
+        // Clear locally so the hold UI does not restart while waiting for the revived player's next ps.
+        o.downed = false;
+        this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
+      };
       break;
     }
     // lore pages
@@ -2665,9 +2673,11 @@ export default class RaidScene extends Phaser.Scene {
   reviveLocal() {
     const me = this.me;
     if (!me.downed || me.dead) return;
+    const Ix = RULES.interact || {};
     me.downed = false;
-    me.hp = Math.round(me.stats.hp * 0.4);
-    me.invuln = 1.5;
+    me.bleed = 0;
+    me.hp = Math.max(1, Math.round(me.stats.hp * (Ix.reviveHpFrac ?? 0.4)));
+    me.invuln = Ix.reviveInvuln ?? 1.5;
     sfx.play('revive');
     this.hud.message('Revived!', 'codex');
   }
