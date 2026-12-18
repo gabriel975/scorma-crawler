@@ -195,8 +195,9 @@ TOOLS.forEach((t) => def({ type: 'tool', icon: `t_${t.toolType}`, slots: ['toolm
 
 // ---------------------------------------------------------------- Kits (backpacks)
 // quickUseBonus / safeSlotsBonus are kit-type modifiers on top of tier bases:
-//   Pockets: quick 1, safe 0
-//   Worn/Sturdy/Fine/Master/Mythic: quick 2–6, safe 1/1/1/2/2
+//   Pockets: quick 3, safe 0
+//   Worn/Sturdy/Fine/Master/Mythic: quick 4–8, safe 1/1/1/2/2
+//   Heavy +1 quick-use (up to 9)
 export const KIT_TYPES = {
   basic: { name: 'Pockets', desc: 'Just your pockets.', bonus: {}, quickUseBonus: 0, safeSlotsBonus: 0 },
   shadow: { name: 'Shadow Kit', desc: 'Quieter footsteps and casts, smaller noise rings.', bonus: { noise: -0.3 }, quickUseBonus: 0, safeSlotsBonus: 0 },
@@ -206,8 +207,8 @@ export const KIT_TYPES = {
 };
 const KIT_TIER_NAMES = ['Worn ', 'Sturdy ', 'Fine ', 'Master ', 'Mythic '];
 function kitQuickUseForTier(i) {
-  // Pockets handled separately; Worn=0 → 2 … Mythic=4 → 6
-  return 2 + i;
+  // Pockets handled separately; Worn=0 → 4 … Mythic=4 → 8
+  return 4 + i;
 }
 function kitSafeSlotsForTier(i) {
   return i >= 3 ? 2 : 1; // Master/Mythic 2, else 1
@@ -216,8 +217,8 @@ function buildKitItems() {
   def({
     id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Pockets', tier: 'common',
     icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {},
-    quickUse: 1, quickUseBonus: 0, safeSlots: 0,
-    desc: 'Just your pockets. Barely holds anything. 1 quick-use, no safe pocket.',
+    quickUse: 3, quickUseBonus: 0, safeSlots: 0,
+    desc: 'Just your pockets. Barely holds anything. 3 quick-use, no safe pocket.',
   });
   for (const [kitType, k] of Object.entries(KIT_TYPES)) {
     if (kitType === 'basic') continue;

@@ -1,7 +1,9 @@
 import './stub-location.mjs';
 import assert from 'assert';
-import { Inventory } from '../src/systems/inventory.js';
-import { makeItem } from '../src/data/items.js';
+import { Inventory, QUICK_SLOTS } from '../src/systems/inventory.js';
+import { makeItem, ITEMS } from '../src/data/items.js';
+
+assert.strictEqual(QUICK_SLOTS.length, 9, 'up to 9 quick-use slot ids');
 
 const bagOnly = makeItem('c_bandage', 3);
 const quick = makeItem('c_bandage', 2);
@@ -12,6 +14,9 @@ const inv = new Inventory({
   quick1: quick,
   bag: [bagOnly, bagGrenade],
 });
+
+assert.strictEqual(inv.quickSlotCount(), 3, 'Pockets base is 3 quick-use slots');
+assert.strictEqual(ITEMS.kit_basic.quickUse, 3);
 
 const wheel = inv.consumables();
 assert.strictEqual(wheel.length, inv.quickSlotCount(), 'wheel lists every active quick slot');
@@ -32,6 +37,14 @@ assert.strictEqual(
 
 // Keys 4–9 path: empty slot → no item
 assert.strictEqual(inv.eq.quick2, null);
+
+// Tier scale: Worn=4 … Mythic=8
+assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_0', 1) }).quickSlotCount(), 4, 'Worn = 4');
+assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_1', 1) }).quickSlotCount(), 5, 'Sturdy = 5');
+assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_2', 1) }).quickSlotCount(), 6, 'Fine = 6');
+assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_3', 1) }).quickSlotCount(), 7, 'Master = 7');
+assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_4', 1) }).quickSlotCount(), 8, 'Mythic = 8');
+assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 9, 'Mythic Heavy = 9');
 
 // Safe pocket items must not appear either (scout worn has safe + multiple quick)
 const withSafe = new Inventory({

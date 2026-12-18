@@ -96,14 +96,37 @@ export class RaidInventory {
     parent.appendChild(lo);
   }
 
+  captureScroll() {
+    const out = {};
+    if (!this.el) return out;
+    this.el.querySelectorAll('[data-scroll]').forEach((el) => {
+      const key = el.getAttribute('data-scroll');
+      if (!key) return;
+      out[key] = { top: el.scrollTop, left: el.scrollLeft };
+    });
+    return out;
+  }
+
+  restoreScroll(saved) {
+    if (!this.el || !saved) return;
+    this.el.querySelectorAll('[data-scroll]').forEach((el) => {
+      const key = el.getAttribute('data-scroll');
+      const s = saved[key];
+      if (!s) return;
+      el.scrollTop = s.top;
+      el.scrollLeft = s.left;
+    });
+  }
+
   render() {
     if (!this.el) return;
     killTooltip();
+    const savedScroll = this.captureScroll();
     clear(this.el);
     const inv = this.p.inv;
     inv.ensureBagSlots();
-    const main = h('div.inv-main');
-    const side = h('div.inv-side');
+    const main = h('div.inv-main', { 'data-scroll': 'raid-inv' });
+    const side = h('div.inv-side', { 'data-scroll': 'raid-inv-side' });
     this.el.append(main, side);
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
@@ -155,6 +178,7 @@ export class RaidInventory {
     const f = this.selected ? inv.find(this.selected) : null;
     if (!f) {
       side.appendChild(h('div.detail', h('div.muted', 'Select an item.')));
+      requestAnimationFrame(() => this.restoreScroll(savedScroll));
       return;
     }
     const { item, where } = f;
@@ -220,5 +244,6 @@ export class RaidInventory {
     det.appendChild(actions);
     side.appendChild(det);
     if (d.type === 'key') side.appendChild(h('div.small.muted.mt', h('img', { src: iconUrl('key', 2), style: { verticalAlign: 'middle' } }), ' Opens a vault on its own map only.'));
+    requestAnimationFrame(() => this.restoreScroll(savedScroll));
   }
 }

@@ -1,7 +1,9 @@
 import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID } from '../data/items.js';
 
 export const WEAPON_SLOTS = ['weapon1', 'weapon2', 'weapon3'];
-export const QUICK_SLOTS = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6', 'quick7'];
+export const QUICK_SLOTS = [
+  'quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6', 'quick7', 'quick8', 'quick9',
+];
 export const SAFE_SLOTS = ['safe1', 'safe2'];
 export const EQUIP_SLOTS = [...WEAPON_SLOTS, 'kit', 'shield', ...QUICK_SLOTS, ...SAFE_SLOTS];
 
@@ -18,6 +20,8 @@ export const SLOT_NAMES = {
   quick5: 'Quick 5',
   quick6: 'Quick 6',
   quick7: 'Quick 7',
+  quick8: 'Quick 8',
+  quick9: 'Quick 9',
   safe1: 'Safe 1',
   safe2: 'Safe 2',
 };
@@ -66,10 +70,10 @@ function cloneItem(i) {
 }
 
 function kitQuickBase(kit) {
-  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 1;
-  // Worn=0 … Mythic=4 → 2…6
+  // Pockets: 3. Worn…Mythic: 4…8. Heavy adds +1 via quickUseBonus (cap 9).
+  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 3;
   const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
-  return 2 + tierIdx;
+  return 4 + tierIdx;
 }
 
 function kitSafeBase(kit) {
@@ -96,7 +100,7 @@ export class Inventory {
     return this.eq.kit ? ITEMS[this.eq.kit.id] : ITEMS.kit_basic;
   }
 
-  /** Quick-use slots granted by current kit (1–7). */
+  /** Quick-use slots granted by current kit (3–9). */
   quickSlotCount() {
     const kit = this.kitDef();
     const base = kit.quickUse != null ? kit.quickUse : kitQuickBase(kit);

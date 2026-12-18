@@ -128,9 +128,10 @@ export class Hud {
     this.meleeIcon.appendChild(h('img', { src: iconUrl(crowbar.icon, 2), alt: crowbar.name }));
     this.meleeIcon.appendChild(h('span.melee-key', `${bindLabel('crowbar')}/${bindLabel('melee')}`));
 
-    // Quick-use slots (keys 4–9 for first six; 7th is wheel-only)
+    // Quick-use slots (keys 4–9 for first six; slots 7+ are wheel-only)
     clear(this.quickRow);
     const qSlots = p.inv.activeQuickSlots();
+    this.quickRow.className = 'hud-quick' + (qSlots.length > 6 ? ' many' : '');
     const qBinds = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6'];
     for (let i = 0; i < qSlots.length; i++) {
       const it = p.inv.eq[qSlots[i]];
