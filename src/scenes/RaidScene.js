@@ -3193,6 +3193,38 @@ export default class RaidScene extends Phaser.Scene {
         g.fillRect(x, y + (e.maxShield ? 3 : 2), w, 1);
       }
     }
+    this.drawReloadRing(g);
+  }
+
+  /** On-character circular reload progress (local player only). */
+  drawReloadRing(g) {
+    const me = this.me;
+    if (!me || me.dead || me.downed || me.extracted || this.spectating) return;
+    const progress = me.reloadProgress?.() ?? 0;
+    if (!(me.reloading > 0) || progress <= 0) return;
+
+    const x = me.x;
+    const y = me.y + 1;
+    const r = 14;
+    const start = -Math.PI / 2; // 12 o'clock
+    const end = start + progress * Math.PI * 2;
+
+    // Dark track for readability in fog / busy combat
+    g.lineStyle(4, 0x0b0a0e, 0.72);
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2, false);
+    g.strokePath();
+
+    g.lineStyle(2.5, 0x3a3546, 0.95);
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2, false);
+    g.strokePath();
+
+    // Bright gold progress arc, clockwise from 12 o'clock
+    g.lineStyle(3, 0xffd35a, 1);
+    g.beginPath();
+    g.arc(x, y, r, start, end, false);
+    g.strokePath();
   }
 
   updateCamera(dt) {
@@ -3260,6 +3292,7 @@ export default class RaidScene extends Phaser.Scene {
     me.bleed = 30;
     me.casting = 0;
     me.reloading = 0;
+    me.reloadTotal = 0;
     sfx.play('death', { vol: 0.6 });
     this.hud.message('DOWNED: a squadmate can revive you', 'big red');
     this.fx.shake(0.01, 300);
