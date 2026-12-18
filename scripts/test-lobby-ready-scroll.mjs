@@ -24,7 +24,8 @@ assert.ok(stash.includes('captureScroll'), 'stash scroll capture');
 assert.ok(stash.includes('restoreScroll'), 'stash scroll restore');
 assert.ok(stash.includes("'data-scroll': 'craft'"), 'crafting scroll key');
 assert.ok(raidInv.includes('captureScroll'), 'raid inv scroll capture');
-assert.ok(css.includes('max-height: min(280px, 38vh)'), 'shorter lobby quests');
+assert.ok(/\.lobby-quests \{[^}]*height:\s*fit-content/s.test(css), 'lobby quests fit 3 cards');
+assert.ok(/\.lobby-quests \{[^}]*overflow:\s*visible/s.test(css), 'lobby quests no scroll');
 assert.ok(css.includes('.lobby-stage') && /lobby-stage \{[^}]*border:\s*0/s.test(css), 'lobby stage border removed');
 
 assert.strictEqual(QUICK_SLOTS.length, 9);
