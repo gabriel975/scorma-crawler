@@ -1642,12 +1642,7 @@ class StashScreen {
     const net = liveNet?.connected ? liveNet : null;
     const party = !!net;
     // Classes must be dot-separated — a space in the tag breaks h()/classList.add and blanks the screen.
-    const root = h('div.deploy-play.slim-top.pre-raid');
-    const top = h('div.deploy-top.slim', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px' } },
-      btn('← Lobby', () => { this.preRaid = false; this.tab = 'lobby'; this.render(); }, 'small ghost'),
-      h('span.muted.small', 'Pre-raid stash — Ready Up when your loadout is set'),
-    );
-    root.appendChild(top);
+    const root = h('div.deploy-play.pre-raid');
 
     const cols = h('div.deploy-cols.pre-raid-cols');
     cols.appendChild(this.renderDeployStashCol());
@@ -1662,7 +1657,13 @@ class StashScreen {
     root.appendChild(cols);
 
     const bottom = h('div.deploy-bottom.pre-raid-bottom');
-    bottom.appendChild(h('div'));
+    const lobbyBtn = btn('← Lobby', () => {
+      this.preRaid = false;
+      this.tab = 'lobby';
+      this.render();
+    }, 'pre-raid-lobby-btn');
+    lobbyBtn.title = 'Back to Lobby';
+    bottom.appendChild(lobbyBtn);
     bottom.appendChild(h('div'));
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
     bottom.appendChild(readyBtn);

@@ -338,8 +338,29 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 }
 .deploy-go-wrap { display: flex; flex-direction: column; gap: 6px; }
 .btn.tiny { font-size: 9px; padding: 2px 4px; }
-.deploy-cols.pre-raid-cols { grid-template-columns: 1fr 1.1fr 0.9fr; }
-.deploy-bottom.pre-raid-bottom { grid-template-columns: 1fr 1fr auto; }
+.deploy-play.pre-raid { grid-template-rows: 1fr auto; }
+.deploy-cols.pre-raid-cols { grid-template-columns: 1fr 1.1fr 0.9fr; border-top: 0; }
+.deploy-bottom.pre-raid-bottom {
+  grid-template-columns: auto 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+.pre-raid-lobby-btn {
+  width: 72px;
+  min-width: 72px;
+  height: 72px;
+  min-height: 72px;
+  padding: 6px;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  line-height: 1.15;
+  white-space: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  align-self: end;
+}
 
 /* ---------- lobby home ---------- */
 .stash-body.lobby-body { grid-template-columns: 1fr; }

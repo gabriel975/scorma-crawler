@@ -11,8 +11,10 @@ const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
 const raidInv = fs.readFileSync('src/ui/raidInventory.js', 'utf8');
 const css = fs.readFileSync('src/ui/style.css', 'utf8');
 
-assert.ok(stash.includes("h('div.deploy-play.slim-top.pre-raid')"), 'pre-raid root uses dotted classes');
+assert.ok(stash.includes("h('div.deploy-play.pre-raid')"), 'pre-raid root uses dotted classes');
 assert.ok(!stash.includes("slim-top pre-raid"), 'no space-separated class in h() tag');
+assert.ok(stash.includes('pre-raid-lobby-btn'), 'Lobby back button on bottom row');
+assert.ok(!/deploy-top\.slim[\s\S]*← Lobby/.test(stash), 'Lobby button not in top bar');
 assert.ok(stash.includes('captureScroll'), 'stash scroll capture');
 assert.ok(stash.includes('restoreScroll'), 'stash scroll restore');
 assert.ok(stash.includes("'data-scroll': 'craft'"), 'crafting scroll key');
