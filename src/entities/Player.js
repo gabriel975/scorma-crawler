@@ -42,6 +42,7 @@ export class Player {
     this.swingCd = 0;
     this.hurtFlash = 0;
     this.activeSlot = WEAPON_SLOTS.find((s) => inv.eq[s]) || 'weapon1';
+    this.heldQuickUid = null; // quick-use item ready in hand; left-click consumes
     this.hot = 0;
     this.haste = 0;
     this.antidote = 0;
@@ -101,8 +102,38 @@ export class Player {
     if (this.activeSlot !== 'crowbar' && !inv.eq[this.activeSlot]) {
       this.activeSlot = WEAPON_SLOTS.find((s) => inv.eq[s]) || 'weapon1';
     }
+    // Dropped / kit-shrunk / depleted quick-use — exit held state so click isn't stuck.
+    if (this.heldQuickUid && !this.heldQuickItem()) this.heldQuickUid = null;
     this.reloading = 0;
     this.casting = 0;
+  }
+
+  /** Currently held quick-use stack, or null (also clears stale held uid). */
+  heldQuickItem() {
+    if (!this.heldQuickUid) return null;
+    for (const s of this.inv.activeQuickSlots()) {
+      const it = this.inv.eq[s];
+      if (it?.uid === this.heldQuickUid) return it;
+    }
+    this.heldQuickUid = null;
+    return null;
+  }
+
+  clearHeldQuick() {
+    this.heldQuickUid = null;
+  }
+
+  /** Ready a quick-use item in hand (does not consume). */
+  holdQuickItem(item) {
+    if (!item?.uid) return false;
+    const inQuick = this.inv.activeQuickSlots().some((s) => this.inv.eq[s]?.uid === item.uid);
+    if (!inQuick) return false;
+    this.heldQuickUid = item.uid;
+    this.reloading = 0;
+    this.casting = 0;
+    this.fireCd = 0.12;
+    sfx.play('item', { vol: 0.55 });
+    return true;
   }
 
   weapon() {
@@ -136,6 +167,7 @@ export class Player {
 
   selectWeapon(slot) {
     if (slot === 'crowbar') {
+      this.clearHeldQuick();
       if (this.activeSlot === 'crowbar') return;
       this.activeSlot = 'crowbar';
       this.reloading = 0;
@@ -146,7 +178,10 @@ export class Player {
       return;
     }
     if (!WEAPON_SLOTS.includes(slot)) return;
-    if (!this.inv.eq[slot] || this.activeSlot === slot) return;
+    if (!this.inv.eq[slot]) return;
+    // Always exit held quick-use when switching to a weapon slot (even same slot).
+    this.clearHeldQuick();
+    if (this.activeSlot === slot) return;
     this.activeSlot = slot;
     this.reloading = 0;
     this.casting = 0;
@@ -287,6 +322,7 @@ export class Player {
     if (input.selectCrowbar) this.selectWeapon('crowbar');
     if (input.swapJust) this.swap();
     if (input.quickSlotJust != null) this.useQuickSlot(input.quickSlotJust);
+    const held = this.heldQuickItem();
     const w = this.weapon();
     if (input.reloadJust) this.startReload();
     if (this.reloading > 0) {
@@ -295,7 +331,11 @@ export class Player {
     } else if (this.casting > 0) {
       this.casting -= dt;
       if (this.casting <= 0) this.finishCast();
-    } else if (w && !input.uiBlock) {
+    } else if (held && input.fireJust && !input.uiBlock) {
+      // Left-click uses the held quick-use item instead of firing a weapon.
+      this.useConsumable(held);
+      this.heldQuickItem(); // clear uid if stack depleted / removed
+    } else if (w && !held && !input.uiBlock) {
       const d = ITEMS[w.id];
       if (d.type === 'gun') this.gunFire(w, d, input);
       else if (d.type === 'magic' && input.fireJust) this.startCast(w, d, input);
@@ -304,7 +344,9 @@ export class Player {
     // F / RMB: crowbar bash (does not switch weapon)
     if ((input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
 
-    this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTextureFor(w || crowbarItem(), ITEMS), false, this.sprinting);
+    // Prefer a held quick-use visual when one exists; otherwise active weapon / crowbar.
+    const heldTex = heldTextureFor(held, ITEMS) || heldTextureFor(w || crowbarItem(), ITEMS);
+    this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTex, false, this.sprinting);
     if (this.dodging > 0) this.sprite.setAlpha(0.6);
     else this.sprite.setAlpha(1);
   }
@@ -425,11 +467,13 @@ export class Player {
 
   useQuickSlot(index) {
     // index 0..5 → quick1..quick6 (keys 4–9); slots 7+ are wheel-only
+    // Selecting readies the item in hand — left-click consumes it.
     const slots = this.inv.activeQuickSlots();
     if (index < 0 || index >= Math.min(6, slots.length)) return;
     const item = this.inv.eq[slots[index]];
     if (!item) return;
-    this.useConsumable(item);
+    // Pressing the same hotkey again keeps it held (idempotent).
+    this.holdQuickItem(item);
   }
 
   // ------------------------------------------------------------ damage & healing

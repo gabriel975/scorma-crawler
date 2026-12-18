@@ -259,6 +259,7 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .hud-tools { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
 .hud-quick { display: flex; gap: 3px; justify-content: flex-end; flex-wrap: wrap; max-width: 320px; overflow: visible; }
 .hud-quick .quick-slot { position: relative; width: 32px; height: 32px; flex: 0 0 32px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; display: flex; align-items: center; justify-content: center; }
+.hud-quick .quick-slot.held { box-shadow: 0 0 0 2px #0b0a0e, 0 0 0 3px var(--gold); background: rgba(107, 74, 0, 0.55); }
 .hud-quick.many { gap: 2px; max-width: 280px; }
 .hud-quick.many .quick-slot { width: 28px; height: 28px; flex: 0 0 28px; }
 .hud-quick .quick-slot img { width: 22px; height: 22px; image-rendering: pixelated; }

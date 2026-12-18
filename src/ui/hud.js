@@ -133,13 +133,14 @@ export class Hud {
     const qSlots = p.inv.activeQuickSlots();
     this.quickRow.className = 'hud-quick' + (qSlots.length > 6 ? ' many' : '');
     const qBinds = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6'];
+    const heldUid = p.heldQuickUid || null;
     for (let i = 0; i < qSlots.length; i++) {
       const it = p.inv.eq[qSlots[i]];
-      const box = h('div.quick-slot');
+      const box = h('div.quick-slot', { cls: it && it.uid === heldUid ? 'held' : '' });
       if (it) {
         const d = ITEMS[it.id];
         box.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(it) }));
-        if (it.qty > 1) box.appendChild(h('span.qty', String(it.qty)));
+        if ((it.charges ?? it.qty) > 1) box.appendChild(h('span.qty', String(it.charges ?? it.qty)));
       } else {
         box.appendChild(h('span.muted', '·'));
       }

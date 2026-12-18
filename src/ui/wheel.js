@@ -51,7 +51,7 @@ export class Wheel {
       el.appendChild(h('div.wi', { style }, h('img', { src: iconUrl(d.icon, 3) }), h('span', `x${it.charges ?? it.qty}`)));
     });
     const any = this.items.some(Boolean);
-    this.center = h('div.wc', any ? 'Release Q to use' : 'No quick-use items');
+    this.center = h('div.wc', any ? 'Release Q to ready' : 'No quick-use items');
     el.appendChild(this.center);
     ui().appendChild(el);
     this.el = el;
@@ -72,7 +72,7 @@ export class Wheel {
       this.hot = hot;
       this.segs.forEach((s, i) => s.classList.toggle('hot', i === hot));
       const any = this.items.some(Boolean);
-      this.center.textContent = hot >= 0 ? ITEMS[this.items[hot].id].name : any ? 'Release Q to use' : 'No quick-use items';
+      this.center.textContent = hot >= 0 ? ITEMS[this.items[hot].id].name : any ? 'Release Q to ready' : 'No quick-use items';
     }
   }
 
