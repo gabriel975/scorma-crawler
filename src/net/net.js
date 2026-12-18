@@ -1,8 +1,26 @@
 import Peer from 'peerjs';
 import { PROTOCOL_VERSION, DEFAULT_TURN } from '../config.js';
 import { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
+import {
+  deliberateTransferRole,
+  transferRetryDelays,
+  runDeliberateTransferAttempts,
+  TRANSFER_HANDOFF_FLUSH_MS,
+  TRANSFER_PEER_FREE_MS,
+  TRANSFER_RETRY_WINDOW_MS,
+  isClaimIdBusyError,
+  isJoinRetryableError,
+} from './transfer.js';
 
 export { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
+export {
+  deliberateTransferRole,
+  transferRetryDelays,
+  runDeliberateTransferAttempts,
+  isClaimIdBusyError,
+  isJoinRetryableError,
+  TRANSFER_RETRY_WINDOW_MS,
+} from './transfer.js';
 
 // Room-code multiplayer over WebRTC with PeerJS. No dedicated game server: the free PeerJS
 // broker only introduces peers; afterwards traffic is peer-to-peer. The host is the
@@ -64,7 +82,35 @@ export class Net {
     this.nextJoinSeq = 1;
     this._claimTimer = null;
     this._migrating = false;
+    this._handingOff = false; // deliberate transfer in flight — never re-claim as old host
     this.chatLog = []; // [{ from, name, text, ts }] — survives while party is alive
+  }
+
+  _sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
+  /** Tear down PeerJS sockets without marking the party as permanently closed. */
+  _destroyPeerSockets() {
+    try {
+      for (const c of this.conns.values()) c.close();
+    } catch (_) { /* ignore */ }
+    try { this.hostConn?.close(); } catch (_) { /* ignore */ }
+    try { this.peer?.destroy(); } catch (_) { /* ignore */ }
+    this.conns.clear();
+    this.hostConn = null;
+    this.peer = null;
+    this.connected = false;
+  }
+
+  /** Clear local "in room" state so a failed transfer cannot leave a phantom same-code room. */
+  _clearPartyLocalState() {
+    this.code = null;
+    this.roster = [];
+    this.connected = false;
+    this.isHost = false;
+    this.locked = false;
+    this.myId = null;
   }
 
   on(type, fn) {
@@ -157,15 +203,15 @@ export class Net {
     });
   }
 
-  /** Re-register the SAME room code as host (used after migration). */
+  /** Re-register the SAME room code as host (used after migration). Only sets isHost on success. */
   claimHost(code, name, rosterSeed = null, opts = {}) {
     this.name = name;
-    this.isHost = true;
     this.closed = false;
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     // Capture identity BEFORE PeerJS assigns the shared room-code id.
     const prevPeerId = opts.prevId != null ? opts.prevId : this.myId;
     const myJoinSeq = opts.joinSeq != null ? opts.joinSeq : (this.me()?.joinSeq ?? null);
+    const level = Math.max(1, (opts.level | 0) || this.level || 1);
     return new Promise((resolve, reject) => {
       const peer = new Peer(PREFIX + code, peerOptions());
       let settled = false;
@@ -173,6 +219,8 @@ export class Net {
         if (settled) return;
         settled = true;
         try { peer.destroy(); } catch (_) { /* ignore */ }
+        // Do not leave isHost/code stuck after a failed claim attempt.
+        if (!this.connected) this.isHost = false;
         reject(err);
       };
       const timer = setTimeout(() => fail(new Error('Could not claim room code as host.')), CLAIM_TIMEOUT_MS);
@@ -186,6 +234,7 @@ export class Net {
         this.peer = peer;
         this.code = code;
         this.myId = id;
+        this.isHost = true;
         this.connected = true;
         this.conns.clear();
         this.hostConn = null;
@@ -195,9 +244,9 @@ export class Net {
           name,
           prevId: prevPeerId,
           joinSeq: myJoinSeq,
-          level: this.level || 1,
+          level,
         });
-        this.nextJoinSeq = Math.max(1, ...this.roster.map((r) => (r.joinSeq ?? 0) + 1));
+        this.nextJoinSeq = Math.max(1, ...this.roster.map((r) => (r.joinSeq ?? 0) + 1), 1);
         peer.on('connection', (conn) => this.acceptConnection(conn));
         peer.on('error', (e) => this.emit('error', e));
         peer.on('disconnected', () => {
@@ -432,7 +481,7 @@ export class Net {
           this.emit(msg.t, msg, msg.from || 'host');
         });
         conn.on('close', () => {
-          if (this.closed || this._migrating) return;
+          if (this.closed || this._migrating || this._handingOff) return;
           this.connected = false;
           this.emit('hostLost', {});
         });
@@ -523,14 +572,21 @@ export class Net {
     this.connected = false;
     this.peer = null;
     this.isHost = false;
+    if (!announce) {
+      // Full teardown (e.g. leave party) — drop code so UI cannot show a phantom room.
+      this.code = null;
+      this.roster = [];
+    }
   }
 
   /**
-   * After hostLost: race to claim the room code by joinSeq rank.
-   * Resolves with { becameHost: boolean } or rejects if party must dissolve.
+   * After unexpected hostLost: race to claim the room code by joinSeq rank.
+   * Not used for deliberate transfers (those go through followDeliberateHandOff).
    */
   beginHostClaimRace({ name, code, roster, onProgress } = {}) {
-    if (this._migrating) return Promise.reject(new Error('Already migrating'));
+    if (this._migrating || this._handingOff) {
+      return Promise.reject(new Error(this._handingOff ? 'Deliberate transfer in progress' : 'Already migrating'));
+    }
     this._migrating = true;
     const mySeq = this.me()?.joinSeq ?? 99;
     const remaining = (roster || this.roster || []).map((r) => ({ ...r }));
@@ -547,33 +603,36 @@ export class Net {
     return new Promise((resolve, reject) => {
       this._claimTimer = setTimeout(async () => {
         this._claimTimer = null;
-        // Destroy old peer before claiming the shared id.
-        try {
-          if (this.hostConn) this.hostConn.close();
-          if (this.peer) this.peer.destroy();
-        } catch (_) { /* ignore */ }
-        this.peer = null;
-        this.hostConn = null;
-        this.conns.clear();
+        this._destroyPeerSockets();
 
         try {
           onProgress?.('claiming');
-          await this.claimHost(roomCode, name || this.name, rosterSeed, { prevId, joinSeq });
+          await this.claimHost(roomCode, name || this.name, rosterSeed, {
+            prevId, joinSeq, level: this.level,
+          });
           this._migrating = false;
           resolve({ becameHost: true, code: roomCode });
         } catch (err) {
-          // Someone else likely claimed — reconnect as client.
+          // Someone else likely claimed — reconnect as client with retries.
           try {
             onProgress?.('rejoining');
             this.isHost = false;
             this.closed = false;
-            await this.join(roomCode, name || this.name, {
-              rejoin: true, prevId, joinSeq, level: this.level,
+            const rejoined = await runDeliberateTransferAttempts({
+              role: 'rejoin',
+              delays: transferRetryDelays({ windowMs: TRANSFER_RETRY_WINDOW_MS }),
+              sleepFn: (ms) => this._sleep(ms),
+              joinFn: async () => this.join(roomCode, name || this.name, {
+                rejoin: true, prevId, joinSeq, level: this.level,
+              }),
+              claimFn: async () => { throw new Error('unreachable'); },
             });
             this._migrating = false;
-            resolve({ becameHost: false, code: roomCode });
+            resolve({ becameHost: false, code: rejoined.code || roomCode });
           } catch (e2) {
             this._migrating = false;
+            this._destroyPeerSockets();
+            this._clearPartyLocalState();
             reject(e2);
           }
         }
@@ -629,7 +688,7 @@ export class Net {
     this.emit('roster', this.roster);
   }
 
-  /** Transfer host to another roster member (lobby or mid-raid). */
+  /** Broadcast deliberate host handoff (does not destroy the host peer). */
   transferHost(targetId) {
     if (!this.isHost || !targetId || targetId === this.myId) return false;
     const target = this.roster.find((r) => r.id === targetId);
@@ -637,12 +696,147 @@ export class Net {
     this.broadcast({
       t: 'hostHandOff',
       nextId: targetId,
-      nextJoinSeq: target.joinSeq,
+      nextJoinSeq: target.joinSeq ?? null,
       code: this.code,
       roster: this.roster.map((r) => ({ ...r, host: r.id === targetId })),
       deliberate: true,
     });
     return true;
+  }
+
+  /**
+   * Old host: announce transfer, free the room-code peer, then rejoin as a client.
+   * Never claims host during a deliberate transfer. Retries join until the successor
+   * registers scorma-crawler-v1-<code> or the retry window expires (then clears local party state).
+   */
+  async transferHostAndBecomeClient(targetId, { name, level } = {}) {
+    if (!this.isHost || !targetId || targetId === this.myId) {
+      throw new Error('Only the host can transfer leadership.');
+    }
+    const target = this.roster.find((r) => r.id === targetId);
+    if (!target) throw new Error('Transfer target is not in the party.');
+    if (this._migrating || this._handingOff) throw new Error('Transfer already in progress.');
+
+    const code = this.code;
+    const prevId = this.myId;
+    const joinSeq = this.me()?.joinSeq ?? 0;
+    const displayName = name || this.name;
+    const lv = Math.max(1, (level | 0) || this.level || 1);
+
+    if (!this.transferHost(targetId)) throw new Error('Could not announce host transfer.');
+
+    this._handingOff = true;
+    this._migrating = true;
+    this.isHost = false;
+    this.closed = false;
+
+    // Let hostHandOff flush to clients before freeing the PeerJS id.
+    await this._sleep(TRANSFER_HANDOFF_FLUSH_MS);
+    this._destroyPeerSockets();
+    await this._sleep(TRANSFER_PEER_FREE_MS);
+
+    try {
+      // Role is forced to rejoin — old host must never claim during deliberate transfer.
+      const result = await runDeliberateTransferAttempts({
+        role: 'rejoin',
+        delays: transferRetryDelays({ windowMs: TRANSFER_RETRY_WINDOW_MS }),
+        sleepFn: (ms) => this._sleep(ms),
+        joinFn: async () => {
+          this.closed = false;
+          this.isHost = false;
+          return this.join(code, displayName, {
+            rejoin: true,
+            prevId,
+            joinSeq,
+            level: lv,
+          });
+        },
+        claimFn: async () => {
+          throw new Error('Old host must not claim during deliberate transfer.');
+        },
+      });
+      this._handingOff = false;
+      this._migrating = false;
+      return { becameHost: false, code: result.code || code };
+    } catch (err) {
+      this._handingOff = false;
+      this._migrating = false;
+      this._destroyPeerSockets();
+      this._clearPartyLocalState();
+      throw err;
+    }
+  }
+
+  /**
+   * Client (or mid-raid peer) following a deliberate hostHandOff.
+   * Only nextId / nextJoinSeq claims the room code; everyone else rejoins as client.
+   */
+  async followDeliberateHandOff(msg, { name, level } = {}) {
+    if (!msg?.deliberate && !msg?.nextId) {
+      // Unexpected handoff shape — fall back to joinSeq race.
+      return this.beginHostClaimRace({
+        name: name || this.name,
+        code: msg?.code || this.code,
+        roster: msg?.roster || this.roster,
+      });
+    }
+    if (this._migrating) throw new Error('Already migrating');
+
+    const code = msg.code || this.code;
+    const prevId = this.myId;
+    const joinSeq = this.me()?.joinSeq ?? null;
+    const displayName = name || this.name;
+    const lv = Math.max(1, (level | 0) || this.level || 1);
+    const role = deliberateTransferRole({
+      myId: this.myId,
+      myJoinSeq: joinSeq,
+      nextId: msg.nextId,
+      nextJoinSeq: msg.nextJoinSeq,
+    });
+
+    // Old host should use transferHostAndBecomeClient — never claim here either.
+    if (this.isHost || this._handingOff) {
+      throw new Error('Host must transfer via transferHostAndBecomeClient.');
+    }
+
+    this._migrating = true;
+    this.closed = false;
+    this.isHost = false;
+
+    // Suppress hostLost while we tear down the old client peer.
+    this._destroyPeerSockets();
+
+    const rosterSeed = (msg.roster || this.roster || []).map((r) => ({ ...r, host: false }));
+
+    try {
+      const result = await runDeliberateTransferAttempts({
+        role,
+        delays: transferRetryDelays({ windowMs: TRANSFER_RETRY_WINDOW_MS }),
+        sleepFn: (ms) => this._sleep(ms),
+        claimFn: async () => this.claimHost(code, displayName, rosterSeed, {
+          prevId,
+          joinSeq,
+          level: lv,
+        }),
+        joinFn: async () => {
+          this.closed = false;
+          this.isHost = false;
+          return this.join(code, displayName, {
+            rejoin: true,
+            prevId,
+            joinSeq,
+            level: lv,
+          });
+        },
+      });
+      this._migrating = false;
+      return result;
+    } catch (err) {
+      this._migrating = false;
+      this._destroyPeerSockets();
+      this._clearPartyLocalState();
+      throw err;
+    }
   }
 
   setName(name) {

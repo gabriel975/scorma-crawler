@@ -3088,23 +3088,23 @@ export default class RaidScene extends Phaser.Scene {
 
   async beginHostMigration({ deliberate = false, handOff = null } = {}) {
     if (this._migratingHost || this.solo || !this.net) return;
+    // Old host mid-raid transfer uses transferHostAndBecomeClient on the net side.
+    if (this.net._handingOff || (this.net.isHost && deliberate)) return;
     this._migratingHost = true;
     const code = handOff?.code || this.net.code;
     const roster = handOff?.roster || this.net.roster;
     const name = save.data.name;
+    const level = save.data.level;
     this.hud?.message?.('Host migrating…', '');
     try {
-      // Prefer announced successor: if we're not next, still race by joinSeq after delay.
-      if (handOff?.nextId && handOff.nextId !== this.net.myId && deliberate) {
-        // Wait briefly so the successor can claim first.
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      const result = await this.net.beginHostClaimRace({
-        name,
-        code,
-        roster,
-        onProgress: () => {},
-      });
+      const result = (deliberate && handOff?.nextId)
+        ? await this.net.followDeliberateHandOff(handOff, { name, level })
+        : await this.net.beginHostClaimRace({
+          name,
+          code,
+          roster,
+          onProgress: () => {},
+        });
       this.isAuthority = !!result.becameHost;
       if (result.becameHost && this.lastWorldSnap) {
         try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn(e); }

@@ -126,4 +126,33 @@ function assertUniqueJoinSeqs(roster, label) {
   assert.strictEqual(out.find((r) => r.joinSeq === 1).id, 'new');
 }
 
+// --- old host peer id === room code: claim must park Alice, rejoin by joinSeq ---
+{
+  const roomPeer = 'scorma-crawler-v1-SAME';
+  const seed = [
+    member(roomPeer, 0, { name: 'Alice' }), // old host held room-code peer
+    member('B-client', 1, { name: 'Bob' }),
+  ].map((r) => ({ ...r, host: false }));
+
+  const after = remapRosterForHostClaim(seed, {
+    newHostId: roomPeer,
+    name: 'Bob',
+    prevId: 'B-client',
+    joinSeq: 1,
+  });
+  assert.strictEqual(after.length, 2, 'old host row preserved when ids collide');
+  assertUniqueJoinSeqs(after, 'same-id claim');
+  assert.strictEqual(after.find((r) => r.joinSeq === 1).id, roomPeer);
+  assert.ok(after.find((r) => r.joinSeq === 0).id.startsWith('pending:'));
+
+  const alice = applyRosterRejoin(after, 'A-rejoin', {
+    prevId: roomPeer, joinSeq: 0, name: 'Alice',
+  });
+  assert.ok(alice.matched);
+  assert.strictEqual(alice.roster.length, 2);
+  assertUniqueJoinSeqs(alice.roster, 'same-id alice rejoin');
+  assert.ok(alice.roster.some((r) => r.id === roomPeer && r.host));
+  assert.ok(alice.roster.some((r) => r.id === 'A-rejoin' && r.joinSeq === 0 && !r.host));
+}
+
 console.log('test-host-transfer-roster: ok');
