@@ -1,6 +1,7 @@
 import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
-import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
+import { ITEMS, itemDef, itemName, makeItem, CROWBAR_ID } from '../data/items.js';
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot } from '../systems/inventory.js';
+import { canAttachMod, weaponAttachSlots, attachedAt, setAttached, ensureWeaponArrays } from '../systems/modUi.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 
@@ -196,25 +197,22 @@ export class RaidInventory {
         if (slot === 'kit') continue;
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small primary'));
       }
-      if (d.type === 'consumable' || (d.type === 'tool' && d.toolType === 'trap')) {
+      if (d.type === 'consumable' || d.type === 'drone' || (d.type === 'tool' && d.toolType === 'trap')) {
         actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
       }
       if (d.type === 'lore') actions.appendChild(btn('Read', () => { this.cb.use(item); this.render(); }, 'small primary'));
-      if (d.type === 'mod' || d.type === 'rune') {
+      if (d.type === 'mod' || d.type === 'rune' || d.type === 'drone_mod' || d.type === 'drone_att' || String(d.id).startsWith('drone_')) {
         const targets = [...WEAPON_SLOTS, ...QUICK_SLOTS];
         for (const slot of targets) {
           const w = inv.eq[slot];
-          if (!w || !canAttachMod(w, item)) continue;
-          const wd = ITEMS[w.id];
-          const arr = wd.type === 'gun' ? w.mods : wd.type === 'magic' ? w.runes : [w.toolMod];
-          const slots = wd.type === 'gun' ? wd.slots : wd.type === 'magic' ? ['rune', 'rune'] : ['toolmod'];
-          const free = slots.findIndex((s, i) => !arr[i] && (wd.type !== 'gun' || s === d.modType));
+          if (!w) continue;
+          ensureWeaponArrays(w);
+          const slots = weaponAttachSlots(w);
+          const free = slots.findIndex((meta, i) => !attachedAt(w, i) && canAttachMod(w, item, meta));
           if (free < 0) continue;
           actions.appendChild(btn(`Fit to ${itemName(w)}`, () => {
             inv.removeUid(item.uid, 1);
-            if (wd.type === 'gun') w.mods[free] = item.id;
-            else if (wd.type === 'magic') w.runes[free] = item.id;
-            else w.toolMod = item.id;
+            setAttached(w, free, item.id);
             this.p.onEquipChanged();
             this.selected = null;
             this.render();
@@ -223,13 +221,14 @@ export class RaidInventory {
       }
     } else {
       if (where !== 'kit') actions.appendChild(btn('Unequip', () => { if (inv.firstFreeBagSlot() < 0) return; inv.unequip(where); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small'));
-      if ((d.type === 'gun' || d.type === 'magic') && (item.mods?.some(Boolean) || item.runes?.some(Boolean))) {
-        const arr = d.type === 'gun' ? item.mods : item.runes;
-        arr.forEach((mid, i) => {
+      if (d.type === 'gun' || d.type === 'magic' || d.type === 'drone') {
+        ensureWeaponArrays(item);
+        weaponAttachSlots(item).forEach((meta, i) => {
+          const mid = attachedAt(item, i);
           if (!mid) return;
-          actions.appendChild(btn(`Remove ${ITEMS[mid].name}`, () => {
+          actions.appendChild(btn(`Remove ${ITEMS[mid]?.name || mid}`, () => {
             if (inv.firstFreeBagSlot() < 0) return;
-            arr[i] = null;
+            setAttached(item, i, null);
             inv.add(makeItem(mid));
             this.p.onEquipChanged();
             this.render();
@@ -243,7 +242,7 @@ export class RaidInventory {
     }
     det.appendChild(actions);
     side.appendChild(det);
-    if (d.type === 'key') side.appendChild(h('div.small.muted.mt', h('img', { src: iconUrl('key', 2), style: { verticalAlign: 'middle' } }), ' Opens a vault on its own map only.'));
+    if (d.type === 'key') side.appendChild(h('div.small.muted.mt', h('img', { src: iconUrl('key', 2), style: { verticalAlign: 'middle' } }), ' Opens a locked door. Boss keys are map-specific. Master keys have 3 uses.'));
     requestAnimationFrame(() => this.restoreScroll(savedScroll));
   }
 }

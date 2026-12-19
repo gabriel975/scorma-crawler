@@ -435,6 +435,18 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     const tpl = pickTemplate('vault', biome.id, rng, usedIds);
     placeWithVariants(tpl, { roomType: 'vault', id: 'vault' + i });
   }
+  const U = G.uniqueRooms || G.specialRoomChances || {};
+  const lockedTpl = (type) => pickTemplate(type, biome.id, rng, usedIds) || pickTemplate('vault', biome.id, rng, usedIds);
+  if (rng.chance(U.armoryChance ?? 0.1)) {
+    placeWithVariants(lockedTpl('armory'), { roomType: 'armory', id: 'armory0' });
+  }
+  if (rng.chance(U.arcaneChance ?? 0.1)) {
+    placeWithVariants(lockedTpl('arcane_shrine'), { roomType: 'arcane_shrine', id: 'arcane0' });
+  }
+  const supplyN = U.supplyLockers ?? 1;
+  for (let i = 0; i < supplyN; i++) {
+    placeWithVariants(lockedTpl('supply_locker'), { roomType: 'supply_locker', id: 'supply' + i });
+  }
   const Br = G.rooms.breach;
   const breachCount = rng.int(Br.countMin, Br.countMax);
   for (let i = 0; i < breachCount; i++) {
@@ -664,8 +676,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   })) };
 
   for (const p of placed) {
-    if (p.roomType === 'vault') {
-      // Outer vault door = VAULT_DOOR across the full doorway span; interior vault floor
+    if (p.roomType === 'vault' || p.roomType === 'armory' || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
+      // Outer key door = VAULT_DOOR across the full doorway span; interior vault floor
       for (let ly = 1; ly < p.h - 1; ly++)
         for (let lx = 1; lx < p.w - 1; lx++) {
           const gx = p.x + lx; const gy = p.y + ly;
@@ -680,12 +692,16 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         grid[idx(dx, dy)] = T.VAULT_DOOR;
         doorOpen[idx(dx, dy)] = 0;
       }
+      const kind = p.roomType === 'vault' ? 'vault'
+        : p.roomType === 'armory' ? 'armory'
+          : p.roomType === 'arcane_shrine' ? 'arcane'
+            : 'supply';
       rooms.vaults.push({
         id: p.id, x: p.x, y: p.y, w: p.w, h: p.h,
         cx: p.x + p.w / 2, cy: p.y + p.h / 2,
         door: doorTiles[0],
         tiles: doorTiles,
-        side: [0, 1], kind: 'vault',
+        side: [0, 1], kind,
       });
     }
     if (p.roomType === 'breach') {
@@ -835,7 +851,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       const cx = p.x + Math.floor(p.w / 2);
       const cy = p.y + Math.floor(p.h / 2);
       // Vault interiors sit behind vault doors — only require a doorway approach reachable
-      if (p.roomType === 'vault') {
+      if (p.roomType === 'vault' || p.roomType === 'armory' || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
         const d = p.doors[0];
         const doorReach = d && [...[[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]]].some(([dx, dy]) => inb(d.wx + dx, d.wy + dy) && seen[idx(d.wx + dx, d.wy + dy)]);
         if (doorReach) continue;
@@ -912,7 +928,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   let hatchCell = null;
-  const hatchForbidden = new Set(['spawn', 'waypoint', 'foreman_office', 'heart_tree', 'reliquary', 'vault', 'breach', 'boss']);
+  const hatchForbidden = new Set(['spawn', 'waypoint', 'foreman_office', 'heart_tree', 'reliquary', 'vault', 'breach', 'boss', 'armory', 'arcane_shrine', 'supply_locker']);
   if (hatchPrefs.length) {
     const pick = hatchPrefs.find((h) => !hatchForbidden.has(h.room.roomType)) || hatchPrefs[0];
     hatchCell = [pick.x, pick.y];
@@ -1111,6 +1127,26 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       for (const s of (p.spots.containers || []).slice(0, 1)) addContainer(s.x, s.y, 'vault', { vault: p.id, quality: 2 });
       continue;
     }
+    if (p.roomType === 'armory') {
+      const spots = p.spots.containers || [];
+      if (spots[0]) addContainer(spots[0].x, spots[0].y, 'armory', { vault: p.id, quality: 2 });
+      else addContainer(p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2), 'armory', { vault: p.id, quality: 2 });
+      if (spots[1]) addContainer(spots[1].x, spots[1].y, 'weapon', { quality: 2 });
+      continue;
+    }
+    if (p.roomType === 'arcane_shrine') {
+      const spots = p.spots.containers || [];
+      if (spots[0]) addContainer(spots[0].x, spots[0].y, 'arcane', { vault: p.id, quality: 2 });
+      else addContainer(p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2), 'arcane', { vault: p.id, quality: 2 });
+      continue;
+    }
+    if (p.roomType === 'supply_locker') {
+      const spots = p.spots.containers || [];
+      if (spots[0]) addContainer(spots[0].x, spots[0].y, 'supply', { vault: p.id, quality: 0 });
+      else addContainer(p.x + Math.floor(p.w / 2), p.y + Math.floor(p.h / 2), 'supply', { vault: p.id, quality: 0 });
+      if (spots[1]) addContainer(spots[1].x, spots[1].y, 'ammo');
+      continue;
+    }
     if (p.roomType === 'breach') {
       for (const s of (p.spots.containers || []).slice(0, 1)) addContainer(s.x, s.y, 'breach', { breach: p.id, quality: 1 });
       continue;
@@ -1156,7 +1192,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   const isSmall = (k) => k === 'ammo' || k === 'main_small';
-  const isBig = (k) => k === 'main_big' || k === 'breach' || k === 'vault' || k === 'weapon';
+  const isBig = (k) => k === 'main_big' || k === 'breach' || k === 'vault' || k === 'weapon' || k === 'armory' || k === 'arcane' || k === 'supply';
   const smallCap = C.smallCap ?? 8;
   const bigCap = C.bigCap ?? 8;
   const countSmall = () => containers.filter((c) => isSmall(c.kind)).length;
@@ -1207,6 +1243,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const weaponCandidates = placed.filter((p) => (
     p.roomType !== 'reliquary' && p.roomType !== 'overgrown_armory'
     && p.roomType !== 'vault' && p.roomType !== 'ammo_depot'
+    && p.roomType !== 'armory' && p.roomType !== 'arcane_shrine' && p.roomType !== 'supply_locker'
     && (p.roomType === 'foreman_office' || p.weaponEligible)
   ));
   weaponCandidates.sort((a, b) => (b.roomType === 'foreman_office' ? 1 : 0) - (a.roomType === 'foreman_office' ? 1 : 0));
@@ -1516,7 +1553,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       for (let di = 0; di < p.doors.length; di++) {
         const d = p.doors[di];
         if (!inb(d.wx, d.wy)) continue;
-        if (p.roomType === 'vault' && di === 0) {
+        if ((p.roomType === 'vault' || p.roomType === 'armory' || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') && di === 0) {
           sealDoorwaySpan(d.wx, d.wy, d.dir, T.VAULT_DOOR);
         } else if (p.roomType === 'breach' || p.roomType === 'reliquary') {
           // All breach/reliquary doorway spans stay jammed.
@@ -1539,6 +1576,48 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   sealIsolatedHallCells(grid, W, H, roomMask);
 
   // Hallway passes must not leave walkable gaps beside locked doors.
+  reassertLockedDoors();
+
+  // Hallway sealing can cut extract rooms after the earlier reachability pass.
+  seen = floodFrom(spawns[0][0], spawns[0][1]);
+  for (const e of extracts) {
+    if (inb(e.x, e.y) && seen[idx(e.x, e.y)]) continue;
+    const host = placed.find((p) => e.x >= p.x && e.x < p.x + p.w && e.y >= p.y && e.y < p.y + p.h);
+    if (host) forceConnectRoom(host, seen);
+    seen = floodFrom(spawns[0][0], spawns[0][1]);
+    if (!(inb(e.x, e.y) && seen[idx(e.x, e.y)])) {
+      let nearest = null;
+      let best = Infinity;
+      for (let yy = 0; yy < H; yy++) {
+        for (let xx = 0; xx < W; xx++) {
+          if (!seen[idx(xx, yy)]) continue;
+          const d = (xx - e.x) ** 2 + (yy - e.y) ** 2;
+          if (d < best) { best = d; nearest = [xx, yy]; }
+        }
+      }
+      if (nearest) {
+        // Room walls cannot be opened by hallway carvers; punch a 3-wide extract access path.
+        const steps = Math.max(Math.abs(nearest[0] - e.x), Math.abs(nearest[1] - e.y), 1);
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const cx = Math.round(nearest[0] + (e.x - nearest[0]) * t);
+          const cy = Math.round(nearest[1] + (e.y - nearest[1]) * t);
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              const px = cx + ox;
+              const py = cy + oy;
+              if (!inb(px, py) || px <= 0 || py <= 0 || px >= W - 1 || py >= H - 1) continue;
+              const tile = grid[idx(px, py)];
+              if (tile === T.VAULT_DOOR || tile === T.CRACK || tile === T.WATER || tile === T.VAULT_FLOOR) continue;
+              grid[idx(px, py)] = T.FLOOR;
+            }
+          }
+        }
+      }
+    }
+    if (inb(e.x, e.y)) grid[idx(e.x, e.y)] = T.FLOOR;
+    seen = floodFrom(spawns[0][0], spawns[0][1]);
+  }
   reassertLockedDoors();
   // Keep vault/breach metadata in sync with the final sealed spans (sprites + open/breach clear all tiles).
   for (const v of rooms.vaults) {
@@ -1944,7 +2023,7 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
       if (rng.chance(0.2)) tryPodIn(p);
     }
     const fillers = placed.filter((p) => (
-      !['spawn', 'waypoint', 'heart_tree', 'vault', 'breach', 'boss'].includes(p.roomType)
+      !['spawn', 'waypoint', 'heart_tree', 'vault', 'breach', 'boss', 'armory', 'arcane_shrine', 'supply_locker'].includes(p.roomType)
       && !usedRooms.has(p.id)
     ));
     rng.shuffle(fillers);

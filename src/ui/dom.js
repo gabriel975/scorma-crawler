@@ -194,7 +194,7 @@ export function itemSummary(item) {
 }
 
 export function typeName(d) {
-  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'kit', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page' }[d.type] || d.type;
+  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone', drone_mod: 'drone module', drone_att: 'drone attachment', drone_matt: 'module attachment' }[d.type] || d.type;
 }
 
 export function statLines(item) {
@@ -227,10 +227,10 @@ export function statLines(item) {
   } else if (d.type === 'kit') {
     out.push(['Slots', `${d.slots}`]);
     out.push(['Weight cap', `${d.weightCap} kg`]);
-    out.push(['Max shield', d.maxShieldTier ? TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.maxShieldTier - 1]] : 'none']);
+    out.push(['Max shield', d.maxShieldTier ? (TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'][d.maxShieldTier - 1]] || 'none') : 'none']);
   } else if (d.type === 'shield') {
     out.push(['Capacity', `${d.capacity}`]);
-    out.push(['Requires kit', TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.shieldTier - 1]] + '+']);
+    out.push(['Requires loadout', TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'][d.shieldTier - 1]] + '+']);
   } else if (d.type === 'mod' || d.type === 'rune') {
     for (const [k, v] of Object.entries(d.eff)) out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 ? Math.round(v * 100) + '%' : v)]);
     if (d.modType) out.push(['Fits', d.modType + ' slot']);

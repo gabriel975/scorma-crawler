@@ -86,6 +86,11 @@ export class Hud {
       return;
     }
     const d = ITEMS[item.id];
+    if (!d) {
+      el.appendChild(h('div.wn.muted', item.id));
+      if (bind) el.appendChild(h('div.wbind', bind));
+      return;
+    }
     el.appendChild(h('div.wn', { style: { color: tierCol(d.tier) } }, itemName(item)));
     if (d.type === 'gun') {
       const gs = gunStats(item);
@@ -139,8 +144,10 @@ export class Hud {
       const box = h('div.quick-slot', { cls: it && it.uid === heldUid ? 'held' : '' });
       if (it) {
         const d = ITEMS[it.id];
-        box.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(it) }));
-        if ((it.charges ?? it.qty) > 1) box.appendChild(h('span.qty', String(it.charges ?? it.qty)));
+        if (d) box.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(it) }));
+        const qty = it.hp != null ? Math.ceil(it.hp) : (it.charges ?? it.qty);
+        if (d?.type === 'drone') box.appendChild(h('span.qty', String(qty)));
+        else if ((it.charges ?? it.qty) > 1) box.appendChild(h('span.qty', String(it.charges ?? it.qty)));
       } else {
         box.appendChild(h('span.muted', '·'));
       }

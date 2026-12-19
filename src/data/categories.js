@@ -6,7 +6,7 @@ export const STASH_FILTERS = [
   { id: 'weapons', label: 'Weapons' },
   { id: 'ammo', label: 'Ammo' },
   { id: 'materials', label: 'Materials' },
-  { id: 'kits', label: 'Kits' },
+  { id: 'kits', label: 'Loadouts' },
   { id: 'quickUse', label: 'Quick Use' },
 ];
 
@@ -17,11 +17,15 @@ export const TRADER_SECTIONS = [
   { id: 'tools', label: 'Tools' },
   { id: 'weapons', label: 'Weapons' },
   { id: 'shields', label: 'Shields' },
-  { id: 'kits', label: 'Kits' },
+  { id: 'kits', label: 'Loadouts' },
+  { id: 'materials', label: 'Materials' },
 ];
 
-/** Crafting section order. Gear was split into the later entries. */
-export const CRAFT_CATS = ['Supplies', 'Ammo', 'Kits', 'Mods', 'Shields', 'Weapons', 'Throwables', 'Tools', 'Other'];
+/** Crafting section order. */
+export const CRAFT_CATS = [
+  'Supplies', 'Ammo', 'Loadouts', 'Shields', 'Guns', 'Magic',
+  'Attachments', 'Runes', 'Drones', 'Throwables', 'Tools', 'Keys', 'Other',
+];
 
 /**
  * Canonical category id for an item def.
@@ -38,23 +42,30 @@ export function itemCategory(def) {
     case 'magic': return 'weapons';
     case 'melee':
     case 'tool': return 'tools';
+    case 'drone': return 'drones';
+    case 'drone_mod':
+    case 'drone_att':
+    case 'drone_matt': return 'drones';
     case 'shield': return 'shields';
     case 'kit': return 'kits';
     case 'material': return 'materials';
-    case 'mod':
-    case 'rune': return 'mods';
-    default: return 'other';
+    case 'mod': return 'mods';
+    case 'rune': return 'runes';
+    case 'key': return 'keys';
+    default:
+      if (def.id?.startsWith('drone_')) return 'drones';
+      return 'other';
   }
 }
 
-/** Stash / sell filter match. Melee counts as Weapons; tools sit under Quick Use. */
+/** Stash / sell filter match. Crowbar counts as Weapons; tools/drones sit under Quick Use. */
 export function matchesStashFilter(def, filterId) {
   if (!filterId || filterId === 'all') return true;
   if (!def) return false;
   if (filterId === 'weapons') return def.type === 'gun' || def.type === 'magic' || def.type === 'melee';
   if (filterId === 'quickUse') {
     const cat = itemCategory(def);
-    return cat === 'consumables' || cat === 'throwables' || def.type === 'tool';
+    return cat === 'consumables' || cat === 'throwables' || def.type === 'tool' || def.type === 'drone';
   }
   if (filterId === 'ammo') return itemCategory(def) === 'ammo';
   if (filterId === 'materials') return itemCategory(def) === 'materials';
@@ -65,22 +76,27 @@ export function matchesStashFilter(def, filterId) {
 /** Trader buy-section for a stock item. Mods/runes fold into Weapons (no Mods section on trader). */
 export function traderSection(def) {
   const cat = itemCategory(def);
-  if (cat === 'mods') return 'weapons';
+  if (cat === 'mods' || cat === 'runes') return 'weapons';
   if (TRADER_SECTIONS.some((s) => s.id === cat)) return cat;
   return null;
 }
 
 /** Crafting category for a recipe, from its output item when cat is missing/legacy Gear. */
 export function craftCategoryForRecipe(recipe, outDef) {
-  if (recipe.cat && recipe.cat !== 'Gear') return recipe.cat;
+  const legacy = { Kits: 'Loadouts', Mods: 'Attachments', Weapons: outDef?.type === 'magic' ? 'Magic' : 'Guns', Gear: null };
+  if (recipe.cat && recipe.cat !== 'Gear') return legacy[recipe.cat] || recipe.cat;
   const cat = itemCategory(outDef);
   if (cat === 'shields') return 'Shields';
-  if (cat === 'weapons' || outDef?.type === 'melee') return 'Weapons';
+  if (outDef?.type === 'gun') return 'Guns';
+  if (outDef?.type === 'magic') return 'Magic';
   if (cat === 'throwables') return 'Throwables';
   if (cat === 'tools') return 'Tools';
-  if (cat === 'mods') return 'Mods';
-  if (cat === 'kits') return 'Kits';
+  if (cat === 'mods') return 'Attachments';
+  if (cat === 'runes') return 'Runes';
+  if (cat === 'kits') return 'Loadouts';
   if (cat === 'ammo') return 'Ammo';
   if (cat === 'consumables') return 'Supplies';
+  if (cat === 'drones') return 'Drones';
+  if (cat === 'keys') return 'Keys';
   return 'Other';
 }

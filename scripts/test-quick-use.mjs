@@ -38,13 +38,22 @@ assert.strictEqual(
 // Keys 4–9 path: empty slot → no item
 assert.strictEqual(inv.eq.quick2, null);
 
-// Tier scale: Worn=4 … Mythic=8
-assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_0', 1) }).quickSlotCount(), 4, 'Worn = 4');
-assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_1', 1) }).quickSlotCount(), 5, 'Sturdy = 5');
-assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_2', 1) }).quickSlotCount(), 6, 'Fine = 6');
-assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_3', 1) }).quickSlotCount(), 7, 'Master = 7');
-assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_4', 1) }).quickSlotCount(), 8, 'Mythic = 8');
-assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 9, 'Mythic Heavy = 9');
+const reworkKits = !!(ITEMS.gun_scrap_smg || ITEMS.kit_scout_4?.quickUse === 6);
+if (reworkKits) {
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_0', 1) }).quickSlotCount(), 4, 'Common = 4');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_1', 1) }).quickSlotCount(), 4, 'Uncommon = 4');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_2', 1) }).quickSlotCount(), 5, 'Rare = 5');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_3', 1) }).quickSlotCount(), 5, 'Epic = 5');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_4', 1) }).quickSlotCount(), 6, 'Legendary = 6');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 7, 'Legendary Heavy = 7');
+} else {
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_0', 1) }).quickSlotCount(), 4, 'Worn = 4');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_1', 1) }).quickSlotCount(), 5, 'Sturdy = 5');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_2', 1) }).quickSlotCount(), 6, 'Fine = 6');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_3', 1) }).quickSlotCount(), 7, 'Master = 7');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_scout_4', 1) }).quickSlotCount(), 8, 'Mythic = 8');
+  assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 9, 'Mythic Heavy = 9');
+}
 
 // Safe pocket items must not appear either (scout worn has safe + multiple quick)
 const withSafe = new Inventory({

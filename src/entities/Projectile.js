@@ -6,7 +6,7 @@ import { TILE } from '../config.js';
 export class Projectile {
   constructor(scene, o) {
     this.scene = scene;
-    Object.assign(this, { dmg: 10, element: 'physical', isBullet: true, ap: 0, knock: 50, team: 0, enemyOwned: false, pierceWalls: false, explosive: 0, burn: 0, slow: 0, homing: 0, crit: false, pierce: 0, life: 0, tint: null, scale: 1, gravityDrop: false }, o);
+    Object.assign(this, { dmg: 10, element: 'physical', isBullet: true, ap: 0, knock: 50, team: 0, enemyOwned: false, pierceWalls: false, explosive: 0, burn: 0, slow: 0, homing: 0, crit: false, pierce: 0, life: 0, tint: null, scale: 1, gravityDrop: false, bounces: 0, pull: 0 }, o);
     this.vx = Math.cos(o.angle) * o.speed;
     this.vy = Math.sin(o.angle) * o.speed;
     this.traveled = 0;
@@ -21,8 +21,9 @@ export class Projectile {
   update(dt) {
     if (this.dead) return;
     const s = this.scene;
-    if (this.homing && this.targetPlayer && !this.targetPlayer.dead) {
-      const want = Math.atan2(this.targetPlayer.y - this.y, this.targetPlayer.x - this.x);
+    const homingTarget = (this.seekEnemy && !this.seekEnemy.dead) ? this.seekEnemy : (this.homing && this.targetPlayer && !this.targetPlayer.dead ? this.targetPlayer : null);
+    if (this.homing && homingTarget) {
+      const want = Math.atan2(homingTarget.y - this.y, homingTarget.x - this.x);
       const cur = Math.atan2(this.vy, this.vx);
       let d = want - cur;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -33,10 +34,12 @@ export class Projectile {
       this.vy = Math.sin(cur + turn) * spd;
       this.sprite.setRotation(cur + turn);
     }
-    const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vy) * dt) / 6));
+    const slow = this.scene.chronoSlowAt ? this.scene.chronoSlowAt(this.x, this.y) : 1;
+    this.vx *= 1; this.vy *= 1;
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.vx, this.vy) * dt * slow) / 6));
     for (let i = 0; i < steps && !this.dead; i++) {
-      const nx = this.x + (this.vx * dt) / steps;
-      const ny = this.y + (this.vy * dt) / steps;
+      const nx = this.x + (this.vx * dt * slow) / steps;
+      const ny = this.y + (this.vy * dt * slow) / steps;
       this.traveled += Math.hypot(nx - this.x, ny - this.y);
       if (!this.pierceWalls && s.solidAt(Math.floor(nx / TILE), Math.floor(ny / TILE))) {
         this.onWall(nx, ny);
@@ -91,6 +94,7 @@ export class Projectile {
     const s = this.scene;
     const me = s.me;
     if (!me || me.dead || me.extracted || me.invuln > 0) return;
+    if (me.aegisWall > 0) { this.kill(); return; }
     const r = 6 + this.radius;
     if ((me.x - this.x) ** 2 + (me.y - this.y) ** 2 > r * r) return;
     me.takeDamage(this.dmg, { element: this.element, kx: this.vx * 0.3, ky: this.vy * 0.3, source: 'enemy' });
@@ -108,9 +112,36 @@ export class Projectile {
     s.damageEnemy(e, {
       amount: this.dmg, element: this.element, isBullet: this.isBullet, ap: this.ap, knock: this.knock, angle, from: this.owner, crit: this.crit, burn: this.burn, slow: this.slow,
     });
+    if (this.pull) {
+      const owner = this.owner === s.myId ? s.me : s.remote.get(this.owner);
+      if (owner) {
+        const a = Math.atan2(owner.y - e.y, owner.x - e.x);
+        e.knockVx = Math.cos(a) * this.pull;
+        e.knockVy = Math.sin(a) * this.pull;
+        e.sprite.body.velocity.x += e.knockVx;
+        e.sprite.body.velocity.y += e.knockVy;
+      }
+    }
   }
 
   onWall(x, y) {
+    if (this.bounces > 0 && !this.explosive) {
+      this.bounces--;
+      const tx = Math.floor(x / TILE);
+      const ty = Math.floor(y / TILE);
+      const hitX = this.scene.solidAt(tx, Math.floor(this.y / TILE));
+      const hitY = this.scene.solidAt(Math.floor(this.x / TILE), ty);
+      if (hitX) this.vx *= -1;
+      if (hitY) this.vy *= -1;
+      if (!hitX && !hitY) { this.vx *= -1; this.vy *= -1; }
+      const spd = Math.hypot(this.vx, this.vy);
+      this.sprite.setRotation(Math.atan2(this.vy, this.vx));
+      this.x += Math.sign(this.vx) * 2;
+      this.y += Math.sign(this.vy) * 2;
+      this.hitSet.clear();
+      void spd;
+      return;
+    }
     if (this.explosive) {
       this.scene.explode(this.x, this.y, this.explosive, this.dmg, this.owner, this.element);
     } else if (!this.enemyOwned) this.scene.fx.spark(this.x, this.y);
