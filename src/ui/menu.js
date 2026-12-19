@@ -46,7 +46,7 @@ export function showHelp(onClose) {
     h('h3.mt', 'Noise, light and sight'),
     h('p.small', 'Fog of war hides unexplored tiles; your light reveals what you can see. Sprinting, shooting, casting and forcing doors make noise rings that draw enemies. Your torch helps you see, but enemies see the glow too.'),
     h('h3.mt', 'Shields'),
-    h('p.small', 'Shields absorb damage first and never regenerate: refill them with shield cells from the quick-use wheel. Your kit decides how strong a shield you can wear.'),
+    h('p.small', 'Shields absorb damage first and never regenerate: refill them with shield cells from the quick-use wheel. Your Loadout decides how strong a shield you can wear.'),
   );
   modal('How to Play', [body], [['Close', onClose]]);
 }

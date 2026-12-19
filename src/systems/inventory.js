@@ -4,14 +4,14 @@ export const WEAPON_SLOTS = ['weapon1', 'weapon2', 'weapon3'];
 export const QUICK_SLOTS = [
   'quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6', 'quick7', 'quick8', 'quick9',
 ];
-export const SAFE_SLOTS = ['safe1', 'safe2'];
+export const SAFE_SLOTS = ['safe1', 'safe2', 'safe3'];
 export const EQUIP_SLOTS = [...WEAPON_SLOTS, 'kit', 'shield', ...QUICK_SLOTS, ...SAFE_SLOTS];
 
 export const SLOT_NAMES = {
   weapon1: 'Weapon 1',
   weapon2: 'Weapon 2',
   weapon3: 'Weapon 3',
-  kit: 'Kit',
+  kit: 'Loadout',
   shield: 'Shield',
   quick1: 'Quick 1',
   quick2: 'Quick 2',
@@ -24,7 +24,26 @@ export const SLOT_NAMES = {
   quick9: 'Quick 9',
   safe1: 'Safe 1',
   safe2: 'Safe 2',
+  safe3: 'Special',
 };
+
+const FREE_LOADOUT = {
+  id: 'kit_basic',
+  type: 'kit',
+  kitType: 'basic',
+  name: 'Free Loadout',
+  slots: 6,
+  weightCap: 12,
+  maxShieldTier: 0,
+  quickUse: 3,
+  quickUseBonus: 0,
+  safeSlots: 0,
+  bonus: {},
+};
+
+const TIER_QUICK = [4, 4, 5, 5, 6];
+const TIER_SAFE = [1, 1, 1, 2, 2];
+const TIER_SLOTS = [8, 10, 12, 14, 16];
 
 /** Stable virtual crowbar — always available, never in loadout/stash. */
 export function crowbarItem() {
@@ -33,7 +52,7 @@ export function crowbarItem() {
 
 export function isQuickUseItem(item) {
   const d = itemDef(item);
-  return !!(d && (d.type === 'consumable' || d.type === 'tool'));
+  return !!(d && (d.type === 'consumable' || d.type === 'tool' || d.type === 'drone'));
 }
 
 export function isWeaponItem(item) {
@@ -53,13 +72,34 @@ export function isWeaponSlot(slot) {
   return WEAPON_SLOTS.includes(slot);
 }
 
-export function slotAccepts(slot, item) {
+export function maxShieldTierOf(kit) {
+  if (!kit) return FREE_LOADOUT.maxShieldTier;
+  if (kit.maxShieldTier != null) return kit.maxShieldTier;
+  if (kit.maxShieldTiers != null) return kit.maxShieldTiers;
+  if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 0;
+  if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 6;
+  return (Number(kit.kitTierIndex) || 0) + 1;
+}
+
+export function shieldFitsLoadout(shieldItem, kit) {
+  const d = itemDef(shieldItem);
+  if (!d || d.type !== 'shield') return false;
+  const max = maxShieldTierOf(kit);
+  const tier = d.shieldTier != null ? d.shieldTier : 1;
+  return tier <= max;
+}
+
+export function slotAccepts(slot, item, kit = null) {
   const d = itemDef(item);
   if (!d) return false;
   if (d.id === CROWBAR_ID) return false; // crowbar is fixed gear, never equipped
   if (isWeaponSlot(slot)) return d.type === 'gun' || d.type === 'magic';
   if (slot === 'kit') return d.type === 'kit';
-  if (slot === 'shield') return d.type === 'shield';
+  if (slot === 'shield') {
+    if (d.type !== 'shield') return false;
+    if (kit) return shieldFitsLoadout(item, kit);
+    return true;
+  }
   if (isQuickSlot(slot)) return isQuickUseItem(item);
   if (isSafeSlot(slot)) return true; // any item
   return false;
@@ -69,19 +109,39 @@ function cloneItem(i) {
   return i ? { ...i } : null;
 }
 
+function isFreeLoadout(kit) {
+  return !kit || kit.kitType === 'basic' || kit.id === 'kit_basic';
+}
+
 function kitQuickBase(kit) {
-  // Pockets: 3. Worn…Mythic: 4…8. Heavy adds +1 via quickUseBonus (cap 9).
-  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 3;
+  if (isFreeLoadout(kit)) return kit?.quickUse != null ? kit.quickUse : 3;
+  if (kit.quickUse != null) return kit.quickUse;
+  if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 7;
   const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
-  return 4 + tierIdx;
+  return TIER_QUICK[tierIdx];
 }
 
 function kitSafeBase(kit) {
-  // Equipped Pockets / Free Kit kit_basic: 0. Real kits: Worn–Fine 1, Master–Mythic 2.
-  // (Naked runs with no kit equipped are handled in Inventory.safeSlotCount — 1 slot.)
-  if (!kit || kit.kitType === 'basic' || kit.id === 'kit_basic') return 0;
+  if (isFreeLoadout(kit)) return kit?.safeSlots != null ? kit.safeSlots : 0;
+  if (kit.safeSlots != null) return kit.safeSlots;
+  if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 3;
   const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
-  return tierIdx >= 3 ? 2 : 1;
+  return TIER_SAFE[tierIdx];
+}
+
+function kitSlotBase(kit) {
+  if (!kit) return NAKED_BAG_SLOTS ?? 10;
+  if (kit.slots != null) return kit.slots;
+  if (isFreeLoadout(kit)) return 6;
+  if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 18;
+  const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
+  return TIER_SLOTS[tierIdx];
+}
+
+function resolveKitDef(id) {
+  if (id && ITEMS[id]) return ITEMS[id];
+  if (ITEMS.kit_basic) return ITEMS.kit_basic;
+  return FREE_LOADOUT;
 }
 
 // Inventory used both for the loadout (stash screen) and during a raid.
@@ -91,7 +151,6 @@ export class Inventory {
     this.eq = {};
     for (const s of EQUIP_SLOTS) this.eq[s] = data[s] ? { ...data[s] } : null;
     this.bonus = bonus; // { slots, weight } from attributes
-    // Accept legacy packed bags (no nulls) and expand to fixed slots.
     const raw = (data.bag || []).map((i) => (i ? { ...i } : null));
     this.bag = raw;
     this.ensureBagSlots();
@@ -99,36 +158,34 @@ export class Inventory {
   }
 
   kitDef() {
-    return this.eq.kit ? ITEMS[this.eq.kit.id] : ITEMS.kit_basic;
+    return this.eq.kit ? resolveKitDef(this.eq.kit.id) : resolveKitDef('kit_basic');
   }
 
-  /** Quick-use slots granted by current kit (3–9). */
+  /** Quick-use slots granted by current loadout (3–9). */
   quickSlotCount() {
     const kit = this.kitDef();
-    const base = kit.quickUse != null ? kit.quickUse : kitQuickBase(kit);
+    const base = kitQuickBase(kit);
     const bonus = kit.quickUseBonus != null ? kit.quickUseBonus : 0;
     return Math.max(0, Math.min(QUICK_SLOTS.length, base + bonus));
   }
 
-  /** True if any loadout item is Free Kit loaner gear. */
+  /** True if any loadout item is Free Loadout loaner gear. */
   hasLoaner() {
     return this.allItems().some((i) => i?.loaner);
   }
 
   /**
-   * Safe-pocket slots (0–2).
-   * - Free Kit / any loaner gear: 0 (tradeoff for starter gear)
+   * Safe-pocket slots (0–3).
+   * - Free Loadout / any loaner gear: 0
    * - No kit equipped (naked run): 1
-   * - Equipped real kits: Worn/Sturdy/Fine = 1, Master/Mythic = 2
-   * - Equipped Pockets (kit_basic): 0
+   * - Equipped loadouts: Common–Rare 1, Epic–Legendary 2, Special 3
    */
   safeSlotCount() {
     if (this.hasLoaner()) return 0;
     if (!this.eq.kit) return 1;
-    const kit = ITEMS[this.eq.kit.id] || this.kitDef();
-    if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 0;
-    if (kit.safeSlots != null) return Math.max(0, Math.min(SAFE_SLOTS.length, kit.safeSlots));
-    return kitSafeBase(kit);
+    const kit = resolveKitDef(this.eq.kit.id);
+    if (isFreeLoadout(kit)) return 0;
+    return Math.max(0, Math.min(SAFE_SLOTS.length, kitSafeBase(kit)));
   }
 
   activeQuickSlots() {
@@ -168,7 +225,6 @@ export class Inventory {
     const n = this.slots();
     const sparse = this.bag.some((x) => x == null);
     if (!sparse) {
-      // Legacy packed bag: items occupy the leading slots.
       const items = this.bag.filter(Boolean);
       this.bag = Array.from({ length: n }, (_, i) => (i < items.length ? cloneItem(items[i]) : null));
       return;
@@ -194,7 +250,6 @@ export class Inventory {
   }
 
   serialize() {
-    // Persist slot order including empty slots (nulls trimmed only at the end for compactness).
     const bag = this.bag.map((i) => (i ? { ...i } : null));
     while (bag.length && bag[bag.length - 1] == null) bag.pop();
     const out = { bag };
@@ -205,23 +260,39 @@ export class Inventory {
   /**
    * In-raid / loadout bag capacity.
    * - No kit equipped (naked): NAKED_BAG_SLOTS (10)
-   * - Free Kit / kit_basic: 8
-   * - Real kits: kit def slots (12+ by tier; Heavy adds more)
+   * - Free Loadout / kit_basic: 6
+   * - Tiered loadouts: 8/10/12/14/16 (+ Heavy extras)
    * Skill-tree `slots` bonuses stack on top via this.bonus.slots.
    */
   slots() {
-    const base = this.eq.kit ? this.kitDef().slots : NAKED_BAG_SLOTS;
+    const base = this.eq.kit ? kitSlotBase(this.kitDef()) : (NAKED_BAG_SLOTS ?? 10);
     return base + (this.bonus.slots || 0);
   }
 
   weightCap() {
-    return this.kitDef().weightCap + (this.bonus.weight || 0);
+    const kit = this.kitDef();
+    const cap = kit.weightCap != null ? kit.weightCap : 12;
+    return cap + (this.bonus.weight || 0);
+  }
+
+  ammoWeightMul() {
+    const b = this.kitDef()?.bonus || {};
+    const cut = b.ammoWeight != null ? b.ammoWeight : (b.ammoWeightCut != null ? b.ammoWeightCut : 0);
+    return Math.max(0.2, 1 - Math.max(0, cut));
+  }
+
+  itemCarryWeight(item) {
+    if (!item) return 0;
+    const d = itemDef(item);
+    let w = itemWeight(item);
+    if (d?.type === 'ammo') w *= this.ammoWeightMul();
+    return w;
   }
 
   totalWeight() {
     let w = 0;
-    for (const s of EQUIP_SLOTS) if (this.eq[s]) w += itemWeight(this.eq[s]);
-    for (const i of this.bag) if (i) w += itemWeight(i);
+    for (const s of EQUIP_SLOTS) if (this.eq[s]) w += this.itemCarryWeight(this.eq[s]);
+    for (const i of this.bag) if (i) w += this.itemCarryWeight(i);
     return w;
   }
 
@@ -256,6 +327,14 @@ export class Inventory {
     return false;
   }
 
+  equippedDrone() {
+    for (const s of this.activeQuickSlots()) {
+      const it = this.eq[s];
+      if (it && ITEMS[it.id]?.type === 'drone') return { item: it, slot: s };
+    }
+    return null;
+  }
+
   find(uid) {
     for (const s of EQUIP_SLOTS) if (this.eq[s]?.uid === uid) return { item: this.eq[s], where: s };
     const i = this.bag.findIndex((b) => b && b.uid === uid);
@@ -271,7 +350,6 @@ export class Inventory {
     return n;
   }
 
-  // Adds an item, merging into stacks. Returns the number of units that did NOT fit.
   add(item) {
     this.ensureBagSlots();
     const d = itemDef(item);
@@ -293,7 +371,9 @@ export class Inventory {
       if (free < 0) break;
       const take = Math.min(max, left);
       const copy = { ...item, qty: take };
-      if (left !== item.qty || this.bag.some((b) => b && b.uid === copy.uid)) copy.uid = makeItem(item.id).uid;
+      if (left !== item.qty || this.bag.some((b) => b && b.uid === copy.uid)) {
+        try { copy.uid = makeItem(item.id).uid; } catch (_) { copy.uid = item.uid + '_' + Math.random().toString(36).slice(2, 6); }
+      }
       this.bag[free] = copy;
       left -= take;
     }
@@ -303,6 +383,7 @@ export class Inventory {
   canFit(item) {
     this.ensureBagSlots();
     const d = itemDef(item);
+    if (!d) return false;
     const max = d.stack || 1;
     if (this.firstFreeBagSlot() >= 0) return true;
     if (max > 1) {
@@ -323,7 +404,11 @@ export class Inventory {
         return it;
       }
       it.qty -= qty;
-      return { ...it, qty, uid: makeItem(it.id).uid };
+      try {
+        return { ...it, qty, uid: makeItem(it.id).uid };
+      } catch (_) {
+        return { ...it, qty, uid: it.uid + '_s' };
+      }
     }
     const it = this.eq[f.where];
     if (qty >= it.qty) {
@@ -331,10 +416,13 @@ export class Inventory {
       return it;
     }
     it.qty -= qty;
-    return { ...it, qty, uid: makeItem(it.id).uid };
+    try {
+      return { ...it, qty, uid: makeItem(it.id).uid };
+    } catch (_) {
+      return { ...it, qty, uid: it.uid + '_s' };
+    }
   }
 
-  /** Move or swap bag slots. Empty target = move; occupied = swap. */
   moveBag(fromIndex, toIndex) {
     this.ensureBagSlots();
     const n = this.slots();
@@ -347,7 +435,6 @@ export class Inventory {
     return true;
   }
 
-  // Consume `qty` of item id from bag, then quick-use, then safe. Returns true if enough existed.
   consume(id, qty = 1) {
     if (this.countOf(id) < qty) return false;
     let left = qty;
@@ -400,25 +487,29 @@ export class Inventory {
     return qty - left;
   }
 
-  // Equip from bag into a slot; swaps the previous occupant back into the bag.
   equip(uid, slot) {
     this.ensureBagSlots();
     if (isQuickSlot(slot) && !this.activeQuickSlots().includes(slot)) return false;
     if (isSafeSlot(slot) && !this.activeSafeSlots().includes(slot)) return false;
     const f = this.find(uid);
-    if (!f || !slotAccepts(slot, f.item)) return false;
+    if (!f || !slotAccepts(slot, f.item, this.kitDef())) return false;
     if (f.where === slot) return true;
+    if (slot === 'shield' && !shieldFitsLoadout(f.item, this.kitDef())) return false;
+    if (isQuickSlot(slot) && ITEMS[f.item.id]?.type === 'drone') {
+      const existing = this.equippedDrone();
+      if (existing && existing.item.uid !== f.item.uid) return false;
+    }
     const item = f.item;
     if (f.where === 'bag') this.bag[f.index] = null;
     else this.eq[f.where] = null;
     const prev = this.eq[slot];
     this.eq[slot] = item;
     if (prev) {
-      if (f.where !== 'bag' && slotAccepts(f.where, prev)) this.eq[f.where] = prev;
+      if (f.where !== 'bag' && slotAccepts(f.where, prev, this.kitDef())) this.eq[f.where] = prev;
       else {
         const free = this.firstFreeBagSlot();
         if (free >= 0) this.bag[free] = prev;
-        else this.bag.push(prev); // should not happen if slots checked
+        else this.bag.push(prev);
       }
     }
     return true;
@@ -435,10 +526,6 @@ export class Inventory {
     return true;
   }
 
-  /**
-   * Active quick-use slots for the Q wheel / HUD — one entry per slot.
-   * Empty slots are `null` (shown empty); bag/safe items are never included.
-   */
   consumables() {
     return this.activeQuickSlots().map((s) => this.eq[s] || null);
   }

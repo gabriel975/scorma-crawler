@@ -13,7 +13,7 @@ await page.goto(base, { waitUntil: 'networkidle' });
 
 await page.evaluate(() => {
   const stash = [
-    { id: 'gun_pistol_0', qty: 1 },
+    { id: 'gun_scrap_smg', qty: 1 },
     { id: 'ammo_light', qty: 80 },
     { id: 'melee_crowbar', qty: 1 },
     { id: 'kit_basic', qty: 1 },
@@ -29,7 +29,7 @@ await page.evaluate(() => {
     attrNodes: ['core'],
     stash,
     loadout: {
-      primary: { uid: 'eq0', id: 'gun_pistol_0', qty: 1 },
+      primary: { uid: 'eq0', id: 'gun_scrap_smg', qty: 1 },
       secondary: null,
       melee: { uid: 'eq1', id: 'melee_crowbar', qty: 1 },
       kit: { uid: 'eq2', id: 'kit_basic', qty: 1 },

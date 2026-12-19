@@ -24,7 +24,7 @@ await page.evaluate(() => {
     attrNodes: ['core'],
     stash: [],
     loadout: {
-      weapon1: { uid: 'w1', id: 'gun_pistol_0', qty: 1 },
+      weapon1: { uid: 'w1', id: 'gun_scrap_smg', qty: 1 },
       weapon2: null, weapon3: null,
       kit: { uid: 'k1', id: 'kit_scout_0', qty: 1 },
       shield: null,

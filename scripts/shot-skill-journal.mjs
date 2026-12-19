@@ -13,7 +13,7 @@ await page.goto(base, { waitUntil: 'networkidle' });
 
 await page.evaluate(() => {
   const stash = [
-    { id: 'gun_pistol_0', qty: 1 },
+    { id: 'gun_scrap_smg', qty: 1 },
     { id: 'ammo_light', qty: 40 },
     { id: 'melee_crowbar', qty: 1 },
     { id: 'kit_basic', qty: 1 },

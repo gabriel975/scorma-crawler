@@ -12,6 +12,7 @@ import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS } from '../systems/inve
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
 import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
+import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../systems/keys.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
@@ -43,7 +44,10 @@ const CONT_TEX = {
   weapon: 'cont_weapon',
   crate: 'cont_main_small',
   chest: 'cont_main_big',
-  chest_locked: 'cont_vault',
+  chest_locked: 'cont_main_big',
+  armory: 'cont_weapon',
+  arcane: 'cont_vault',
+  supply: 'cont_main_big',
 };
 const SEAL_GLYPHS = ['△', '○', '◇'];
 const QUICK_CONT = new Set(['ammo', 'main_small', 'crate']);
@@ -149,6 +153,8 @@ export default class RaidScene extends Phaser.Scene {
     this.nextPortal = Infinity;
     this.hatchOpenUntil = 0;
     this.altarUsed = false;
+    this.chronoZones = [];
+    this.spellWalls = [];
     this.quest = createQuestState(this.level, this.biome);
     this.nextSpawn = RULES.raid.firstSpawnAt;
     this.nextCavein = 0;
@@ -400,7 +406,7 @@ export default class RaidScene extends Phaser.Scene {
     const jitter = this.roster.filter((r) => r.team === me.team).indexOf(me);
     const x = sp[0] * TILE + 8 + (jitter % 2) * 14 - 7;
     const y = sp[1] * TILE + 8 + Math.floor(jitter / 2) * 14 - 7;
-    // Free Kit / loaner gear disables Safe Pocket; naked (no kit) keeps 1 slot via inv.safeSlotCount().
+    // Free Loadout / loaner gear disables Safe Pocket; naked (no loadout) keeps 1 slot via inv.safeSlotCount().
     this.me = new Player(this, {
       id: me.id, name: me.name, team: me.team, x, y, inv, stats,
       noSafePocket: inv.hasLoaner?.() ?? inv.allItems().some((i) => i.loaner),
@@ -1398,151 +1404,258 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   // ================================================================ spells
+  spellAimPoint(p, ms, aimX, aimY) {
+    let zx = aimX;
+    let zy = aimY;
+    const dist = Math.hypot(aimX - p.x, aimY - p.y);
+    const range = ms.range || 160;
+    if (dist > range) {
+      zx = p.x + ((aimX - p.x) / dist) * range;
+      zy = p.y + ((aimY - p.y) / dist) * range;
+    }
+    if (!this.los(p.x, p.y, zx, zy)) {
+      zx = p.x;
+      zy = p.y;
+    }
+    return { x: zx, y: zy };
+  }
+
+  nearestEnemyFrom(x, y, range, aim = null, cone = null) {
+    let best = null;
+    let bestD = range;
+    for (const e of this.enemies.values()) {
+      if (e.dead) continue;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > bestD) continue;
+      if (aim != null && cone != null) {
+        let da = Math.atan2(dy, dx) - aim;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        if (Math.abs(da) > cone) continue;
+      }
+      if (!this.los(x, y, e.x, e.y)) continue;
+      bestD = dist;
+      best = e;
+    }
+    return best;
+  }
+
+  chronoSlowAt(x, y) {
+    for (const z of this.chronoZones || []) {
+      if (z.t > 0 && Math.hypot(x - z.x, y - z.y) < z.r) return 0.5;
+    }
+    return 1;
+  }
+
   castSpell(p, w, d, ms, aimX, aimY) {
     const stats = p.stats;
-    const dmg = Math.round(ms.dmg * stats.spellMul);
+    const dmg = Math.round((ms.dmg || 0) * stats.spellMul);
     const aim = p.aim;
-    switch (d.school) {
-      case 'storm': {
-        sfx.play('lightning');
-        const chainN = Math.round(ms.chain + ms.echo);
-        const pts = [[p.x, p.y]];
-        const hitList = [];
-        let cur = { x: p.x, y: p.y };
-        let first = true;
-        for (let i = 0; i < chainN; i++) {
-          let best = null;
-          let bestD = Infinity;
-          for (const e of this.enemies.values()) {
-            if (e.dead || hitList.includes(e)) continue;
-            const dx = e.x - cur.x;
-            const dy = e.y - cur.y;
-            const dist = Math.hypot(dx, dy);
-            const maxD = first ? ms.range : 80;
-            if (dist > maxD) continue;
-            if (first) {
-              let da = Math.atan2(dy, dx) - aim;
-              while (da > Math.PI) da -= Math.PI * 2;
-              while (da < -Math.PI) da += Math.PI * 2;
-              if (Math.abs(da) > 0.45) continue;
-            }
-            if (!this.los(cur.x, cur.y, e.x, e.y)) continue;
-            if (dist < bestD) {
-              bestD = dist;
-              best = e;
-            }
-          }
-          if (!best) break;
-          hitList.push(best);
-          pts.push([best.x, best.y]);
-          cur = best;
-          first = false;
+    const spell = d.spell || d.school;
+    const ox = p.x + Math.cos(aim) * 8;
+    const oy = p.y + 3 + Math.sin(aim) * 8;
+    switch (spell) {
+      case 'firebolt': {
+        sfx.play('fire');
+        this.spawnProjectile({ x: ox, y: oy, angle: aim, speed: 340, range: ms.range || 200, dmg, element: 'fire', isBullet: false, ap: 0.15, knock: 25, owner: p.id, team: p.team, texture: 'fireball', burn: 1.6, radius: 4, light: true });
+        this.addLight(ox, oy, 40, 0.2);
+        break;
+      }
+      case 'gust': {
+        sfx.play('blink');
+        for (const e of this.enemies.values()) {
+          if (e.dead) continue;
+          const dist = Math.hypot(e.x - p.x, e.y - p.y);
+          if (dist > (ms.range || 120)) continue;
+          let da = Math.atan2(e.y - p.y, e.x - p.x) - aim;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          if (Math.abs(da) > 0.7) continue;
+          this.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock: 240, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id, slow: 1, status: true });
+          e.slow = Math.max(e.slow, 3);
+          e.slowMul = 0.65;
         }
-        if (!hitList.length) pts.push([p.x + Math.cos(aim) * ms.range * 0.6, p.y + Math.sin(aim) * ms.range * 0.6]);
+        this.fx.particles(ox, oy, { count: 10, color: 0xcfe8ff, speed: 80, life: 280 });
+        break;
+      }
+      case 'bog': {
+        sfx.play('nature');
+        const pt = this.spellAimPoint(p, ms, aimX, aimY);
+        this.zones.push({ id: 'bog' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 50, t: ms.duration || 4, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.4, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 50) * 2) / 24).setTint(0x6b8c3a).setAlpha(0.75), tick: 0 });
+        break;
+      }
+      case 'fireball': {
+        sfx.play('fire');
+        this.spawnProjectile({ x: ox, y: oy, angle: aim, speed: 280, range: ms.range || 200, dmg, element: 'fire', isBullet: false, ap: 0.2, knock: 50, owner: p.id, team: p.team, texture: 'fireball', explosive: ms.radius || 36, burn: 2, radius: 5, light: true });
+        break;
+      }
+      case 'arc_bolt': {
+        sfx.play('lightning');
+        const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 220, aim, 0.5);
+        const pts = [[p.x, p.y]];
+        if (tgt) {
+          pts.push([tgt.x, tgt.y]);
+          this.damageEnemy(tgt, { amount: dmg, element: 'lightning', isBullet: false, ap: 1, knock: 30, angle: Math.atan2(tgt.y - p.y, tgt.x - p.x), from: p.id });
+        } else pts.push([p.x + Math.cos(aim) * (ms.range || 220) * 0.6, p.y + Math.sin(aim) * (ms.range || 220) * 0.6]);
         this.fx.lightning(pts);
-        this.bc({ t: 'ev', k: 'lightning', pts });
-        if (!this.isAuthority && this.net) this.net.send({ t: 'interact', kind: 'lightning', pts });
-        hitList.forEach((e, i) => this.damageEnemy(e, { amount: Math.round(dmg * [1, 0.75, 0.55, 0.45][Math.min(3, i)]), element: 'lightning', isBullet: false, ap: 1, knock: 40, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id, stun: ms.stun }));
         this.addLight(p.x, p.y, 70, 0.15);
         break;
       }
-      case 'ember': {
-        sfx.play('fire');
-        for (let i = 0; i < 6; i++) {
-          const a = aim + ((Math.random() - 0.5) * ms.cone * Math.PI) / 180;
-          const pr = this.spawnProjectile({ x: p.x + Math.cos(aim) * 8, y: p.y + 3 + Math.sin(aim) * 8, angle: a, speed: 150 + Math.random() * 60, range: ms.range * (0.6 + Math.random() * 0.5), dmg, element: 'fire', isBullet: false, ap: 0.3, knock: 15, owner: p.id, team: p.team, texture: 'fireball', burn: ms.burn, pierce: 1, radius: 5, light: true });
-          pr.leaveBurn = i < 2;
-        }
-        this.addLight(p.x + Math.cos(aim) * 30, p.y + Math.sin(aim) * 30, 60, 0.4);
-        break;
-      }
-      case 'rime': {
-        sfx.play('ice');
-        for (let i = -1; i <= 1; i++) this.spawnProjectile({ x: p.x, y: p.y + 3, angle: aim + i * 0.12, speed: 300, range: ms.range, dmg, element: 'ice', isBullet: false, ap: 0.2, knock: 30, owner: p.id, team: p.team, texture: 'iceshard', slow: ms.slow, radius: 3 });
-        break;
-      }
-      case 'void': {
-        sfx.play('void');
-        this.spawnProjectile({ x: p.x, y: p.y + 3, angle: aim, speed: 260, range: ms.range, dmg, element: 'void', isBullet: false, ap: 1, knock: 90, owner: p.id, team: p.team, texture: 'voidbolt', pierceWalls: true, pierce: 3, radius: 5, scale: 1.3 });
-        this.fx.shake(0.005, 120);
-        break;
-      }
-      case 'tremor': {
-        sfx.play('earth');
-        this.fx.shake(0.01, 200);
-        const cx = p.x + Math.cos(aim) * 30;
-        const cy = p.y + Math.sin(aim) * 30;
+      case 'aegis': {
+        sfx.play('cell');
+        p.aegisWall = 1;
+        const cx = p.x + Math.cos(aim) * 28;
+        const cy = p.y + Math.sin(aim) * 28;
         const px = -Math.sin(aim);
         const py = Math.cos(aim);
         const cells = [];
         for (let i = -1; i <= 1; i++) {
           const tx = Math.floor((cx + px * i * TILE) / TILE);
           const ty = Math.floor((cy + py * i * TILE) / TILE);
-          if (this.passable(tx, ty) && Math.hypot(tx * TILE + 8 - p.x, ty * TILE + 8 - p.y) > 12) cells.push([tx, ty]);
+          if (this.passable(tx, ty)) cells.push([tx, ty]);
         }
-        this.req('wall', { cells, ttl: ms.wallTime }, () => this.raiseWall(cells, ms.wallTime));
+        this.raiseWall(cells, 1);
+        break;
+      }
+      case 'mire': {
+        sfx.play('nature');
+        const pt = this.spellAimPoint(p, ms, aimX, aimY);
+        this.zones.push({ id: 'mire' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 45, t: ms.duration || 3, heal: 0, root: 0, team: p.team, owner: p.id, dmg: Math.round((ms.dot || 6) * stats.spellMul), poison: true, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 45) * 2) / 24).setTint(0x7dce6b).setAlpha(0.8), tick: 0 });
+        break;
+      }
+      case 'jolt': {
+        sfx.play('lightning');
+        const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 185, aim, 0.55);
+        if (tgt) {
+          this.fx.lightning([[p.x, p.y], [tgt.x, tgt.y]]);
+          this.damageEnemy(tgt, { amount: dmg || 12, element: 'lightning', isBullet: false, ap: 1, knock: 20, angle: Math.atan2(tgt.y - p.y, tgt.x - p.x), from: p.id, stun: ms.stun || 0.8 });
+        }
+        break;
+      }
+      case 'shatter': {
+        sfx.play('ice');
+        p.shatterWard = 4;
+        this.fx.ring(p.x, p.y, 16, 0xa8e8ff, 400, 0.9);
+        break;
+      }
+      case 'siphon': {
+        sfx.play('void');
+        const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 140, aim, 0.6);
+        if (tgt) {
+          const total = dmg || 28;
+          this.damageEnemy(tgt, { amount: total, element: 'arcane', isBullet: false, ap: 0.4, knock: 10, angle: Math.atan2(tgt.y - p.y, tgt.x - p.x), from: p.id });
+          p.heal(ms.heal || 18);
+          this.fx.lightning([[tgt.x, tgt.y], [p.x, p.y]]);
+        }
+        break;
+      }
+      case 'seeker': {
+        sfx.play('void');
+        const pr = this.spawnProjectile({ x: ox, y: oy, angle: aim, speed: 140, range: ms.range || 220, dmg, element: 'arcane', isBullet: false, ap: 0.3, knock: 40, owner: p.id, team: p.team, texture: 'voidbolt', homing: 1.4, radius: 5, scale: 1.2 });
+        const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 220);
+        if (tgt) pr.seekEnemy = tgt;
+        break;
+      }
+      case 'nova': {
+        sfx.play('earth');
+        this.fx.ring(p.x, p.y, ms.radius || 75, 0xff7ad9, 380, 0.9);
         for (const e of this.enemies.values()) {
           if (e.dead) continue;
-          const d = Math.hypot(e.x - p.x, e.y - p.y);
-          if (d > ms.range) continue;
-          let da = Math.atan2(e.y - p.y, e.x - p.x) - aim;
-          while (da > Math.PI) da -= Math.PI * 2;
-          while (da < -Math.PI) da += Math.PI * 2;
-          if (Math.abs(da) > 1.1) continue;
-          this.damageEnemy(e, { amount: dmg, element: 'earth', isBullet: false, ap: 0.5, knock: ms.knock, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id });
+          if (Math.hypot(e.x - p.x, e.y - p.y) > (ms.radius || 75)) continue;
+          this.damageEnemy(e, { amount: dmg, element: 'arcane', isBullet: false, ap: 0.3, knock: 200, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id });
         }
         break;
       }
-      case 'thorn': {
-        sfx.play('nature');
-        let zx = aimX;
-        let zy = aimY;
-        const d = Math.hypot(aimX - p.x, aimY - p.y);
-        if (d > ms.range) {
-          zx = p.x + ((aimX - p.x) / d) * ms.range;
-          zy = p.y + ((aimY - p.y) / d) * ms.range;
+      case 'chain': {
+        sfx.play('lightning');
+        const pts = [[p.x, p.y]];
+        const hitList = [];
+        let cur = { x: p.x, y: p.y };
+        let first = true;
+        const jumps = [1, 0.8, 0.64, 0.51];
+        for (let i = 0; i < 4; i++) {
+          const best = this.nearestEnemyFrom(cur.x, cur.y, first ? (ms.range || 210) : 80, first ? aim : null, first ? 0.45 : null);
+          if (!best || hitList.includes(best)) break;
+          hitList.push(best);
+          pts.push([best.x, best.y]);
+          cur = best;
+          first = false;
         }
-        if (!this.los(p.x, p.y, zx, zy)) {
-          zx = p.x;
-          zy = p.y;
-        }
-        const zone = { id: 'z' + Math.random().toString(36).slice(2, 8), x: zx, y: zy, r: ms.radius, t: ms.zoneTime + ms.echo * 2, heal: ms.heal * stats.spellMul, root: ms.root, team: p.team, owner: p.id, dmg: Math.round(dmg * 0.5) };
-        this.req('zone', { zone }, () => this.addZone(zone));
+        if (!hitList.length) pts.push([p.x + Math.cos(aim) * 120, p.y + Math.sin(aim) * 120]);
+        this.fx.lightning(pts);
+        hitList.forEach((e, i) => this.damageEnemy(e, { amount: Math.round((dmg || 42) * jumps[i]), element: 'lightning', isBullet: false, ap: 1, knock: 30, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id }));
+        this.addLight(p.x, p.y, 70, 0.15);
         break;
       }
-      case 'phase': {
+      case 'chrono': {
+        sfx.play('ice');
+        const zone = { x: p.x, y: p.y, r: ms.radius || 85, t: ms.duration || 3.5 };
+        this.chronoZones.push(zone);
+        this.fx.ring(p.x, p.y, zone.r, 0xa8e8ff, 500, 0.7);
+        for (const e of this.enemies.values()) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) > zone.r) continue;
+          e.slow = Math.max(e.slow, zone.t);
+          e.slowMul = 0.5;
+          e.atkSlow = Math.max(e.atkSlow || 0, zone.t);
+        }
+        break;
+      }
+      case 'veil': {
         sfx.play('blink');
-        const dx = Math.cos(aim);
-        const dy = Math.sin(aim);
-        let lastGood = null;
-        let solidRun = 0;
-        for (let d = 4; d <= ms.range; d += 4) {
-          const x = p.x + dx * d;
-          const y = p.y + dy * d;
-          const tx = Math.floor(x / TILE);
-          const ty = Math.floor(y / TILE);
-          if (this.solidAt(tx, ty)) {
-            solidRun += 4;
-            if (solidRun > TILE * 2 + 4) break;
-          } else {
-            solidRun = 0;
-            lastGood = { x, y };
-          }
-        }
-        if (lastGood) {
-          this.fx.particles(p.x, p.y, { count: 10, color: 0xff7ad9, speed: 60, life: 300 });
-          p.sprite.setPosition(lastGood.x, lastGood.y);
-          p.invuln = Math.max(p.invuln, 0.25);
-          this.fx.particles(lastGood.x, lastGood.y, { count: 10, color: 0xff7ad9, speed: 60, life: 300 });
-          for (const e of this.enemies.values()) {
-            if (e.dead) continue;
-            if (Math.hypot(e.x - lastGood.x, e.y - lastGood.y) < 24) this.damageEnemy(e, { amount: dmg, element: 'arcane', isBullet: false, ap: 1, knock: 120, angle: Math.atan2(e.y - lastGood.y, e.x - lastGood.x), from: p.id });
-          }
+        p.invisible = 5;
+        this.fx.particles(p.x, p.y, { count: 12, color: 0x6b6a78, speed: 40, life: 400 });
+        break;
+      }
+      case 'quake': {
+        sfx.play('earth');
+        this.fx.shake(0.012, 240);
+        const r = ms.radius || 90;
+        this.fx.ring(p.x, p.y, r, 0xc9a062, 420, 0.9);
+        for (const e of this.enemies.values()) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) > r) continue;
+          this.damageEnemy(e, { amount: dmg || 48, element: 'earth', isBullet: false, ap: 0.4, knock: 80, angle: Math.atan2(e.y - p.y, e.x - p.x), from: p.id, slow: 1 });
+          e.slow = Math.max(e.slow, 4);
+          e.slowMul = 0.65;
         }
         break;
       }
-      default:
+      case 'charm': {
+        sfx.play('nature');
+        const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 200, aim, 0.55);
+        if (tgt && !tgt.isBoss) {
+          tgt.charm = 5;
+          tgt.sprite.setTint(0xff7ad9);
+          this.hud.message(`${tgt.def.name} charmed`, 'codex');
+        }
         break;
+      }
+      case 'dash': {
+        sfx.play('dodge');
+        const dist = 120;
+        let last = { x: p.x, y: p.y };
+        for (let step = 8; step <= dist; step += 8) {
+          const x = p.x + Math.cos(aim) * step;
+          const y = p.y + Math.sin(aim) * step;
+          if (this.solidAt(Math.floor(x / TILE), Math.floor(y / TILE))) break;
+          last = { x, y };
+          this.zones.push({ id: 'dash' + Math.random().toString(36).slice(2, 6), x, y, r: 16, t: 3.5, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.45, sprite: this.add.image(x, y, 'light_soft').setDepth(2).setTint(0xb06bff).setAlpha(0.45).setScale(0.35), tick: 0 });
+        }
+        p.sprite.setPosition(last.x, last.y);
+        p.invuln = Math.max(p.invuln, 0.2);
+        break;
+      }
+      default: {
+        // Legacy school fallback if items still use old magic.
+        if (d.school) {
+          sfx.play(d.sfx || 'cast_charge');
+          this.spawnProjectile({ x: ox, y: oy, angle: aim, speed: 300, range: ms.range || 200, dmg: dmg || 16, element: d.element || 'arcane', isBullet: false, ap: 0.2, knock: 30, owner: p.id, team: p.team, texture: 'fireball', radius: 4 });
+        }
+        break;
+      }
     }
   }
 
@@ -1670,7 +1783,7 @@ export default class RaidScene extends Phaser.Scene {
     this.markOpened(id);
     this.ev('opened', { id });
     const rng = new Rng((this.seed ^ hashString(id)) >>> 0);
-    const quality = (c.quality || 0) + (c.kind === 'chest_locked' || c.kind === 'vault' ? 0.6 : 0);
+    const quality = (c.quality || 0) + (c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' ? 0.6 : 0);
     let items;
     let credits;
     if (c.presetItems) {
@@ -1744,9 +1857,9 @@ export default class RaidScene extends Phaser.Scene {
     if (data.credits) sprite = this.add.image(x, y, 'credit_icon').setDepth(y);
     else {
       const d = ITEMS[data.item.id];
-      const idx = this.registry.get('iconIndex')[d.icon] ?? 0;
+      const idx = d ? (this.registry.get('iconIndex')[d.icon] ?? 0) : 0;
       sprite = this.add.image(x, y, 'icons', idx).setDepth(y);
-      if (d.type === 'key') sprite.setTexture('key_item');
+      if (d?.type === 'key') sprite.setTexture('key_item');
     }
     sprite.setScale(0.8).setVisible(false);
     this.tweens.add({ targets: sprite, y: y - 3, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -1866,17 +1979,19 @@ export default class RaidScene extends Phaser.Scene {
     sfx.play('unlock');
     this.fx.shake(0.004, 200);
     if (!fromNet && this.isAuthority) this.ev('door', { id, by });
-    if (by === this.myId) this.hud.message('Vault unlocked', 'codex');
+    if (by === this.myId) this.hud.message('Door unlocked', 'codex');
   }
 
   tryOpenDoor(door) {
-    const key = this.me.inv.allItems().find((i) => i.id === 'key_vault' && i.map === this.biome.id);
+    const kind = door.room?.kind || 'vault';
+    const need = KEY_FOR_DOOR[kind] || 'key_boss';
+    const key = findKey(this.me.inv, { id: need, map: kind === 'vault' ? this.biome.id : null });
     if (!key) {
       sfx.play('deny');
-      this.hud.message(`Sealed. Needs a ${this.biome.name} vault key.`, 'red');
+      this.hud.message(`Sealed. Needs a ${doorLabel(kind, this.biome.name)} key.`, 'red');
       return;
     }
-    this.me.inv.removeUid(key.uid, 1);
+    spendKey(this.me.inv, key);
     if (this.isAuthority) this.openDoor(door.room.id, this.myId);
     else {
       this.net.send({ t: 'interact', kind: 'door', id: door.room.id });
@@ -1922,13 +2037,13 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   tryActivateHatch(e) {
-    const key = this.me.inv.allItems().find((i) => i.id === 'key_hatch');
+    const key = findKey(this.me.inv, { hatch: true });
     if (!key) {
       sfx.play('deny');
       this.hud.message('Needs a hatch key', 'red');
       return;
     }
-    this.me.inv.removeUid(key.uid, 1);
+    spendKey(this.me.inv, key);
     if (this.raidInv.open) this.raidInv.render();
     // Host trusts remote hatch-key spend (same model as vault keys).
     this.req('extract', { id: e.id }, () => this.activateExtract(e.id, this.myId));
@@ -2454,22 +2569,9 @@ export default class RaidScene extends Phaser.Scene {
         action = () => this.req('cutVines', { id: c.id }, () => this.cutContainerVines(c.id));
         break;
       }
-      if (c.kind === 'chest_locked' || c.kind === 'vault') {
-        const lp = c.kind === 'chest_locked' ? me.inv.hasTool('lockpick') : true;
-        if (c.kind === 'chest_locked' && !lp) {
-          prompt = 'Locked chest · needs <b>lockpicks</b>';
-          continue;
-        }
-        if (c.kind === 'chest_locked') {
-          const lpDef = lp && ITEMS[lp.id];
-          const fast = lpDef?.tier === 'rare' ? 0.5 : 1;
-          const toolMul = me.stats.toolSpeed || 1;
-          holdTime = ((Ix.lockpickBase ?? 2.6) * fast) / (toolMul * (lp?.toolMod ? 1.4 : 1));
-          prompt = `Hold <b>${E}</b> to pick the lock`;
-        } else {
-          holdTime = Ix.chestHold ?? 0.7;
-          prompt = `Hold <b>${E}</b> to open vault cache`;
-        }
+      if (c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' || c.kind === 'supply') {
+        holdTime = Ix.chestHold ?? 0.7;
+        prompt = `Hold <b>${E}</b> to open ${c.kind === 'vault' ? 'vault cache' : c.kind + ' cache'}`;
         action = () => this.requestOpen(c);
       } else if (QUICK_CONT.has(c.kind)) {
         holdTime = 0;
@@ -2488,8 +2590,11 @@ export default class RaidScene extends Phaser.Scene {
       const tiles = (d.tiles && d.tiles.length) ? d.tiles : [[d.tx, d.ty]];
       const reach = Ix.radiusDefault ?? 26;
       if (!tiles.some(([tx, ty]) => near(tx * TILE + 8, ty * TILE + 8, reach))) continue;
-      const hasKey = me.inv.allItems().some((i) => i.id === 'key_vault' && i.map === this.biome.id);
-      prompt = hasKey ? `Press <b>${E}</b> to unlock the vault` : `<b>Vault</b> · sealed · needs a ${this.biome.name} key`;
+      const kind = d.room?.kind || 'vault';
+      const need = KEY_FOR_DOOR[kind] || 'key_boss';
+      const hasKey = !!findKey(me.inv, { id: need, map: kind === 'vault' ? this.biome.id : null });
+      const label = doorLabel(kind, this.biome.name);
+      prompt = hasKey ? `Press <b>${E}</b> to unlock the ${label}` : `<b>${label}</b> · sealed · needs a key`;
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
@@ -2508,7 +2613,7 @@ export default class RaidScene extends Phaser.Scene {
         break;
       }
       if (this.isHatchLike(e)) {
-        const hasKey = me.inv.allItems().some((i) => i.id === 'key_hatch');
+        const hasKey = !!findKey(me.inv, { hatch: true });
         holdTime = Ex.hatchActivate ?? 1.5;
         prompt = hasKey ? `Hold <b>${E}</b> to open the hatch (uses a hatch key)` : '<b>Escape hatch</b> · needs a hatch key';
         if (hasKey) action = () => this.tryActivateHatch(e);
@@ -2896,13 +3001,19 @@ export default class RaidScene extends Phaser.Scene {
           for (const e of this.enemies.values()) {
             if (e.dead || Math.hypot(e.x - z.x, e.y - z.y) > z.r) continue;
             e.root = Math.max(e.root, z.root);
-            this.damageEnemy(e, { amount: z.dmg * 0.25, element: 'nature', isBullet: false, from: z.owner, status: true });
+            if (z.slow) {
+              e.slow = Math.max(e.slow, 0.6);
+              e.slowMul = 1 - z.slow;
+            }
+            if (z.dmg) this.damageEnemy(e, { amount: z.dmg * 0.25, element: z.poison ? 'nature' : 'nature', isBullet: false, from: z.owner, status: true });
           }
         }
       }
       if (z.t <= 0) z.sprite.destroy();
     }
     this.zones = this.zones.filter((z) => z.t > 0);
+    for (const z of this.chronoZones || []) z.t -= dt;
+    this.chronoZones = (this.chronoZones || []).filter((z) => z.t > 0);
     // traps
     if (this.isAuthority) {
       for (const t of [...this.traps]) {
@@ -3150,6 +3261,11 @@ export default class RaidScene extends Phaser.Scene {
     li.setAlpha(0.9);
     li.setScale((halo * 2.6) / 128);
     rt.erase(li, observer.x + sx, observer.y + sy);
+    if (me.drone?.scoutActive()) {
+      li.setAlpha(0.55);
+      li.setScale(((me.drone.hasModule('drone_mod_scout') ? 220 : 160) * 2) / 128);
+      rt.erase(li, me.drone.x + sx, me.drone.y + sy);
+    }
     const view = cam.worldView;
     const drawLight = (l) => {
       if (l.x < view.x - l.r || l.x > view.right + l.r || l.y < view.y - l.r || l.y > view.bottom + l.r) return;
@@ -3568,6 +3684,7 @@ export default class RaidScene extends Phaser.Scene {
     d.loadout = loadout;
     d.stats.deaths++;
     d.freeKit = false;
+    d.freeLoadout = false;
     d.stats.raids++;
     let gained = me.xp + RULES.xp.deathFlat;
     d.xp += gained;
@@ -3680,6 +3797,7 @@ export default class RaidScene extends Phaser.Scene {
       d.stats.creditsEarned += me.credits;
       d.stats.extractions++;
       d.freeKit = false;
+    d.freeLoadout = false;
       d.stats.raids++;
       gained = me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond);
       d.xp += gained;

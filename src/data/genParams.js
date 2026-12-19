@@ -152,6 +152,15 @@ export const GEN_DEFAULTS = {
   pick: { defaultTries: 400, opennessDefaultR: 2 },
   specialRoomChances: {
     chanceEach: 1,
+    armoryChance: 0.1,
+    arcaneChance: 0.1,
+    supplyLockers: 0,
+  },
+  uniqueRooms: {
+    armoryChance: 0.1,
+    arcaneChance: 0.1,
+    // 0 until dedicated supply_locker room templates ship (vault fallback broke extracts).
+    supplyLockers: 0,
   },
 };
 

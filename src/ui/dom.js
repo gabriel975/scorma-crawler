@@ -194,7 +194,7 @@ export function itemSummary(item) {
 }
 
 export function typeName(d) {
-  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'kit', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page' }[d.type] || d.type;
+  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone', drone_mod: 'drone module', drone_att: 'drone attachment', drone_matt: 'module attachment' }[d.type] || d.type;
 }
 
 export function statLines(item) {

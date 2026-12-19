@@ -62,9 +62,9 @@ assert.deepStrictEqual(sumStats(['core']), {});
 // Deploy weapon check: equipped weapon slots only (crowbar does not count)
 const empty = new Inventory({});
 assert.ok(!empty.hasEquippedWeapon());
-const bagOnly = new Inventory({ bag: [makeItem('gun_pistol_0')] });
+const bagOnly = new Inventory({ bag: [makeItem('gun_scrap_smg')] });
 assert.ok(!bagOnly.hasEquippedWeapon(), 'bag weapon must not satisfy deploy guard');
-const eq = new Inventory({ weapon1: makeItem('gun_pistol_0') });
+const eq = new Inventory({ weapon1: makeItem('gun_scrap_smg') });
 assert.ok(eq.hasEquippedWeapon());
 const noGun = new Inventory({ kit: makeItem('kit_basic') });
 assert.ok(!noGun.hasEquippedWeapon(), 'crowbar alone must not satisfy deploy guard');

@@ -14,8 +14,8 @@ async function seedAndStart() {
   await page.goto(base, { waitUntil: 'networkidle' });
   await page.evaluate(() => {
     const stash = [
-      { id: 'gun_pistol_0', qty: 1 },
-      { id: 'gun_shotgun_0', qty: 1 },
+      { id: 'gun_scrap_smg', qty: 1 },
+      { id: 'gun_repulsor', qty: 1 },
       { id: 'melee_crowbar', qty: 1 },
       { id: 'kit_basic', qty: 1 },
       { id: 'ammo_light', qty: 80 },
@@ -29,8 +29,8 @@ async function seedAndStart() {
       version: 1, name: 'Anthony', credits: 5000, xp: 100, level: 3, attrPoints: 0,
       attrNodes: ['core'], stash,
       loadout: {
-        primary: { uid: 'eq0', id: 'gun_pistol_0', qty: 1 },
-        secondary: { uid: 'eq1', id: 'gun_shotgun_0', qty: 1 },
+        primary: { uid: 'eq0', id: 'gun_scrap_smg', qty: 1 },
+        secondary: { uid: 'eq1', id: 'gun_repulsor', qty: 1 },
         melee: { uid: 'eq2', id: 'melee_crowbar', qty: 1 },
         kit: { uid: 'eq3', id: 'kit_basic', qty: 1 },
         shield: null, tool1: null, tool2: null, safe: null,

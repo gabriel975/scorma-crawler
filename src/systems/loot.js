@@ -3,10 +3,67 @@ import { TIERS, TIER_INDEX } from '../config.js';
 import { enemyDef } from '../data/enemies.js';
 import { RULES } from '../data/rules.js';
 
+const TIER_CURVES = {
+  small: [55, 30, 12, 2.8, 0.2, 0],
+  big: [25, 34, 25, 12, 3.8, 0.2],
+  weapon: [25, 34, 25, 12, 3.8, 0.2],
+  breach: [25, 34, 25, 12, 3.8, 0.2],
+  unique: [0, 15, 40, 32, 12, 1],
+  vault: [0, 5, 25, 42, 24, 4],
+  boss: [0, 0, 20, 45, 30, 5],
+};
+
+const MAP_QUALITY = { mines: 0, roots: 0.12, tombs: 0.25 };
+
 const byType = {};
 function pool(type) {
-  if (!byType[type]) byType[type] = allItemsOfType(type);
-  return byType[type];
+  if (!byType[type]) {
+    try { byType[type] = allItemsOfType(type); } catch (_) { byType[type] = []; }
+  }
+  return byType[type] || [];
+}
+
+function itemExists(id) {
+  return !!(id && ITEMS[id]);
+}
+
+function safeMake(id, qty = 1, extra = {}) {
+  if (!itemExists(id)) return null;
+  try {
+    return makeItem(id, qty, extra);
+  } catch (_) {
+    return null;
+  }
+}
+
+function lootTiers() {
+  return TIERS.includes('special') ? TIERS : [...TIERS, 'special'];
+}
+
+function applyMapQuality(weights, biome) {
+  const q = MAP_QUALITY[biome?.id] ?? (biome?.lootBonus || 0);
+  const scaled = weights.map((w, i) => (i >= 2 ? w * (1 + q) : w));
+  const sum = scaled.reduce((a, b) => a + b, 0) || 1;
+  return scaled.map((w) => (w * 100) / sum);
+}
+
+/** Normalize Rare+ weights by map quality to sum 100. Exported for audits. */
+export function scaleTierWeights(weights, biomeId) {
+  return applyMapQuality(weights, { id: biomeId });
+}
+
+export function rollTierCurve(rng, curve, biome, luck = 0) {
+  const tiers = lootTiers();
+  let weights = (curve || TIER_CURVES.big).slice(0, tiers.length);
+  while (weights.length < tiers.length) weights.push(0);
+  weights = applyMapQuality(weights, biome);
+  if (luck) {
+    const bump = luck * (RULES.loot?.luckQualityMul ?? 2);
+    weights = weights.map((w, i) => (i >= 2 ? w * (1 + bump * 0.08) : w));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    weights = weights.map((w) => (w * 100) / sum);
+  }
+  return rng.weighted(tiers.map((t, i) => ({ v: t, w: Math.max(0, weights[i] || 0) })));
 }
 
 export function rollTier(rng, quality = 0, luck = 0) {
@@ -17,85 +74,165 @@ export function rollTier(rng, quality = 0, luck = 0) {
     14 + q * 8,
     5 + q * 6,
     1.5 + q * 3,
+    0.2 + q,
   ];
-  const i = TIERS.indexOf(rng.weighted(TIERS.map((t, k) => ({ v: t, w: w[k] }))));
-  return TIERS[Math.min(4, Math.max(quality >= 2 ? 2 : 0, i))];
+  const tiers = lootTiers();
+  return rng.weighted(tiers.map((t, k) => ({ v: t, w: w[k] || 0 })));
 }
 
 function pickOfTier(rng, type, tier, filter = () => true) {
-  let cands = pool(type).filter((d) => d.tier === tier && filter(d));
-  // walk down tiers if nothing exists at this tier
-  let ti = TIER_INDEX[tier];
+  const list = pool(type);
+  let cands = list.filter((d) => d.tier === tier && filter(d));
+  let ti = TIER_INDEX[tier] ?? lootTiers().indexOf(tier);
+  const tiers = lootTiers();
   while (!cands.length && ti > 0) {
     ti--;
-    cands = pool(type).filter((d) => d.tier === TIERS[ti] && filter(d));
+    cands = list.filter((d) => d.tier === tiers[ti] && filter(d));
   }
-  while (!cands.length && ti < 4) {
+  while (!cands.length && ti < tiers.length - 1) {
     ti++;
-    cands = pool(type).filter((d) => d.tier === TIERS[ti] && filter(d));
+    cands = list.filter((d) => d.tier === tiers[ti] && filter(d));
   }
   return cands.length ? rng.pick(cands) : null;
 }
 
-function gearItem(rng, quality, luck) {
-  const tier = rollTier(rng, quality, luck);
-  const kind = rng.weighted({ gun: 30, magic: 14, mod: 16, rune: 6, kit: 9, shield: 9, tool: 8, melee: 8 });
-  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic' && x.id !== 'melee_crowbar');
-  if (!d) d = pickOfTier(rng, 'gun', tier);
-  const item = makeItem(d.id);
-  // Pre-attached mods on higher tier guns
-  if (d.type === 'gun' && rng.chance(0.25 + TIER_INDEX[d.tier] * 0.1)) {
-    const mods = pool('mod').filter((m) => d.slots.includes(m.modType));
-    if (mods.length) item.mods[0] = rng.pick(mods).id;
+function gearFilter(d) {
+  if (!d) return false;
+  if (d.id === 'kit_basic' || d.id === 'melee_crowbar') return false;
+  if (d.type === 'melee' || d.type === 'key' || d.type === 'drone') return false;
+  if (d.dropOnly && d.tier !== 'special') return false;
+  return true;
+}
+
+function attachMods(rng, item, d) {
+  if (!item || !d) return item;
+  if (d.type === 'gun' && rng.chance(0.22 + (TIER_INDEX[d.tier] || 0) * 0.08)) {
+    const mods = pool('mod').filter((m) => (d.slots || []).includes(m.modType) && (!m.ammoType || m.ammoType === d.stats?.ammo));
+    if (mods.length) {
+      item.mods = item.mods || [];
+      item.mods[0] = rng.pick(mods).id;
+    }
   }
-  if (d.type === 'magic' && rng.chance(0.3)) item.runes[0] = rng.pick(pool('rune')).id;
+  if (d.type === 'magic' && rng.chance(0.28)) {
+    const runes = pool('rune');
+    if (runes.length) {
+      item.runes = item.runes || [];
+      item.runes[0] = rng.pick(runes).id;
+    }
+  }
   return item;
 }
 
-function weaponPartItem(rng, quality, luck) {
-  const tier = rollTier(rng, quality, luck);
-  const kind = rng.weighted({ gun: 45, melee: 25, mod: 22, magic: 8 });
-  let d = pickOfTier(rng, kind, tier, (x) => x.id !== 'kit_basic' && x.id !== 'melee_crowbar');
-  if (!d) d = pickOfTier(rng, 'gun', tier);
-  const item = makeItem(d.id);
-  if (d.type === 'gun' && rng.chance(0.2 + TIER_INDEX[d.tier] * 0.1)) {
-    const mods = pool('mod').filter((m) => d.slots.includes(m.modType));
-    if (mods.length) item.mods[0] = rng.pick(mods).id;
-  }
-  return item;
+function gearItem(rng, { curve, biome, luck = 0, focus = 'gear' } = {}) {
+  const tier = rollTierCurve(rng, curve, biome, luck);
+  let kind;
+  if (focus === 'weapon') kind = rng.weighted({ gun: 70, mod: 30 });
+  else if (focus === 'armory') kind = rng.weighted({ gun: 40, mod: 25, kit: 18, shield: 17 });
+  else if (focus === 'arcane') kind = rng.weighted({ magic: 55, rune: 45 });
+  else kind = rng.weighted({ gun: 18, magic: 17, mod: 20, rune: 15, kit: 15, shield: 15 });
+  let d = pickOfTier(rng, kind, tier, gearFilter);
+  if (!d && focus === 'arcane') d = pickOfTier(rng, 'consumable', tier, (x) => x.id === 'c_mana' || x.id === 'c_mana_flask' || x.use?.mana);
+  if (!d) d = pickOfTier(rng, focus === 'arcane' ? 'magic' : 'gun', tier, gearFilter);
+  if (!d) return ammoItem(rng);
+  const item = safeMake(d.id);
+  return attachMods(rng, item, d);
 }
 
 function ammoItem(rng, mul = 1) {
-  const a = rng.weighted({ ammo_light: 30, ammo_rifle: 25, ammo_shell: 18, ammo_fuel: 14, ammo_grenade: 6 });
-  const base = { ammo_light: 20, ammo_rifle: 16, ammo_shell: 8, ammo_fuel: 40, ammo_grenade: 2 }[a];
-  return makeItem(a, Math.max(1, Math.round(base * rng.float(0.7, 1.4) * mul)));
+  const weights = { ammo_light: 28, ammo_rifle: 24, ammo_shell: 16, ammo_heavy: 10, ammo_fuel: 12, ammo_grenade: 6 };
+  const live = Object.fromEntries(Object.entries(weights).filter(([id]) => itemExists(id)));
+  const a = Object.keys(live).length ? rng.weighted(live) : 'ammo_light';
+  const base = { ammo_light: 20, ammo_rifle: 16, ammo_shell: 8, ammo_heavy: 6, ammo_fuel: 40, ammo_grenade: 2 }[a] || 12;
+  return safeMake(a, Math.max(1, Math.round(base * rng.float(0.7, 1.4) * mul))) || safeMake('ammo_light', 12);
 }
 
-function materialItem(rng, biome, mul = 1) {
-  const bias = { mines: { mat_scrap: 30, mat_circuit: 12 }, roots: { mat_fiber: 30, mat_bone: 12 }, tombs: { mat_bone: 24, mat_crystal: 12, mat_void: 3 } }[biome?.id] || {};
-  const w = { mat_scrap: 18, mat_cloth: 18, mat_bone: 14, mat_fiber: 14, mat_powder: 10, mat_circuit: 6, mat_crystal: 5, mat_void: 1, ...bias };
-  const id = rng.weighted(w);
-  return makeItem(id, Math.max(1, Math.round(rng.int(1, 3) * mul)));
+const MAT_COMMON = ['mat_scrap', 'mat_cloth', 'mat_bone', 'mat_fiber', 'mat_scrap_parts', 'mat_arcane_dust'];
+const MAT_UNCOMMON = ['mat_powder', 'mat_volatile_oil', 'mat_med', 'mat_kevlar', 'mat_std_parts', 'mat_rune_stone', 'mat_circuit'];
+const MAT_RARE = ['quest_heart_seed', 'mat_crystal', 'mat_alloy', 'mat_prec_parts', 'mat_servo'];
+const MAT_EPIC = ['mat_void', 'mat_carbon', 'mat_master_parts', 'mat_ai'];
+const MAT_LEGENDARY = ['mat_titan', 'mat_relic'];
+
+function materialItem(rng, biome, quality = 0, mul = 1) {
+  const bias = {
+    mines: { mat_scrap: 18, mat_circuit: 10, mat_scrap_parts: 12, mat_volatile_oil: 8 },
+    roots: { mat_fiber: 18, mat_bone: 10, mat_kevlar: 6 },
+    tombs: { mat_bone: 16, mat_arcane_dust: 12, mat_rune_stone: 8, mat_crystal: 6 },
+  }[biome?.id] || {};
+  const w = {
+    mat_scrap: 16, mat_cloth: 16, mat_bone: 12, mat_fiber: 12, mat_scrap_parts: 10, mat_arcane_dust: 10,
+    mat_powder: 8, mat_volatile_oil: 6, mat_med: 6, mat_kevlar: 5, mat_std_parts: 5, mat_rune_stone: 5, mat_circuit: 5,
+    ...bias,
+  };
+  if (quality >= 1) Object.assign(w, { mat_crystal: 4, mat_alloy: 4, mat_prec_parts: 3, mat_servo: 2 });
+  if (quality >= 2) Object.assign(w, { mat_void: 2, mat_carbon: 2, mat_master_parts: 2, mat_ai: 1 });
+  if (quality >= 3) Object.assign(w, { mat_titan: 0.4, mat_relic: 0.4 });
+  const live = Object.fromEntries(Object.entries(w).filter(([id]) => itemExists(id)));
+  const id = Object.keys(live).length ? rng.weighted(live) : (itemExists('mat_scrap') ? 'mat_scrap' : null);
+  if (!id) return ammoItem(rng);
+  return safeMake(id, Math.max(1, Math.round(rng.int(1, 3) * mul)));
 }
 
 function consumableItem(rng, quality) {
-  const w = { c_bandage: 25, c_cell_s: 22, c_flare: 10, c_mana: 10, c_stim: 8, c_frag: 8, c_antidote: 8, c_medkit: 6 + quality * 4, c_cell_l: 3 + quality * 4, c_smoke: 3 };
-  const id = rng.weighted(w);
-  return makeItem(id, rng.int(1, 2));
+  const w = {
+    c_bandage: 25, c_cell_s: 22, c_flare: 10, c_mana: 10, c_stim: 8, c_frag: 8, c_antidote: 8,
+    c_medkit: 6 + quality * 4, c_cell_l: 3 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 1 : 0,
+    c_stun: 2, c_incendiary: quality >= 1 ? 2 : 0, c_mana_flask: quality >= 1 ? 2 : 0,
+  };
+  const live = Object.fromEntries(Object.entries(w).filter(([id, wt]) => wt > 0 && itemExists(id)));
+  const id = Object.keys(live).length ? rng.weighted(live) : (itemExists('c_bandage') ? 'c_bandage' : null);
+  if (!id) return ammoItem(rng);
+  return safeMake(id, rng.int(1, 2));
 }
 
-function vaultKey(rng) {
-  return makeItem('key_vault', 1, { map: rng.pick(['mines', 'roots', 'tombs']) });
+function maybeKey(rng, items, chance, id, extra) {
+  if (!itemExists(id) || !rng.chance(chance)) return;
+  const it = safeMake(id, 1, extra);
+  if (it) items.push(it);
 }
 
-function hatchKey() {
-  return makeItem('key_hatch');
+function maybeDrone(rng, items) {
+  if (rng.chance(0.0015) && itemExists('drone_legendary')) {
+    const it = safeMake('drone_legendary');
+    if (it) items.push(it);
+    return;
+  }
+  if (rng.chance(0.005) && itemExists('drone_epic')) {
+    const it = safeMake('drone_epic');
+    if (it) items.push(it);
+  }
+}
+
+function maybeDroneParts(rng, items, chance) {
+  if (!rng.chance(chance)) return;
+  const types = ['drone_mod', 'drone_att', 'drone_matt'];
+  const cands = types.flatMap((t) => pool(t)).concat(
+    Object.values(ITEMS).filter((d) => d.id?.startsWith('drone_mod_') || d.id?.startsWith('drone_att_') || d.id?.startsWith('drone_matt_')),
+  );
+  const uniq = [];
+  const seen = new Set();
+  for (const d of cands) {
+    if (!d || seen.has(d.id)) continue;
+    seen.add(d.id);
+    uniq.push(d);
+  }
+  if (!uniq.length) return;
+  const it = safeMake(rng.pick(uniq).id);
+  if (it) items.push(it);
+}
+
+function filler(rng, biome, quality) {
+  const r = rng.next();
+  if (r < 0.38) return ammoItem(rng, 1 + quality * 0.2);
+  if (r < 0.72) return materialItem(rng, biome, quality);
+  return consumableItem(rng, quality);
 }
 
 function normalizeKind(kind) {
   if (kind === 'crate') return 'main_small';
   if (kind === 'chest') return 'main_big';
-  if (kind === 'chest_locked') return 'vault';
+  if (kind === 'chest_locked') return 'main_big';
+  if (kind === 'armory' || kind === 'arcane_shrine' || kind === 'arcane') return kind === 'armory' ? 'armory' : 'arcane';
+  if (kind === 'supply' || kind === 'supply_locker') return 'supply';
   return kind;
 }
 
@@ -103,70 +240,111 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
   const q = quality + lootBonus;
   const items = [];
   let credits = 0;
-  const L = RULES.loot || {};
   const C = RULES.containers || {};
   const k = normalizeKind(kind);
+  const push = (it) => { if (it) items.push(it); };
 
   if (k === 'ammo') {
     const n = rng.int(2, 4);
-    for (let i = 0; i < n; i++) items.push(ammoItem(rng, 1.1));
+    for (let i = 0; i < n; i++) push(ammoItem(rng, 1.1));
     credits = rng.chance(0.25) ? rng.int(5, 20) : 0;
   } else if (k === 'main_small') {
-    const n = rng.int(C.mainSmallMin ?? 1, C.mainSmallMax ?? 2);
-    for (let i = 0; i < n; i++) {
-      const r = rng.next();
-      items.push(r < 0.4 ? ammoItem(rng) : r < 0.75 ? materialItem(rng, biome) : consumableItem(rng, q));
+    if (rng.chance(0.05)) push(gearItem(rng, { curve: TIER_CURVES.small, biome, luck }));
+    else {
+      const n = rng.int(C.mainSmallMin ?? 1, C.mainSmallMax ?? 2);
+      for (let i = 0; i < n; i++) push(filler(rng, biome, q));
     }
     credits = rng.chance(0.45) ? rng.int(10, 40) : 0;
-    if (rng.chance(L.hatchKeyMain ?? 0.08)) items.push(hatchKey());
-    if (rng.chance(L.vaultKeyCrate ?? 0.003)) items.push(vaultKey(rng));
+    maybeKey(rng, items, 0.02, 'key_supply');
+    maybeKey(rng, items, 0.0025, 'key_hatch');
   } else if (k === 'main_big') {
     const n = rng.int(C.mainBigMin ?? 2, C.mainBigMax ?? 4);
-    items.push(gearItem(rng, q, luck));
-    for (let i = 1; i < n; i++) {
-      const r = rng.next();
-      items.push(r < 0.3 ? ammoItem(rng, 1.3) : r < 0.55 ? materialItem(rng, biome, 1.4) : r < 0.8 ? consumableItem(rng, q) : gearItem(rng, q, luck));
+    for (let i = 0; i < n; i++) {
+      if (rng.chance(0.20)) push(gearItem(rng, { curve: TIER_CURVES.big, biome, luck }));
+      else push(filler(rng, biome, q));
     }
     credits = rng.int(25, 90) + Math.round(q * 30);
-    if (rng.chance(0.15)) items.push(makeItem('lore_page'));
-    if (rng.chance(L.hatchKeyMain ?? 0.08)) items.push(hatchKey());
-    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+    if (rng.chance(0.15) && itemExists('lore_page')) push(safeMake('lore_page'));
+    maybeKey(rng, items, 0.03, 'key_supply');
+    maybeKey(rng, items, 0.005, 'key_hatch');
+    maybeKey(rng, items, 0.012, 'key_armory');
+    maybeKey(rng, items, 0.012, 'key_arcane');
+    maybeDroneParts(rng, items, 0.02);
   } else if (k === 'breach') {
+    let geared = false;
     const n = rng.int(2, 3);
-    items.push(gearItem(rng, q + 0.4, luck));
-    for (let i = 1; i < n; i++) {
-      const r = rng.next();
-      items.push(r < 0.3 ? ammoItem(rng, 1.3) : r < 0.6 ? materialItem(rng, biome, 1.5) : r < 0.85 ? consumableItem(rng, q) : gearItem(rng, q, luck));
+    for (let i = 0; i < n; i++) {
+      if (!geared && rng.chance(0.75)) {
+        push(gearItem(rng, { curve: TIER_CURVES.breach, biome, luck }));
+        geared = true;
+      } else push(filler(rng, biome, q));
     }
     credits = rng.int(30, 110) + Math.round(q * 40);
-    if (rng.chance(0.2)) items.push(makeItem('lore_page'));
-    if (rng.chance(L.hatchKeyBreach ?? 0.12)) items.push(hatchKey());
-    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+    if (rng.chance(0.2) && itemExists('lore_page')) push(safeMake('lore_page'));
+    maybeKey(rng, items, 0.0075, 'key_hatch');
+    maybeKey(rng, items, 0.025, 'key_armory');
+    maybeKey(rng, items, 0.025, 'key_arcane');
+    maybeDroneParts(rng, items, 0.06);
+    if (rng.chance(0.001) && itemExists('mat_titan')) push(safeMake('mat_titan'));
   } else if (k === 'vault') {
-    const n = rng.int(3, 4);
-    items.push(gearItem(rng, q + 0.6, luck));
-    for (let i = 1; i < n; i++) {
-      const r = rng.next();
-      items.push(r < 0.25 ? ammoItem(rng, 1.5) : r < 0.5 ? materialItem(rng, biome, 1.8) : r < 0.75 ? consumableItem(rng, q + 0.5) : gearItem(rng, q + 0.5, luck));
+    push(gearItem(rng, { curve: TIER_CURVES.vault, biome, luck }));
+    const extra = rng.int(2, 3);
+    for (let i = 0; i < extra; i++) {
+      if (rng.chance(0.20)) push(gearItem(rng, { curve: TIER_CURVES.vault, biome, luck }));
+      else push(materialItem(rng, biome, 3, 1.8));
     }
     credits = rng.int(60, 160) + Math.round(q * 50);
-    if (rng.chance(0.35)) items.push(makeItem('lore_page'));
-    if (rng.chance(L.vaultKeyMain ?? 0.008)) items.push(vaultKey(rng));
+    if (rng.chance(0.35) && itemExists('lore_page')) push(safeMake('lore_page'));
+    maybeKey(rng, items, 0.003, 'key_master', { uses: 3 });
+    maybeDrone(rng, items);
+    maybeDroneParts(rng, items, 0.15);
+    if (rng.chance(0.08) && itemExists('mat_titan')) push(safeMake('mat_titan'));
+    if (rng.chance(0.08) && itemExists('mat_relic')) push(safeMake('mat_relic'));
   } else if (k === 'weapon') {
-    const n = rng.int(C.weaponMin ?? 1, C.weaponMax ?? 2);
-    for (let i = 0; i < n; i++) items.push(weaponPartItem(rng, q + 0.3, luck));
+    push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
+    if (rng.chance(0.5)) push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
+    push(ammoItem(rng, 1.3));
     credits = rng.chance(0.4) ? rng.int(20, 70) : 0;
-  } else {
-    // Unknown kind: modest hallway-style fill
-    const n = rng.int(1, 2);
+  } else if (k === 'armory') {
+    const n = rng.int(2, 4);
+    for (let i = 0; i < n; i++) push(gearItem(rng, { curve: TIER_CURVES.unique, biome, luck, focus: 'armory' }));
+    credits = rng.int(40, 120);
+    maybeDrone(rng, items);
+    maybeDroneParts(rng, items, 0.06);
+    if (rng.chance(0.001) && itemExists('mat_titan')) push(safeMake('mat_titan'));
+  } else if (k === 'arcane') {
+    const n = rng.int(2, 4);
+    for (let i = 0; i < n; i++) {
+      if (rng.chance(0.7)) push(gearItem(rng, { curve: TIER_CURVES.unique, biome, luck, focus: 'arcane' }));
+      else push(consumableItem(rng, 1) || safeMake('c_mana', 1));
+    }
+    credits = rng.int(40, 120);
+    maybeDrone(rng, items);
+    maybeDroneParts(rng, items, 0.06);
+    if (rng.chance(0.001) && itemExists('mat_relic')) push(safeMake('mat_relic'));
+  } else if (k === 'supply') {
+    const n = rng.int(2, 4);
     for (let i = 0; i < n; i++) {
       const r = rng.next();
-      items.push(r < 0.4 ? ammoItem(rng) : r < 0.75 ? materialItem(rng, biome) : consumableItem(rng, q));
+      if (r < 0.4) push(consumableItem(rng, q));
+      else if (r < 0.75) push(ammoItem(rng, 1.2));
+      else push(materialItem(rng, biome, 1, 1.3));
     }
+    credits = rng.int(15, 50);
+  } else {
+    const n = rng.int(1, 2);
+    for (let i = 0; i < n; i++) push(filler(rng, biome, q));
     credits = rng.chance(0.4) ? rng.int(10, 40) : 0;
   }
 
-  return { items, credits };
+  return { items: items.filter(Boolean), credits };
+}
+
+function isElite(type) {
+  const d = enemyDef(type);
+  if (!d) return false;
+  if (d.elite) return true;
+  return type === 'golem' || type === 'wraith' || type === 'turret' || type === 'cult_caster';
 }
 
 export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) {
@@ -176,24 +354,48 @@ export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) 
   if (rng.chance(0.4)) out.credits = Math.round(d.xp * rng.float(0.8, 2.2));
   if (rng.chance(0.5 + luck * 0.5)) {
     const id = rng.pick(d.drops || ['mat_bone']);
-    out.items.push(makeItem(id, ITEMS[id].type === 'ammo' ? rng.int(6, 14) : Math.max(1, Math.round(rng.int(1, 2) * materialsMul))));
+    const mapped = ITEMS[id] ? id : (id === 'mat_crystal' && ITEMS.mat_crystal ? 'mat_crystal' : null);
+    if (mapped && ITEMS[mapped]) {
+      out.items.push(safeMake(mapped, ITEMS[mapped].type === 'ammo' ? rng.int(6, 14) : Math.max(1, Math.round(rng.int(1, 2) * materialsMul))));
+    } else {
+      const mat = materialItem(rng, biome, 0, materialsMul);
+      if (mat) out.items.push(mat);
+    }
   }
-  if (rng.chance(0.05 + luck * 0.1)) out.items.push(consumableItem(rng, 0));
-  if (rng.chance(0.02 + luck * 0.05)) out.items.push(gearItem(rng, 0, luck));
-  if (rng.chance(RULES.loot?.hatchKeyEnemy ?? 0.04)) out.items.push(hatchKey());
+  if (rng.chance(0.05 + luck * 0.1)) {
+    const c = consumableItem(rng, 0);
+    if (c) out.items.push(c);
+  }
+  if (rng.chance(0.02 + luck * 0.05)) {
+    const g = gearItem(rng, { curve: TIER_CURVES.small, biome, luck });
+    if (g) out.items.push(g);
+  }
+  maybeKey(rng, out.items, 0.01, 'key_supply');
+  maybeKey(rng, out.items, 0.0025, 'key_hatch');
+  if (isElite(type)) {
+    maybeKey(rng, out.items, 0.025, 'key_armory');
+    maybeKey(rng, out.items, 0.025, 'key_arcane');
+  }
+  out.items = out.items.filter(Boolean);
   return out;
 }
 
 export function rollBossDrop(rng, biome, luck = 0) {
-  const items = [makeItem('key_vault', 1, { map: biome.id })];
-  items.push(gearItem(rng, 3, luck));
-  items.push(gearItem(rng, 2.5, luck));
-  items.push(materialItem(rng, biome, 3));
-  items.push(makeItem('mat_void', rng.int(1, 2)));
-  return { items, credits: rng.int(300, 600) };
+  const items = [];
+  const key = safeMake('key_boss', 1, { map: biome?.id || 'mines' }) || safeMake('key_vault', 1, { map: biome?.id || 'mines' });
+  if (key) items.push(key);
+  const g1 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });
+  const g2 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });
+  if (g1) items.push(g1);
+  if (g2) items.push(g2);
+  const m1 = materialItem(rng, biome, 3, 3);
+  if (m1) items.push(m1);
+  if (itemExists('mat_void')) items.push(safeMake('mat_void', rng.int(1, 2)));
+  maybeKey(rng, items, 0.01, 'key_master', { uses: 3 });
+  maybeDroneParts(rng, items, 0.20);
+  return { items: items.filter(Boolean), credits: rng.int(300, 600) };
 }
 
-/** Sell value of an offered stack (item.value × quantity). */
 export function offeringSellValue(item) {
   if (!item) return 0;
   const def = ITEMS[item.id];
@@ -202,14 +404,13 @@ export function offeringSellValue(item) {
   return unit * qty;
 }
 
-/** Quality band name from sell value using RULES.offeringAltar thresholds. */
 export function offeringQualityBand(sellValue) {
   const A = RULES.offeringAltar || {};
   const v = Math.max(0, sellValue | 0);
-  if (v < (A.junkMax ?? 50)) return 'Junk';
-  if (v < (A.lowMax ?? 150)) return 'Low';
-  if (v < (A.midMax ?? 300)) return 'Mid';
-  if (v < (A.highMax ?? 600)) return 'High';
+  if (v < (A.junkMax ?? 3000)) return 'Junk';
+  if (v < (A.lowMax ?? 6000)) return 'Low';
+  if (v < (A.midMax ?? 9000)) return 'Mid';
+  if (v < (A.highMax ?? 15000)) return 'High';
   return 'Top';
 }
 
@@ -221,44 +422,41 @@ const OFFERING_ODDS_KEY = {
   Top: 'oddsTop',
 };
 
-const OFFERING_POOL_TYPES = [
-  'gun', 'magic', 'melee', 'mod', 'rune', 'kit', 'shield', 'tool',
-  'consumable', 'material', 'ammo', 'key',
-];
+const OFFERING_GEAR_TYPES = ['gun', 'magic', 'mod', 'rune', 'kit', 'shield'];
 
-/**
- * Roll one reward item for the Tombs Offering Altar.
- * Band from sell value → weighted item tier → random item of that tier (any category).
- */
 export function rollOfferingReward(rng, sellValue) {
   const band = offeringQualityBand(sellValue);
   const A = RULES.offeringAltar || {};
-  const weights = A[OFFERING_ODDS_KEY[band]] || A.oddsJunk || [60, 30, 10, 0, 0];
-  const tier = rng.weighted(TIERS.map((t, i) => ({ v: t, w: Math.max(0, Number(weights[i]) || 0) })));
-  let cands = [];
-  for (const type of OFFERING_POOL_TYPES) {
-    cands = cands.concat(pool(type).filter((d) => d.tier === tier && d.id !== 'kit_basic'));
+  const weights = A[OFFERING_ODDS_KEY[band]] || A.oddsJunk || [60, 30, 10, 0, 0, 0];
+  if (band === 'Top' && rng.chance(0.005)) {
+    const drone = safeMake('drone_legendary') || safeMake('drone_epic');
+    if (drone) return { item: drone, band, tier: drone && ITEMS[drone.id]?.tier };
   }
-  let ti = TIER_INDEX[tier] ?? 0;
+  const tiers = lootTiers();
+  const w = tiers.map((t, i) => ({ v: t, w: Math.max(0, Number(weights[i]) || 0) }));
+  const tier = rng.weighted(w);
+  let cands = [];
+  for (const type of OFFERING_GEAR_TYPES) {
+    cands = cands.concat(pool(type).filter((d) => d.tier === tier && d.id !== 'kit_basic' && gearFilter(d)));
+  }
+  let ti = tiers.indexOf(tier);
   while (!cands.length && ti > 0) {
     ti--;
-    for (const type of OFFERING_POOL_TYPES) {
-      cands = cands.concat(pool(type).filter((d) => d.tier === TIERS[ti] && d.id !== 'kit_basic'));
+    for (const type of OFFERING_GEAR_TYPES) {
+      cands = cands.concat(pool(type).filter((d) => d.tier === tiers[ti] && d.id !== 'kit_basic' && gearFilter(d)));
     }
   }
-  while (!cands.length && ti < 4) {
+  while (!cands.length && ti < tiers.length - 1) {
     ti++;
-    for (const type of OFFERING_POOL_TYPES) {
-      cands = cands.concat(pool(type).filter((d) => d.tier === TIERS[ti] && d.id !== 'kit_basic'));
+    for (const type of OFFERING_GEAR_TYPES) {
+      cands = cands.concat(pool(type).filter((d) => d.tier === tiers[ti] && d.id !== 'kit_basic' && gearFilter(d)));
     }
   }
-  if (!cands.length) return { item: gearItem(rng, 0, 0), band, tier };
+  if (!cands.length) return { item: gearItem(rng, { curve: TIER_CURVES.big, biome: { id: 'tombs' } }), band, tier };
   const d = rng.pick(cands);
-  const item = makeItem(d.id, d.type === 'ammo' ? rng.int(8, 20) : 1);
-  if (d.type === 'gun' && rng.chance(0.2 + (TIER_INDEX[d.tier] || 0) * 0.1)) {
-    const mods = pool('mod').filter((m) => (d.slots || []).includes(m.modType));
-    if (mods.length) item.mods[0] = rng.pick(mods).id;
-  }
-  if (d.type === 'magic' && rng.chance(0.25)) item.runes[0] = rng.pick(pool('rune')).id;
+  const item = safeMake(d.id, 1);
+  attachMods(rng, item, d);
   return { item, band, tier };
 }
+
+export { MAT_COMMON, MAT_UNCOMMON, MAT_RARE, MAT_EPIC, MAT_LEGENDARY };
