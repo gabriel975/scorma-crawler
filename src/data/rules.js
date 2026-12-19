@@ -128,12 +128,43 @@ export const RULES_DEFAULTS = {
   },
   loot: {
     luckQualityMul: 2,
-    vaultKeyCrate: 0.003,
-    vaultKeyMain: 0.008,
-    hatchKeyMain: 0.02,
-    hatchKeyBreach: 0.03,
-    hatchKeyEnemy: 0.01,
     weaponContainerChance: 0.35,
+    gearRollPool: { weapons: 0.35, gunAttachments: 0.20, magicRunes: 0.15, loadouts: 0.15, shields: 0.15 },
+    // Supply Locker Key (Uncommon): 2% crates · 3% big chests · 1% enemies
+    supplyKeyCrate: 0.02,
+    supplyKeyBig: 0.03,
+    supplyKeyEnemy: 0.01,
+    // Hatch Key (Rare): 0.5% big chests · 0.75% breach chests · 0.25% enemies
+    hatchKeyCrate: 0,
+    hatchKeyBig: 0.005,
+    hatchKeyMain: 0.005,
+    hatchKeyBreach: 0.0075,
+    hatchKeyEnemy: 0.0025,
+    // Armory & Arcane Seal Keys (Rare): 1.2% big chests · 2.5% elites / breach chests
+    armoryKeyBig: 0.012,
+    arcaneKeyBig: 0.012,
+    armoryKeyElite: 0.025,
+    arcaneKeyElite: 0.025,
+    armoryKeyBreach: 0.025,
+    arcaneKeyBreach: 0.025,
+    // [Boss Name] Key is a 100% boss drop (never crates/chests). Vault Key removed.
+    vaultKeyCrate: 0,
+    vaultKeyMain: 0,
+    bossKeyBoss: 1,
+    // Master Skeleton Key (Legendary): 0.3% Boss Vaults · 1% Boss Kills
+    masterKeyVault: 0.003,
+    masterKeyBoss: 0.01,
+    // Drones: 0.5% Epic / 0.15% Legendary in Armory/Arcane Shrine and Boss Vaults only
+    droneEpicDrop: 0.005,
+    droneLegendaryDrop: 0.0015,
+    // Drone modules & attachments: 2% Big Chests · 6% Breach/Armory/Arcane · 15% Boss Vaults · 20% Boss Kills
+    dronePartBig: 0.02,
+    dronePartBreach: 0.06,
+    dronePartArmory: 0.06,
+    dronePartArcane: 0.06,
+    dronePartVault: 0.15,
+    dronePartBoss: 0.20,
+    offeringDroneTop: 0.005,
   },
   containers: {
     ammoCount: 1,
@@ -150,21 +181,21 @@ export const RULES_DEFAULTS = {
     range: 150,
   },
   specialRooms: {
-    chanceEach: 1,
+    chanceEach: 0.1,
   },
   // Tombs Offering Altar: sell value = item.value * quantity → quality band → reward tier odds.
   offeringAltar: {
     // Upper bounds (exclusive): Junk < junkMax, Low < lowMax, Mid < midMax, High < highMax, else Top.
-    junkMax: 50,
-    lowMax: 150,
-    midMax: 300,
-    highMax: 600,
-    // Percent weights for common / uncommon / rare / epic / legendary.
-    oddsJunk: [60, 30, 10, 0, 0],
-    oddsLow: [35, 40, 20, 5, 0],
-    oddsMid: [15, 35, 35, 13, 2],
-    oddsHigh: [5, 20, 40, 28, 7],
-    oddsTop: [0, 10, 35, 40, 15],
+    junkMax: 3000,
+    lowMax: 6000,
+    midMax: 9000,
+    highMax: 15000,
+    // Percent weights for common / uncommon / rare / epic / legendary / special.
+    oddsJunk: [60, 30, 10, 0, 0, 0],
+    oddsLow: [35, 40, 20, 5, 0, 0],
+    oddsMid: [15, 35, 35, 13, 2, 0],
+    oddsHigh: [5, 20, 39, 28, 7, 1],
+    oddsTop: [0, 10, 33, 39, 15, 3],
   },
 };
 
