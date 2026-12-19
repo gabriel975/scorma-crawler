@@ -548,6 +548,75 @@ const TEMPLATES_RAW = [
     tags: ['vault', 'loot'],
   },
   {
+    id: 'keyed_armory',
+    name: 'Armory',
+    roomType: 'armory',
+    w: 9, h: 7,
+    grid: rectRoom(9, 7),
+    doors: [
+      { x: 4, y: 0, dir: 'n' }, // single approach door (keyed door stamped by gen)
+    ],
+    spots: emptySpots({
+      containers: [
+        { x: 2, y: 3, kind: 'chest' },
+        { x: 4, y: 3, kind: 'weapon' },
+        { x: 6, y: 3, kind: 'chest' },
+      ],
+      props: [{ x: 1, y: 1 }, { x: 7, y: 1 }],
+      weaponEligible: true,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['armory', 'loot', 'keyed'],
+  },
+  {
+    id: 'keyed_arcane_shrine',
+    name: 'Arcane Shrine',
+    roomType: 'arcane_shrine',
+    w: 9, h: 7,
+    grid: rectRoom(9, 7),
+    doors: [
+      { x: 4, y: 0, dir: 'n' },
+    ],
+    spots: emptySpots({
+      containers: [
+        { x: 3, y: 3, kind: 'chest' },
+        { x: 5, y: 3, kind: 'chest' },
+        { x: 4, y: 4, kind: 'chest' },
+      ],
+      props: [{ x: 1, y: 5 }, { x: 7, y: 5 }],
+      weaponEligible: false,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['arcane', 'loot', 'keyed'],
+  },
+  {
+    id: 'keyed_supply_locker',
+    name: 'Supply Locker',
+    roomType: 'supply_locker',
+    w: 7, h: 6,
+    grid: rectRoom(7, 6),
+    doors: [
+      { x: 3, y: 0, dir: 'n' },
+    ],
+    spots: emptySpots({
+      containers: [
+        { x: 2, y: 3, kind: 'chest' },
+        { x: 4, y: 3, kind: 'ammo' },
+        { x: 3, y: 4, kind: 'crate' },
+      ],
+      props: [{ x: 1, y: 1 }, { x: 5, y: 1 }],
+      weaponEligible: false,
+    }),
+    biomeWeights: ALL_BIOMES,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['supply', 'loot', 'keyed'],
+  },
+  {
     id: 'breach_cache',
     name: 'Breach Cache',
     roomType: 'breach',

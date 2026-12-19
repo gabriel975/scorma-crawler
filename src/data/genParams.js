@@ -154,13 +154,12 @@ export const GEN_DEFAULTS = {
     chanceEach: 1,
     armoryChance: 0.1,
     arcaneChance: 0.1,
-    supplyLockers: 0,
+    supplyLockers: 1,
   },
   uniqueRooms: {
     armoryChance: 0.1,
     arcaneChance: 0.1,
-    // 0 until dedicated supply_locker room templates ship (vault fallback broke extracts).
-    supplyLockers: 0,
+    supplyLockers: 1,
   },
 };
 
