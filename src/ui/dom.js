@@ -194,7 +194,20 @@ export function itemSummary(item) {
 }
 
 export function typeName(d) {
-  return { gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout', shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key', mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone', drone_mod: 'drone module', drone_att: 'drone attachment', drone_matt: 'module attachment' }[d.type] || d.type;
+  return {
+    gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout',
+    shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key',
+    mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone',
+    drone_module: 'drone module', drone_mod: 'drone module',
+    drone_attach: 'drone attachment', drone_att: 'drone attachment',
+    drone_mod_attach: 'module attachment', drone_matt: 'module attachment',
+  }[d.type] || d.type;
+}
+
+function tierLabelFromIndex(idx) {
+  const order = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'];
+  const key = order[idx - 1];
+  return (key && TIER_NAMES[key]) || TIER_NAMES.special || 'Special';
 }
 
 export function statLines(item) {
@@ -227,15 +240,22 @@ export function statLines(item) {
   } else if (d.type === 'kit') {
     out.push(['Slots', `${d.slots}`]);
     out.push(['Weight cap', `${d.weightCap} kg`]);
-    out.push(['Max shield', d.maxShieldTier ? TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.maxShieldTier - 1]] : 'none']);
+    out.push(['Max shield', d.maxShieldTier ? tierLabelFromIndex(d.maxShieldTier) : 'none']);
   } else if (d.type === 'shield') {
     out.push(['Capacity', `${d.capacity}`]);
-    out.push(['Requires kit', TIER_NAMES[['common', 'uncommon', 'rare', 'epic', 'legendary'][d.shieldTier - 1]] + '+']);
+    out.push(['Requires Loadout', tierLabelFromIndex(d.shieldTier) + '+']);
+    if (d.breakInvuln) out.push(['Break invuln', `${d.breakInvuln}s`]);
+    if (d.breakSpeed) out.push(['Break speed', `+${Math.round(d.breakSpeed * 100)}%`]);
   } else if (d.type === 'mod' || d.type === 'rune') {
     for (const [k, v] of Object.entries(d.eff)) out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 ? Math.round(v * 100) + '%' : v)]);
     if (d.modType) out.push(['Fits', d.modType + ' slot']);
   } else if (d.type === 'tool' && d.charges) out.push(['Charges', `${item.charges ?? d.charges}`]);
-  if (d.type === 'gun' && item.mods?.some(Boolean)) out.push(['Mods', item.mods.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
+  if (d.type === 'gun') {
+    const left = (item.mods || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
+    const right = (item.modsR || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
+    if (left.length) out.push([item.modsR ? 'Mods L' : 'Mods', left.join(', ')]);
+    if (right.length) out.push(['Mods R', right.join(', ')]);
+  }
   if (d.type === 'magic' && item.runes?.some(Boolean)) out.push(['Runes', item.runes.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
   out.push(['Weight', `${w.toFixed(1)} kg`]);
   out.push(['Value', `${itemValue(item)}`]);

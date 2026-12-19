@@ -109,7 +109,7 @@ export class Projectile {
       return;
     }
     s.damageEnemy(e, {
-      amount: this.dmg, element: this.element, isBullet: this.isBullet, ap: this.ap, knock: this.knock, angle, from: this.owner, crit: this.crit, burn: this.burn, slow: this.slow,
+      amount: this.dmg, element: this.element, isBullet: this.isBullet, ap: this.ap, knock: this.knock, angle, from: this.owner, crit: this.crit, burn: this.burn, burnDps: this.burnDps, manaOnHit: this.manaOnHit, slow: this.slow,
     });
     if (this.pull) {
       const owner = this.owner === s.myId ? s.me : s.remote.get(this.owner);

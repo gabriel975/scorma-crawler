@@ -178,7 +178,9 @@ const GUNS = [
     slots: ['barrel', 'magazine', 'stock', 'grip'], sfx: 'pistol', icon: 'w_pistol', weight: 2.4 },
   { id: 'gun_twin_fang', name: 'Twin Fang Pistols', tier: 'rare', gunType: 'dual_pistol', role: 'Consistent pressure',
     stats: { dmg: 13, pellets: 1, rof: 7, mag: 18, reload: 1.9, spread: 5, range: 195, speed: 440, noise: 130, ammo: 'light', ap: 0, knock: 50 },
-    slots: ['barrel_l', 'magazine_l', 'grip_l', 'barrel_r', 'magazine_r', 'grip_r'], sfx: 'pistol', icon: 'w_pistol', weight: 2.8 },
+    slots: ['barrel_l', 'magazine_l', 'grip_l', 'barrel_r', 'magazine_r', 'grip_r'],
+    slotsL: ['barrel', 'magazine', 'grip'], slotsR: ['barrel', 'magazine', 'grip'],
+    sfx: 'pistol', icon: 'w_pistol', weight: 2.8 },
   { id: 'gun_tri_shot', name: 'Tri-Shot Rifle', tier: 'rare', gunType: 'burst', role: 'Burst fire',
     stats: { dmg: 14, pellets: 1, burst: 3, rof: 1.8, mag: 24, reload: 1.8, spread: 3, range: 255, speed: 520, noise: 190, ammo: 'rifle', ap: 0.15, knock: 55 },
     slots: ['barrel', 'magazine', 'stock', 'grip'], sfx: 'rifle', icon: 'w_rifle', weight: 3.8 },
@@ -592,13 +594,26 @@ export function makeItem(id, qty = 1, extra = {}) {
   const d = ITEMS[id];
   if (!d) throw new Error('Unknown item ' + id);
   const it = { uid: uid(), id, qty: Math.max(1, qty) };
-  if (d.type === 'gun') it.mods = Array(d.slots.length).fill(null);
+  if (d.type === 'gun') {
+    if (d.gunType === 'dual_pistol' || d.id === 'gun_twin_fang') {
+      const n = (d.slotsL || ['barrel', 'magazine', 'grip']).length;
+      it.mods = Array(n).fill(null);
+      it.modsR = Array(n).fill(null);
+    } else {
+      it.mods = Array((d.slots || []).length).fill(null);
+    }
+  }
   if (d.type === 'magic') it.runes = Array(d.runeSlots || 1).fill(null);
   if (d.type === 'tool' && d.charges) it.charges = d.charges;
   if (d.type === 'drone') {
     it.modules = Array(d.moduleSlots || 0).fill(null);
     it.attachments = Array(d.attachSlots || 0).fill(null);
+    it.moduleAtts = Array(d.moduleSlots || 0).fill(null).map(() => [null, null]);
     it.hp = d.maxHp;
+    it.turretAmmo = 0;
+    it.medicFill = 0;
+    it.shieldFill = 0;
+    it.collector = [];
   }
   if (d.type === 'drone_module') it.modAttachments = Array(d.modAttachSlots || 2).fill(null);
   if (d.uses) it.uses = d.uses;
@@ -644,28 +659,55 @@ function slotBaseType(slot) {
   return String(slot).replace(/_l$|_r$/, '');
 }
 
+function applyGunModEff(s, m) {
+  if (!m?.eff) return;
+  for (const [k, v] of Object.entries(m.eff)) {
+    if (k === 'ap') s.ap = Math.min(0.95, (s.ap || 0) + v);
+    else if (k === 'vision') s.vision += v;
+    else if (k === 'magFlat') s.mag = (s.mag || 0) + v;
+    else if (k === 'reload') s.reload = s.reload * (1 + v);
+    else if (k === 'noise') s.noise = s.noise * (1 + v);
+    else if (k === 'bounceBonus' || k === 'arcaneBurn' || k === 'manaOnHit' || k === 'manaReloadBoost'
+      || k === 'manaReloadCost' || k === 'fireMoveSpeed' || k === 'everyNth' || k === 'empowerDmg'
+      || k === 'empowerSlow' || k === 'recoil') {
+      s[k] = (typeof s[k] === 'number' ? s[k] : 0) + (typeof v === 'number' ? v : 0);
+      if (typeof v !== 'number') s[k] = v;
+    } else if (typeof s[k] === 'number') s[k] = s[k] * (1 + v);
+    else s[k] = v;
+  }
+}
+
+/** @param {'l'|'r'|'L'|'R'|null} side Twin Fang per-pistol side; null merges both for UI. */
 export function gunStats(item, side = null) {
   const d = itemDef(item);
-  const s = { ...d.stats, vision: 0, recoil: 0, bounceBonus: 0 };
-  const mods = item.mods || [];
-  mods.forEach((mid, i) => {
-    if (!mid) return;
-    const slot = d.slots[i];
-    if (side === 'l' && slot && !String(slot).endsWith('_l') && String(slot).includes('_')) return;
-    if (side === 'r' && slot && !String(slot).endsWith('_r') && String(slot).includes('_')) return;
-    const m = ITEMS[mid];
-    if (!m?.eff) return;
-    if (m.ammoTypes && !m.ammoTypes.includes(d.stats.ammo)) return;
-    for (const [k, v] of Object.entries(m.eff)) {
-      if (k === 'ap') s.ap = Math.min(0.95, (s.ap || 0) + v);
-      else if (k === 'vision') s.vision += v;
-      else if (k === 'magFlat') s.mag = (s.mag || 0) + v;
-      else if (k === 'reload') s.reload = s.reload * (1 + v);
-      else if (k === 'noise') s.noise = s.noise * (1 + v);
-      else if (typeof s[k] === 'number') s[k] = s[k] * (1 + v);
-      else s[k] = v;
+  const s = {
+    ...d.stats, vision: 0, recoil: 0, bounceBonus: 0, arcaneBurn: 0, manaOnHit: 0,
+    manaReloadBoost: 0, manaReloadCost: 0, fireMoveSpeed: 0, everyNth: 0, empowerDmg: 0, empowerSlow: 0,
+  };
+  const dual = d.gunType === 'dual_pistol' || d.id === 'gun_twin_fang';
+  const sideNorm = side === 'R' || side === 'r' ? 'r' : side === 'L' || side === 'l' ? 'l' : null;
+
+  const applyList = (list) => {
+    for (const mid of list || []) {
+      if (!mid) continue;
+      const m = ITEMS[mid];
+      if (!m?.eff) continue;
+      if (m.ammoTypes && !m.ammoTypes.includes(d.stats.ammo)) continue;
+      applyGunModEff(s, m);
     }
-  });
+  };
+
+  if (dual) {
+    if (sideNorm === 'r') applyList(item.modsR);
+    else if (sideNorm === 'l') applyList(item.mods);
+    else {
+      // UI / reload: merge both sides (mag/reload shared); combat should pass side.
+      applyList(item.mods);
+      applyList(item.modsR);
+    }
+  } else {
+    applyList(item.mods);
+  }
   s.mag = Math.round(s.mag);
   s.noise = Math.max(30, s.noise);
   return s;
@@ -716,7 +758,13 @@ export function canAttachMod(weapon, modItem) {
   if (!wd || !md) return false;
   if (wd.type === 'gun' && md.type === 'mod') {
     const base = slotBaseType(md.modType);
-    const okSlot = (wd.slots || []).some((s) => slotBaseType(s) === base || s === md.modType);
+    const slotPool = [
+      ...(wd.slots || []),
+      ...(wd.slotsL || []),
+      ...(wd.slotsR || []),
+    ];
+    const okSlot = slotPool.some((s) => slotBaseType(s) === base || s === md.modType)
+      || (wd.gunType === 'dual_pistol' && ['barrel', 'magazine', 'grip'].includes(base));
     if (!okSlot) return false;
     if (md.ammoTypes && !md.ammoTypes.includes(wd.stats?.ammo)) return false;
     return true;

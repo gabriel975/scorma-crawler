@@ -1,5 +1,6 @@
 import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
+import { gunSlotList, setAttached, attachedAt, ensureWeaponArrays } from '../systems/modUi.js';
 import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot } from '../systems/inventory.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
@@ -205,16 +206,21 @@ export class RaidInventory {
         for (const slot of targets) {
           const w = inv.eq[slot];
           if (!w || !canAttachMod(w, item)) continue;
+          ensureWeaponArrays(w);
           const wd = ITEMS[w.id];
-          const arr = wd.type === 'gun' ? w.mods : wd.type === 'magic' ? w.runes : [w.toolMod];
-          const slots = wd.type === 'gun' ? wd.slots : wd.type === 'magic' ? ['rune', 'rune'] : ['toolmod'];
-          const free = slots.findIndex((s, i) => !arr[i] && (wd.type !== 'gun' || s === d.modType));
+          const slots = wd.type === 'gun' ? gunSlotList(wd) : wd.type === 'magic'
+            ? Array.from({ length: wd.runeSlots || 2 }, (_, i) => ({ slot: 'rune', label: `Rune ${i + 1}` }))
+            : [{ slot: 'toolmod', label: 'tool' }];
+          const free = slots.findIndex((meta, i) => {
+            if (attachedAt(w, i)) return false;
+            if (wd.type !== 'gun') return true;
+            return meta.slot === d.modType;
+          });
           if (free < 0) continue;
-          actions.appendChild(btn(`Fit to ${itemName(w)}`, () => {
+          const label = slots[free]?.label || d.modType;
+          actions.appendChild(btn(`Fit ${label} → ${itemName(w)}`, () => {
             inv.removeUid(item.uid, 1);
-            if (wd.type === 'gun') w.mods[free] = item.id;
-            else if (wd.type === 'magic') w.runes[free] = item.id;
-            else w.toolMod = item.id;
+            setAttached(w, free, item.id);
             this.p.onEquipChanged();
             this.selected = null;
             this.render();
@@ -223,13 +229,15 @@ export class RaidInventory {
       }
     } else {
       if (where !== 'kit') actions.appendChild(btn('Unequip', () => { if (inv.firstFreeBagSlot() < 0) return; inv.unequip(where); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small'));
-      if ((d.type === 'gun' || d.type === 'magic') && (item.mods?.some(Boolean) || item.runes?.some(Boolean))) {
-        const arr = d.type === 'gun' ? item.mods : item.runes;
-        arr.forEach((mid, i) => {
+      if (d.type === 'gun' || d.type === 'magic') {
+        ensureWeaponArrays(item);
+        const slots = d.type === 'gun' ? gunSlotList(d) : Array.from({ length: (item.runes || []).length }, (_, i) => ({ label: `Rune ${i + 1}` }));
+        slots.forEach((meta, i) => {
+          const mid = attachedAt(item, i);
           if (!mid) return;
-          actions.appendChild(btn(`Remove ${ITEMS[mid].name}`, () => {
+          actions.appendChild(btn(`Remove ${ITEMS[mid]?.name || mid}`, () => {
             if (inv.firstFreeBagSlot() < 0) return;
-            arr[i] = null;
+            setAttached(item, i, null);
             inv.add(makeItem(mid));
             this.p.onEquipChanged();
             this.render();

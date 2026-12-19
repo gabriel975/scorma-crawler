@@ -13,6 +13,7 @@ import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
 import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
 import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../systems/keys.js';
+import { restoreDroneHpFull } from '../systems/modUi.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
@@ -401,6 +402,10 @@ export default class RaidScene extends Phaser.Scene {
     const me = this.roster.find((r) => r.id === this.myId) || this.roster[0];
     const stats0 = computeStats(d, null);
     const inv = new Inventory(d.loadout, { slots: stats0.slots, weight: stats0.weight });
+    // Between-rounds: drones always start at full HP (incl. Reinforced Hull)
+    for (const it of inv.allItems()) {
+      if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
+    }
     const stats = computeStats(d, inv);
     const sp = this.spawnFor(me.index, me.team);
     const jitter = this.roster.filter((r) => r.team === me.team).indexOf(me);
@@ -1196,8 +1201,16 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (info.burn) {
       e.burn = Math.max(e.burn, info.burn);
-      e.burnDps = 5;
+      e.burnDps = info.burnDps || 5;
       e.burnFrom = info.from;
+    }
+    if (info.manaOnHit && info.from) {
+      const shooter = info.from === this.me?.id ? this.me
+        : [...(this.remote?.values?.() || [])].find((p) => p.id === info.from);
+      if (shooter && !shooter.dead) {
+        const cap = shooter.stats?.mana || shooter.manaMax || 100;
+        shooter.mana = Math.min(cap, (shooter.mana || 0) + info.manaOnHit);
+      }
     }
     if (info.slow) {
       e.slow = Math.max(e.slow, 1.6);
@@ -3261,9 +3274,10 @@ export default class RaidScene extends Phaser.Scene {
     li.setAlpha(0.9);
     li.setScale((halo * 2.6) / 128);
     rt.erase(li, observer.x + sx, observer.y + sy);
+    // Scout Module clears fog globally; still punch a soft light hole at the drone for readability
     if (me.drone?.scoutActive()) {
-      li.setAlpha(0.55);
-      li.setScale(((me.drone.hasModule('drone_mod_scout') ? 220 : 160) * 2) / 128);
+      li.setAlpha(0.35);
+      li.setScale((280 * 2) / 128);
       rt.erase(li, me.drone.x + sx, me.drone.y + sy);
     }
     const view = cam.worldView;
@@ -3792,12 +3806,16 @@ export default class RaidScene extends Phaser.Scene {
         if (inv.eq[s]?.loaner) inv.eq[s] = null;
         else if (inv.eq[s]) keptItems.push(inv.eq[s]);
       }
+      // Drones always regenerate to 100% HP (incl. Reinforced Hull) between rounds
+      for (const it of inv.allItems()) {
+        if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
+      }
       d.loadout = inv.serialize();
       d.credits += me.credits;
       d.stats.creditsEarned += me.credits;
       d.stats.extractions++;
       d.freeKit = false;
-    d.freeLoadout = false;
+      d.freeLoadout = false;
       d.stats.raids++;
       gained = me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond);
       d.xp += gained;

@@ -5,7 +5,7 @@ import { sfx } from '../systems/sfx.js';
 import { Avatar, heldTextureFor } from './Avatar.js';
 import { T } from '../gen/cave.js';
 import { PlayerDrone, droneRepairRate } from './Drone.js';
-import { ensureWeaponArrays } from '../systems/modUi.js';
+import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
 
 const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman', 'harpoon', 'railgun']);
 const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
@@ -74,6 +74,8 @@ export class Player {
     this.drone = null;
     this.droneItemUid = null;
     this.dronePersist = {};
+    this.fireMoveBoost = 0;
+    this.dualRight = false;
     this.avatar = new Avatar(scene, x, y, { physics: true, label: null, color });
     this.sprite = this.avatar.body;
     // Center the hit circle on the 16×16 sprite (origin 0.5). An offset of (3,7)
@@ -242,6 +244,8 @@ export class Player {
     if (this.inWater) m *= 0.6;
     if (this.casting > 0) m *= 0.55;
     if (this.reloading > 0) m *= 0.85;
+    // Phase Stock: +move speed while firing
+    if (this.fireMoveBoost > 0) m *= (1 + this.fireMoveBoost);
     return m;
   }
 
@@ -256,6 +260,7 @@ export class Player {
     if (this.antidote > 0) this.antidote -= dt;
     if (this.rooted > 0) this.rooted -= dt;
     if (this.fireCd > 0) this.fireCd -= dt;
+    else this.fireMoveBoost = 0;
     if (this.swingCd > 0) this.swingCd -= dt;
     for (const k of Object.keys(this.cooldowns)) if (this.cooldowns[k] > 0) this.cooldowns[k] -= dt;
     if (this.hot > 0) {
@@ -443,7 +448,8 @@ export class Player {
     if (this.drone) return;
     for (const it of this.inv.allItems()) {
       if (ITEMS[it.id]?.type !== 'drone') continue;
-      const max = it.id === 'drone_legendary' ? 140 : 90;
+      ensureWeaponArrays(it);
+      const max = droneMaxHp(it);
       if (it.hp == null) it.hp = max;
       if (it.hp < max) it.hp = Math.min(max, it.hp + droneRepairRate(it) * dt);
     }
@@ -478,9 +484,9 @@ export class Player {
   gunFire(w, d, input) {
     const s = this.scene;
     ensureWeaponArrays(w);
-    const gs = gunStats(w);
     const gt = d.gunType;
-    const pellets = gs.pellets || (gt === 'shotgun' || gt === 'auto_shotgun' ? 5 : 1);
+    // Shared mag/ammo (side-agnostic); per-shot L/R stats applied after the shot commits
+    const gsPeek = gunStats(w);
 
     if (gt === 'minigun') {
       if (!input.fire) return;
@@ -505,12 +511,12 @@ export class Player {
     if (!wants || this.fireCd > 0) return;
     if ((w.mag || 0) <= 0) {
       if (this.scene.training) {
-        w.mag = gs.mag;
+        w.mag = gsPeek.mag;
       } else if (input.fireJust || gt === 'burst') {
-        if (this.inv.ammoCount(gs.ammo) > 0) this.startReload();
+        if (this.inv.ammoCount(gsPeek.ammo) > 0) this.startReload();
         else {
           sfx.play('empty');
-          s.hud.message(`No ${gs.ammo} ammo`, 'red');
+          s.hud.message(`No ${gsPeek.ammo} ammo`, 'red');
           this.fireCd = 0.3;
         }
         return;
@@ -520,32 +526,50 @@ export class Player {
     if (gt === 'burst') this.burstLeft = Math.max(0, this.burstLeft - 1);
     if (gt === 'dual_pistol') this.dualRight = !this.dualRight;
     if (gt === 'railgun') this.railCharge = 0;
+    const sideKey = gt === 'dual_pistol' ? (this.dualRight ? 'r' : 'l') : null;
+    const gs = gunStats(w, sideKey);
+    const pellets = gs.pellets || (gt === 'shotgun' || gt === 'auto_shotgun' ? 5 : 1);
     const rof = gs.rof || 4;
     this.fireCd = gt === 'burst' ? (this.burstLeft > 0 ? 0.07 : 1 / Math.max(0.4, rof)) : 1 / rof;
+    // Phase Stock fire-move boost lasts through the fire cooldown window
+    this.fireMoveBoost = gs.fireMoveSpeed || 0;
     const stats = this.stats;
     const crit = Math.random() < stats.crit;
-    const side = gt === 'dual_pistol' ? (this.dualRight ? 4 : -4) : 0;
-    const ox = this.x + Math.cos(this.aim) * 10 + Math.cos(this.aim + Math.PI / 2) * side;
-    const oy = this.y + 3 + Math.sin(this.aim) * 10 + Math.sin(this.aim + Math.PI / 2) * side;
+    w._shotCount = (w._shotCount || 0) + 1;
+    const empower = gs.everyNth > 0 && (w._shotCount % gs.everyNth === 0);
+    const dmgMul = empower ? (1 + (gs.empowerDmg || 0)) : 1;
+    const empowerSlow = empower ? (gs.empowerSlow || 0) : 0;
+    const muzzleSide = gt === 'dual_pistol' ? (this.dualRight ? 4 : -4) : 0;
+    const ox = this.x + Math.cos(this.aim) * 10 + Math.cos(this.aim + Math.PI / 2) * muzzleSide;
+    const oy = this.y + 3 + Math.sin(this.aim) * 10 + Math.sin(this.aim + Math.PI / 2) * muzzleSide;
     const flamer = gt === 'flamer';
     const launcher = gt === 'launcher';
     const shotgun = gt === 'shotgun' || gt === 'auto_shotgun';
+    const recoilMul = 1 + (gs.recoil || 0);
+    const baseBounces = gt === 'ricochet' ? 3 : 0;
+    const bounces = baseBounces + (gs.bounceBonus || 0);
+    const arcane = gs.arcaneBurn || 0;
     for (let i = 0; i < pellets; i++) {
-      const spread = ((gs.spread * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
+      const spread = ((gs.spread * recoilMul * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
       s.spawnProjectile({
         x: ox, y: oy, angle: this.aim + spread,
         speed: (gs.speed || 400) * (flamer ? 0.8 + Math.random() * 0.4 : 1),
         range: (gs.range || 200) * (flamer ? 0.7 + Math.random() * 0.5 : 1),
-        dmg: Math.round((gs.dmg || 10) * stats.dmgMul * (crit ? 1.6 : 1)),
-        element: d.element || (flamer ? 'fire' : 'physical'),
+        dmg: Math.round((gs.dmg || 10) * stats.dmgMul * dmgMul * (crit ? 1.6 : 1)),
+        element: arcane ? 'arcane' : (d.element || (flamer ? 'fire' : 'physical')),
         isBullet: !flamer && !launcher,
         ap: gs.ap || 0, knock: gs.knock || (gt === 'shotgun' ? 160 : 50), owner: this.id, team: this.team,
         texture: flamer ? 'fireball' : launcher ? 'grenade' : shotgun ? 'pellet' : 'bullet',
-        explosive: gs.explosive || (launcher ? 48 : 0), burn: (gs.burn || flamer) ? 2.5 : 0, crit,
+        explosive: gs.explosive || (launcher ? 48 : 0),
+        burn: arcane ? 2 : ((gs.burn || flamer) ? 2.5 : 0),
+        burnDps: arcane ? (arcane / 2) : 5,
+        manaOnHit: gs.manaOnHit || 0,
+        slow: empowerSlow,
+        crit,
         pierce: flamer ? 1 : gt === 'railgun' ? 8 : 0,
         radius: flamer ? 5 : gt === 'railgun' ? 4 : 3,
         gravityDrop: launcher, light: flamer,
-        bounces: gt === 'ricochet' ? 3 : 0,
+        bounces,
         pull: gt === 'harpoon' ? 220 : 0,
         pierceWalls: false,
       });
@@ -571,7 +595,13 @@ export class Player {
       if (this.inv.ammoCount(gs.ammo) <= 0 && (w.mag || 0) < gs.mag) this.scene.hud.message(`No ${gs.ammo} ammo`, 'red');
       return;
     }
-    this.reloadTotal = gs.reload * this.stats.reloadMul;
+    let reload = gs.reload * this.stats.reloadMul;
+    // Mana-Siphon Mag: spend mana for faster reload
+    if (gs.manaReloadBoost > 0 && gs.manaReloadCost > 0 && this.mana >= gs.manaReloadCost) {
+      this.mana -= gs.manaReloadCost;
+      reload *= (1 - gs.manaReloadBoost);
+    }
+    this.reloadTotal = Math.max(0.15, reload);
     this.reloading = this.reloadTotal;
     this.casting = 0;
     sfx.play('reload');
