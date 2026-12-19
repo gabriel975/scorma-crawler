@@ -4,7 +4,12 @@ import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
 import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot } from '../systems/inventory.js';
 import { CROWBAR_ID } from '../data/items.js';
-import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType } from '../data/items.js';
+import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType, traderBuyPrice } from '../data/items.js';
+import {
+  weaponAttachSlots, ensureWeaponArrays, canAttachMod as modUiCanAttach,
+  attachedAt, setAttached, droneModuleMattSlots, droneMattAt, setDroneMatt,
+  droneTurretAmmoCap, droneMaxHp,
+} from '../systems/modUi.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
 import { NODES, EDGES, BRANCHES, canUnlock, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
@@ -25,7 +30,7 @@ import {
 } from '../data/categories.js';
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'material', 'lore'];
-const TRADER_STOCK_VER = 2;
+const TRADER_STOCK_VER = 4;
 const NAV_TABS = [
   ['lobby', 'Lobby'],
   ['loadout', 'Stash'],
@@ -616,7 +621,7 @@ class StashScreen {
       if (locked) {
         safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
       } else if (!inv.eq.kit) {
-        safe.appendChild(h('div.small.muted', 'Empty run: 1 Safe Pocket (kept on death). Free Kit trades this away.'));
+        safe.appendChild(h('div.small.muted', 'Empty run: 1 Safe Pocket (kept on death). Free Loadout trades this away.'));
       }
       wrap.appendChild(safe);
     }
@@ -637,7 +642,7 @@ class StashScreen {
 
     loadoutPane.appendChild(h('h2', 'Loadout'));
     loadoutPane.appendChild(h('div.bars',
-      h('span', 'Kit: ', h('b', inv.eq.kit ? inv.kitDef().name : 'None')),
+      h('span', 'Loadout: ', h('b', inv.eq.kit ? inv.kitDef().name : 'None')),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
@@ -757,25 +762,31 @@ class StashScreen {
     fillItemBody(body, item, { tierPrefix: true, loaner: true, desc: true });
     el.appendChild(body);
 
-    // Mod / rune slots
-    if (d.type === 'gun' || d.type === 'magic' || d.type === 'tool') {
-      const slots = d.type === 'gun' ? d.slots : d.type === 'magic' ? ['rune', 'rune'] : ['toolmod'];
-      const attached = d.type === 'gun' ? item.mods : d.type === 'magic' ? item.runes : [item.toolMod];
+    // Mod / rune / drone slots
+    if (d.type === 'gun' || d.type === 'magic' || d.type === 'tool' || d.type === 'drone' || d.type === 'drone_module') {
+      ensureWeaponArrays(item);
+      const slots = weaponAttachSlots(item);
       const row = h('div.modslots');
-      slots.forEach((slotType, i) => {
-        const mid = attached[i];
-        const cell = h('div.modslot', { title: mid ? ITEMS[mid].name : slotType });
-        if (mid) {
+      slots.forEach((meta, i) => {
+        const mid = attachedAt(item, i);
+        const label = meta.label || meta.slot || 'slot';
+        const cell = h('div.modslot', { title: mid ? ITEMS[mid]?.name : label });
+        if (mid && ITEMS[mid]) {
           cell.appendChild(h('img', { src: iconUrl(ITEMS[mid].icon, 2) }));
-          cell.onclick = () => this.detachMod(item, i);
+          cell.onclick = () => this.detachMod(item, i, meta);
         } else {
-          cell.textContent = slotType.slice(0, 4);
-          cell.onclick = () => this.pickMod(item, i, slotType);
+          cell.textContent = String(label).slice(0, 6);
+          cell.onclick = () => this.pickMod(item, i, meta.slot || label, meta);
         }
         row.appendChild(cell);
       });
       el.appendChild(h('div.small.muted', 'Upgrade slots (click to fit / remove)'));
       el.appendChild(row);
+
+      // Installed drone modules: chip slots + fill / collector UI
+      if (d.type === 'drone') {
+        el.appendChild(this.renderDroneModulePanel(item));
+      }
     }
 
     const actions = h('div.actions');
@@ -783,7 +794,7 @@ class StashScreen {
     if (context === 'loadout') {
       if (where === 'stash') {
         if (d.type === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) {
-          actions.appendChild(btn(`Needs better kit`, () => toast('Your kit cannot hold this shield tier'), 'small ghost'));
+          actions.appendChild(btn(`Needs better Loadout`, () => toast('Your Loadout cannot hold this shield tier'), 'small ghost'));
         }
         for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
@@ -818,7 +829,7 @@ class StashScreen {
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     inv.ensureBagSlots();
     const free = inv.firstFreeBagSlot();
-    if (free < 0) { sfx.play('deny'); toast('No free slot in your kit'); return; }
+    if (free < 0) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
     inv.bag[free] = item;
     inv.equip(item.uid, slot);
     this.selected = { uid: item.uid, where: 'loadout' };
@@ -828,7 +839,7 @@ class StashScreen {
 
   stashToBag(item) {
     const inv = this.inv;
-    if (!inv.canFit(item)) { sfx.play('deny'); toast('No free slot in your kit'); return; }
+    if (!inv.canFit(item)) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     const left = inv.add(item);
     if (left > 0) this.d.stash.push({ ...item, qty: left });
@@ -837,11 +848,15 @@ class StashScreen {
     this.render();
   }
 
-  pickMod(weapon, slotIndex, slotType) {
+  pickMod(weapon, slotIndex, slotType, slotMeta = null) {
     const cands = this.d.stash.filter((i) => {
+      if (!modUiCanAttach(weapon, i, slotMeta) && !canAttachMod(weapon, i)) return false;
+      if (!modUiCanAttach(weapon, i, slotMeta)) return false;
       const md = ITEMS[i.id];
-      if (!canAttachMod(weapon, i)) return false;
-      if (ITEMS[weapon.id].type === 'gun') return md.modType === slotType;
+      if (ITEMS[weapon.id].type === 'gun' && md.modType) {
+        const want = String(slotMeta?.slot || slotType).replace(/_l$|_r$/i, '');
+        return md.modType === want || md.modType === slotType;
+      }
       return true;
     });
     if (!cands.length) { toast(`No compatible ${slotType} in stash`); return; }
@@ -851,26 +866,191 @@ class StashScreen {
       list.appendChild(h('div.list-item', { onClick: () => {
         root.remove();
         this.d.stash = this.d.stash.filter((i) => i.uid !== c.uid);
-        const wd = ITEMS[weapon.id];
-        if (wd.type === 'gun') weapon.mods[slotIndex] = c.id;
-        else if (wd.type === 'magic') weapon.runes[slotIndex] = c.id;
-        else weapon.toolMod = c.id;
+        // Preserve module chips when installing a module item that already has them
+        if (ITEMS[weapon.id]?.type === 'drone' && slotMeta?.drone === 'mod' && c.modAttachments) {
+          ensureWeaponArrays(weapon);
+          weapon.moduleAtts[slotMeta.index] = [...(c.modAttachments || [null, null])];
+        }
+        setAttached(weapon, slotIndex, c.id);
         sfx.play('craft');
         this.persist();
         this.render();
-      } }, h('img', { src: iconUrl(ITEMS[c.id].icon, 2) }), h('span.n', ITEMS[c.id].name), h('span.small.muted', ITEMS[c.id].desc)));
+      } }, h('img', { src: iconUrl(ITEMS[c.id].icon, 2) }), h('span.n', ITEMS[c.id].name), h('span.small.muted', ITEMS[c.id].desc || '')));
     }
   }
 
-  detachMod(weapon, slotIndex) {
-    const wd = ITEMS[weapon.id];
-    let mid;
-    if (wd.type === 'gun') { mid = weapon.mods[slotIndex]; weapon.mods[slotIndex] = null; }
-    else if (wd.type === 'magic') { mid = weapon.runes[slotIndex]; weapon.runes[slotIndex] = null; }
-    else { mid = weapon.toolMod; weapon.toolMod = null; }
-    if (mid) this.d.stash.push(makeItem(mid));
+  detachMod(weapon, slotIndex, slotMeta = null) {
+    const mid = attachedAt(weapon, slotIndex);
+    if (!mid) return;
+    // Return module chips to stash when removing a module from a drone
+    if (ITEMS[weapon.id]?.type === 'drone' && slotMeta?.drone === 'mod') {
+      const chips = weapon.moduleAtts?.[slotMeta.index] || [];
+      for (const cid of chips) if (cid) this.d.stash.push(makeItem(cid));
+      if (weapon.moduleAtts?.[slotMeta.index]) weapon.moduleAtts[slotMeta.index] = [null, null];
+    }
+    setAttached(weapon, slotIndex, null);
+    this.d.stash.push(makeItem(mid));
     this.persist();
     this.render();
+  }
+
+  renderDroneModulePanel(drone) {
+    ensureWeaponArrays(drone);
+    const wrap = h('div.drone-panel');
+    wrap.appendChild(h('div.small.muted', `HP ${Math.round(drone.hp ?? droneMaxHp(drone))}/${droneMaxHp(drone)}`));
+
+    (drone.modules || []).forEach((mid, mi) => {
+      if (!mid) return;
+      const md = ITEMS[mid];
+      const block = h('div.drone-mod-block');
+      block.appendChild(h('div.small', md?.name || mid));
+      const chipRow = h('div.modslots');
+      for (const meta of droneModuleMattSlots(drone, mi)) {
+        const cid = droneMattAt(drone, mi, meta.index);
+        const cell = h('div.modslot', { title: cid ? ITEMS[cid]?.name : meta.label });
+        if (cid && ITEMS[cid]) {
+          cell.appendChild(h('img', { src: iconUrl(ITEMS[cid].icon, 2) }));
+          cell.onclick = () => {
+            setDroneMatt(drone, mi, meta.index, null);
+            this.d.stash.push(makeItem(cid));
+            this.persist();
+            this.render();
+          };
+        } else {
+          cell.textContent = 'chip';
+          cell.onclick = () => this.pickDroneMatt(drone, mi, meta);
+        }
+        chipRow.appendChild(cell);
+      }
+      block.appendChild(chipRow);
+
+      if (mid === 'drone_mod_turret') {
+        const cap = droneTurretAmmoCap(drone);
+        block.appendChild(h('div.small.muted', `Turret ammo ${drone.turretAmmo || 0}/${cap}`));
+        block.appendChild(btn('Load Rifle Rounds', () => this.loadDroneTurretAmmo(drone), 'small'));
+      }
+      if (mid === 'drone_mod_medic') {
+        block.appendChild(h('div.small.muted', `Medic fill ${Math.round(drone.medicFill || 0)}/150`));
+        block.appendChild(btn('Load healing items', () => this.loadDroneMedic(drone), 'small'));
+      }
+      if (mid === 'drone_mod_shield') {
+        block.appendChild(h('div.small.muted', `Shield fill ${Math.round(drone.shieldFill || 0)}`));
+        block.appendChild(btn('Load shield cells', () => this.loadDroneShield(drone), 'small'));
+      }
+      if (mid === 'drone_mod_collector') {
+        const cargo = (drone.moduleAtts || []).flat().reduce((n, id) => n + (ITEMS[id]?.eff?.storage || 0), 0);
+        const cap = 4 + cargo;
+        block.appendChild(h('div.small.muted', `Collector ${drone.collector?.length || 0}/${cap}`));
+        const grid = h('div.grid');
+        for (let i = 0; i < Math.max(cap, drone.collector?.length || 0); i++) {
+          const it = drone.collector?.[i];
+          const slot = itemSlot(it || null, {
+            onClick: () => {
+              if (!it) return;
+              drone.collector.splice(i, 1);
+              this.d.stash.push(it);
+              this.persist();
+              this.render();
+            },
+          });
+          grid.appendChild(slot);
+        }
+        block.appendChild(grid);
+      }
+      wrap.appendChild(block);
+    });
+    return wrap;
+  }
+
+  pickDroneMatt(drone, modIndex, meta) {
+    const moduleId = drone.modules[modIndex];
+    const cands = this.d.stash.filter((i) => {
+      const md = ITEMS[i.id];
+      if (!md || md.type !== 'drone_mod_attach') return false;
+      return !md.fits || md.fits === 'any' || md.fits === moduleId;
+    });
+    if (!cands.length) { toast('No compatible module attachments in stash'); return; }
+    const list = h('div.list');
+    const root = modal('Fit module attachment', [list], [['Cancel']]);
+    for (const c of cands) {
+      list.appendChild(h('div.list-item', { onClick: () => {
+        root.remove();
+        this.d.stash = this.d.stash.filter((i) => i.uid !== c.uid);
+        setDroneMatt(drone, modIndex, meta.index, c.id);
+        sfx.play('craft');
+        this.persist();
+        this.render();
+      } }, h('img', { src: iconUrl(ITEMS[c.id].icon, 2) }), h('span.n', ITEMS[c.id].name)));
+    }
+  }
+
+  takeFromStashById(id, qty) {
+    let need = qty;
+    const got = [];
+    this.d.stash = this.d.stash.filter((it) => {
+      if (need <= 0 || it.id !== id) return true;
+      const take = Math.min(need, it.qty);
+      need -= take;
+      got.push({ ...it, qty: take });
+      it.qty -= take;
+      return it.qty > 0;
+    });
+    return got;
+  }
+
+  loadDroneTurretAmmo(drone) {
+    const cap = droneTurretAmmoCap(drone);
+    const room = cap - (drone.turretAmmo || 0);
+    if (room <= 0) { toast('Turret ammo full'); return; }
+    const taken = this.takeFromStashById('ammo_rifle', room);
+    const n = taken.reduce((s, t) => s + t.qty, 0);
+    if (!n) { toast('No Rifle Rounds in stash'); return; }
+    drone.turretAmmo = (drone.turretAmmo || 0) + n;
+    toast(`Loaded ${n} Rifle Rounds`);
+    this.persist();
+    this.render();
+  }
+
+  loadDroneMedic(drone) {
+    const room = 150 - (drone.medicFill || 0);
+    if (room <= 0) { toast('Medic fill full (150)'); return; }
+    const healValue = (d) => d?.use?.heal || d?.use?.healOverTime || 0;
+    const heals = this.d.stash.filter((i) => healValue(ITEMS[i.id]) > 0);
+    if (!heals.length) { toast('No healing items in stash'); return; }
+    const list = h('div.list');
+    const root = modal('Load healing item', [list], [['Cancel']]);
+    for (const c of heals) {
+      const d = ITEMS[c.id];
+      const heal = healValue(d);
+      list.appendChild(h('div.list-item', { onClick: () => {
+        root.remove();
+        const bio = 1 + (drone.moduleAtts || []).flat().reduce((n, id) => n + (ITEMS[id]?.eff?.healEff || 0), 0);
+        const add = Math.min(room, Math.round(heal * bio));
+        this.takeFromStashById(c.id, 1);
+        drone.medicFill = Math.min(150, (drone.medicFill || 0) + add);
+        this.persist();
+        this.render();
+      } }, h('span.n', d.name), h('span.small.muted', `+${heal} fill`)));
+    }
+  }
+
+  loadDroneShield(drone) {
+    const shieldValue = (d) => d?.use?.shield || 0;
+    const cells = this.d.stash.filter((i) => shieldValue(ITEMS[i.id]) > 0);
+    if (!cells.length) { toast('No shield cells in stash'); return; }
+    const list = h('div.list');
+    const root = modal('Load shield cell', [list], [['Cancel']]);
+    for (const c of cells) {
+      const d = ITEMS[c.id];
+      const amt = shieldValue(d);
+      list.appendChild(h('div.list-item', { onClick: () => {
+        root.remove();
+        this.takeFromStashById(c.id, 1);
+        drone.shieldFill = (drone.shieldFill || 0) + amt;
+        this.persist();
+        this.render();
+      } }, h('span.n', d.name), h('span.small.muted', `+${amt} fill`)));
+    }
   }
 
   applyFreeKit({ onDone } = {}) {
@@ -879,11 +1059,11 @@ class StashScreen {
       for (const s of EQUIP_SLOTS) if (inv.eq[s]) { if (!inv.eq[s].loaner) this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
       for (const b of inv.bag) if (b && !b.loaner) this.d.stash.push(b);
       inv.bag = [];
-      inv.eq.weapon1 = makeItem('gun_pistol_0', 1, { loaner: true });
+      inv.eq.weapon1 = makeItem('gun_scrap_smg', 1, { loaner: true });
       inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
       inv.ensureBagSlots();
       inv.add(makeItem('ammo_light', 36, { loaner: true }));
-      // Pockets kit has 3 quick-use slots — put a bandage in the first; rest in bag.
+      // Free Loadout has 3 quick-use slots — bandage in the first; rest in bag.
       inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
       inv.add(makeItem('c_flare', 1, { loaner: true }));
       this.selected = null;
@@ -893,7 +1073,7 @@ class StashScreen {
       else this.render();
     };
     if (inv.allItems().some((i) => !i.loaner)) {
-      modal('Take the free starter kit?', [h('p', 'Your current loadout goes back to the stash. Loaner gear is returned after the raid, cannot be sold, and disables the Safe Pocket.')], [['Cancel'], ['Take it', run, 'primary']]);
+      modal('Take the free starter Loadout?', [h('p', 'Your current loadout goes back to the stash. Loaner gear is returned after the raid, cannot be sold, and disables the Safe Pocket.')], [['Cancel'], ['Take it', run, 'primary']]);
     } else run();
   }
 
@@ -908,26 +1088,36 @@ class StashScreen {
       const rng = new Rng(day * 7919 + 13);
       const stock = [];
       const fixed = [
-        'ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_fuel:80', 'ammo_grenade:3',
+        'ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_heavy:10', 'ammo_fuel:80', 'ammo_grenade:3',
         'c_bandage:1', 'c_cell_s:1', 'c_cell_l:1', 'c_medkit:1', 'c_mana:1', 'c_antidote:1', 'c_stim:1',
-        'c_flare:2', 'c_frag:1', 'c_smoke:1',
-        'tool_lockpick:1', 'tool_torch:1', 'tool_rope:1',
-        'gun_pistol_0:1', 'gun_shotgun_0:1', 'gun_rifle_0:1',
-        'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1',
-        'shield_0:1', 'shield_1:1',
+        'c_flare:2', 'c_frag:1', 'c_smoke:1', 'tool_trap:1',
+        'gun_scrap_smg:1', 'gun_rusty_carbine:1', 'gun_service_pistol:1',
+        'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1', 'kit_medic_0:1', 'kit_gunner_0:1',
+        'shield_core_0:1', 'shield_core_1:1',
+        'mat_scrap:5', 'mat_cloth:5', 'mat_bone:5', 'mat_fiber:5', 'mat_scrap_parts:3', 'mat_arcane_dust:3',
+        'mat_powder:3', 'mat_volatile_oil:2', 'mat_med:2', 'mat_kevlar:2', 'mat_std_parts:2', 'mat_rune_stone:2', 'mat_circuit:2',
       ];
       for (const f of fixed) {
         const [id, q] = f.split(':');
-        if (id === 'c_heartbloom') continue;
+        if (!ITEMS[id] || id === 'c_heartbloom') continue;
+        // Never sell keys, drones, or Rare+ materials
+        const def = ITEMS[id];
+        if (def.type === 'key' || def.type === 'drone') continue;
+        if (def.type === 'material' && TIER_INDEX[def.tier] >= 2) continue;
         stock.push({ id, qty: +q, infinite: true });
       }
       const lvl = this.d.level;
-      const maxTier = Math.min(4, 1 + Math.floor(lvl / 4));
-      const gear = allItemsOfType('gun').concat(allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'), allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('melee'), allItemsOfType('tool')).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier && x.id !== 'kit_basic' && x.id !== 'c_heartbloom' && x.id !== CROWBAR_ID);
+      const maxTier = Math.min(3, 1 + Math.floor(lvl / 4)); // up to Epic occasional; never Legendary/Special
+      const gear = allItemsOfType('gun').concat(
+        allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'),
+        allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('tool'),
+      ).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier
+        && x.id !== 'kit_basic' && x.id !== 'c_heartbloom' && x.id !== CROWBAR_ID
+        && x.type !== 'key' && x.type !== 'drone' && x.tier !== 'legendary' && x.tier !== 'special');
       rng.shuffle(gear);
       for (const g of gear.slice(0, 7)) stock.push({ id: g.id, qty: 1, infinite: false, left: 1 });
       this.d.traderDay = day;
-      this.d.traderStock = stock;
+      this.d.traderStock = stock.filter((s) => ITEMS[s.id]);
       this.d.traderStockVer = TRADER_STOCK_VER;
       save.commit();
     }
@@ -935,7 +1125,7 @@ class StashScreen {
   }
 
   buyPrice(def, qty) {
-    return Math.max(1, Math.round(def.value * 1.3 * qty));
+    return traderBuyPrice(def, qty);
   }
 
   renderTraderBuyRow(s) {
@@ -1680,7 +1870,7 @@ class StashScreen {
     bottom.appendChild(lobbyBtn);
     bottom.appendChild(h('div'));
     const readyWrap = h('div.pre-raid-ready-wrap');
-    const freeReadyBtn = btn('Ready Up with Free Kit', () => this.onPreRaidReadyWithFreeKit(party, net), 'big pre-raid-free-ready');
+    const freeReadyBtn = btn('Ready Up with Free Loadout', () => this.onPreRaidReadyWithFreeKit(party, net), 'big pre-raid-free-ready');
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
     readyWrap.appendChild(freeReadyBtn);
     readyWrap.appendChild(readyBtn);
@@ -1846,7 +2036,7 @@ class StashScreen {
     this.fillItemInfo(itemInfo);
     row.appendChild(itemInfo);
 
-    row.appendChild(btn('Free Kit', () => this.takeFreeKit(), 'big'));
+    row.appendChild(btn('Free Loadout', () => this.takeFreeKit(), 'big'));
 
     const other = h('div.deploy-box', { id: 'deploy-other-info' });
     this.fillOtherInfo(other);
@@ -1917,7 +2107,7 @@ class StashScreen {
   guardDeploy(fn) {
     // Equipped slots only — same check for Training Ground and real maps (bag weapons do not count).
     if (!this.inv.hasEquippedWeapon()) {
-      modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the free starter kit, or go back and equip something.')], [['Go back'], ['Take free kit', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
+      modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the Free Loadout, or go back and equip something.')], [['Go back'], ['Take Free Loadout', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
       return;
     }
     fn();

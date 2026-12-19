@@ -15,11 +15,11 @@ assert.ok(stash.includes("h('div.deploy-play.pre-raid')"), 'pre-raid root uses d
 assert.ok(!stash.includes("slim-top pre-raid"), 'no space-separated class in h() tag');
 assert.ok(stash.includes('pre-raid-lobby-btn'), 'Lobby back button on bottom row');
 assert.ok(!/deploy-top\.slim[\s\S]*← Lobby/.test(stash), 'Lobby button not in top bar');
-assert.ok(stash.includes('Ready Up with Free Kit'), 'pre-raid Free Kit ready button');
-assert.ok(stash.includes('onPreRaidReadyWithFreeKit'), 'Free Kit ready wires into Ready Up');
-assert.ok(!stash.includes("btn('Free Kit', () => this.takeFreeKit(), 'big')") || stash.includes("renderDeployBottom"), 'standalone Free Kit stays on deploy bottom only');
+assert.ok(stash.includes('Ready Up with Free Loadout'), 'pre-raid Free Loadout ready button');
+assert.ok(stash.includes('onPreRaidReadyWithFreeKit'), 'Free Loadout ready wires into Ready Up');
+assert.ok(!stash.includes("btn('Free Loadout', () => this.takeFreeKit(), 'big')") || stash.includes("renderDeployBottom"), 'standalone Free Loadout stays on deploy bottom only');
 const preRaidFn = stash.slice(stash.indexOf('renderPreRaid('), stash.indexOf('onPreRaidReadyWithFreeKit'));
-assert.ok(!preRaidFn.includes("btn('Free Kit'"), 'Free Kit removed from pre-raid detail col');
+assert.ok(!preRaidFn.includes("btn('Free Loadout'"), 'Free Loadout removed from pre-raid detail col');
 assert.ok(stash.includes('captureScroll'), 'stash scroll capture');
 assert.ok(stash.includes('restoreScroll'), 'stash scroll restore');
 assert.ok(stash.includes("'data-scroll': 'craft'"), 'crafting scroll key');
@@ -32,6 +32,7 @@ assert.ok(/\.lobby-stage \{[^}]*transform:\s*translate\(-50%,\s*-50%\)/s.test(cs
 assert.strictEqual(QUICK_SLOTS.length, 9);
 assert.strictEqual(ITEMS.kit_basic.quickUse, 3);
 assert.strictEqual(new Inventory({ kit: makeItem('kit_basic', 1) }).quickSlotCount(), 3);
-assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 9);
+// Legendary Heavy = base 6 + Heavy bonus 1 → 7 (rework cap; Special loadouts also 7)
+assert.strictEqual(new Inventory({ kit: makeItem('kit_heavy_4', 1) }).quickSlotCount(), 7);
 
 console.log('test-lobby-ready-scroll: ok');

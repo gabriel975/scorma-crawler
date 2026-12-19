@@ -128,12 +128,36 @@ export const RULES_DEFAULTS = {
   },
   loot: {
     luckQualityMul: 2,
-    vaultKeyCrate: 0.003,
-    vaultKeyMain: 0.008,
-    hatchKeyMain: 0.02,
-    hatchKeyBreach: 0.03,
-    hatchKeyEnemy: 0.01,
+    // Key drop rates (per-container/kill) from obtainability table.
+    supplyKeyCrate: 0.02,
+    supplyKeyBig: 0.03,
+    supplyKeyEnemy: 0.01,
+    hatchKeyBig: 0.005,
+    hatchKeyBreach: 0.0075,
+    hatchKeyEnemy: 0.0025,
+    armoryKeyBig: 0.012,
+    armoryKeyElite: 0.025,
+    masterKeyVault: 0.003,
+    masterKeyBoss: 0.01,
+    // Drones: Armory/Arcane/Boss Vault only
+    droneEpic: 0.005,
+    droneEpicDrop: 0.005,
+    droneLegendary: 0.0015,
+    droneLegendaryDrop: 0.0015,
+    // Drone parts
+    dronePartBig: 0.02,
+    dronePartBreach: 0.06,
+    dronePartSpecial: 0.06,
+    dronePartVault: 0.15,
+    dronePartBoss: 0.2,
     weaponContainerChance: 0.35,
+    // Gear roll chances
+    gearSmall: 0.05,
+    gearBig: 0.2,
+    gearBreach: 0.75,
+    gearWeaponSecond: 0.5,
+    offeringTopDrone: 0.005,
+    offeringDroneTop: 0.005,
   },
   containers: {
     ammoCount: 1,
@@ -150,21 +174,21 @@ export const RULES_DEFAULTS = {
     range: 150,
   },
   specialRooms: {
-    chanceEach: 1,
+    // 10% per raid each for Armory and Arcane Shrine
+    chanceEach: 0.1,
   },
-  // Tombs Offering Altar: sell value = item.value * quantity → quality band → reward tier odds.
+  // Tombs Offering Altar bands (<3000 … 15000+) with Special weights.
   offeringAltar: {
-    // Upper bounds (exclusive): Junk < junkMax, Low < lowMax, Mid < midMax, High < highMax, else Top.
-    junkMax: 50,
-    lowMax: 150,
-    midMax: 300,
-    highMax: 600,
-    // Percent weights for common / uncommon / rare / epic / legendary.
-    oddsJunk: [60, 30, 10, 0, 0],
-    oddsLow: [35, 40, 20, 5, 0],
-    oddsMid: [15, 35, 35, 13, 2],
-    oddsHigh: [5, 20, 40, 28, 7],
-    oddsTop: [0, 10, 35, 40, 15],
+    junkMax: 3000,
+    lowMax: 6000,
+    midMax: 9000,
+    highMax: 15000,
+    // C / U / R / E / L / S
+    oddsJunk: [60, 30, 10, 0, 0, 0],
+    oddsLow: [35, 40, 20, 5, 0, 0],
+    oddsMid: [15, 35, 35, 13, 2, 0],
+    oddsHigh: [5, 20, 39, 28, 7, 1],
+    oddsTop: [0, 10, 33, 39, 15, 3],
   },
 };
 

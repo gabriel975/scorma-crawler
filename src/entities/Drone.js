@@ -1,0 +1,283 @@
+import { ITEMS } from '../data/items.js';
+import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
+
+const FOLLOW = 22;
+
+function hasAtt(item, prefix) {
+  return (item.attachments || []).some((id) => id && String(id).startsWith(prefix));
+}
+
+function attEff(item, prefix, key, fallback = 0) {
+  let best = fallback;
+  for (const id of item.attachments || []) {
+    if (!id || !String(id).startsWith(prefix)) continue;
+    const v = ITEMS[id]?.eff?.[key];
+    if (typeof v === 'number') best = Math.max(best, v);
+    else if (v) best = v;
+  }
+  return best;
+}
+
+/** Sum module-attachment eff values (tier-aware) matching a predicate. */
+function mattEffSum(item, key, pred) {
+  let sum = 0;
+  for (const pair of item.moduleAtts || []) {
+    for (const id of pair || []) {
+      if (!id) continue;
+      const d = ITEMS[id];
+      if (!d || (pred && !pred(id, d))) continue;
+      const v = d.eff?.[key];
+      if (typeof v === 'number') sum += v;
+    }
+  }
+  return sum;
+}
+
+function mattHas(item, pred) {
+  for (const pair of item.moduleAtts || []) {
+    for (const id of pair || []) {
+      if (id && pred(id, ITEMS[id])) return true;
+    }
+  }
+  return false;
+}
+
+export class PlayerDrone {
+  constructor(scene, player, item) {
+    this.scene = scene;
+    this.owner = player;
+    this.item = ensureWeaponArrays(item);
+    this.legendary = item.id === 'drone_legendary';
+    this.maxHp = this.computeMaxHp();
+    this.hp = item.hp != null ? Math.min(this.maxHp, item.hp) : this.maxHp;
+    this.shield = 0;
+    this.shieldMax = attEff(item, 'drone_att_shield', 'shield', 0) || 0;
+    this.x = player.x + 12;
+    this.y = player.y - 10;
+    this.recallUsed = false;
+    this.fireCd = 0;
+    this.healCd = 0;
+    this.shieldCd = 0;
+    this.zapCd = 0;
+    this.outOfCombat = 0;
+    this.sprite = scene.add.image(this.x, this.y, scene.textures.exists('e_drone') ? 'e_drone' : 'bullet').setDepth(20).setScale(0.9);
+    this.sprite.setTint(this.legendary ? 0xffd35a : 0xb76bff);
+  }
+
+  computeMaxHp() {
+    return droneMaxHp(this.item);
+  }
+
+  hasModule(id) {
+    return (this.item.modules || []).includes(id);
+  }
+
+  scoutActive() {
+    return this.hasModule('drone_mod_scout');
+  }
+
+  wallHackActive() {
+    return this.scoutActive() && mattHas(this.item, (id) => id.includes('tracker') || ITEMS[id]?.eff?.wallHack);
+  }
+
+  persistHp() {
+    this.item.hp = this.hp;
+  }
+
+  follow(dt) {
+    const p = this.owner;
+    const thruster = attEff(this.item, 'drone_att_thruster', 'speed', 0);
+    const tight = thruster ? 0.7 : 1;
+    const tx = p.x + Math.cos(p.aim + 2.4) * FOLLOW * tight;
+    const ty = p.y + Math.sin(p.aim + 2.4) * FOLLOW * tight;
+    const spd = 90 * (1 + thruster);
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const step = Math.min(d, spd * dt);
+    this.x += (dx / d) * step;
+    this.y += (dy / d) * step;
+    this.sprite.setPosition(this.x, this.y);
+  }
+
+  takeDamage(n) {
+    this.outOfCombat = 0;
+    let left = n;
+    if (this.shield > 0) {
+      const a = Math.min(this.shield, left);
+      this.shield -= a;
+      left -= a;
+    }
+    this.hp -= left;
+    const recall = hasAtt(this.item, 'drone_att_recall') && !this.recallUsed;
+    if (recall && this.hp <= 1 && this.hp > 0) {
+      this.recallUsed = true;
+      this.hp = 1;
+      this.owner.despawnDrone(false);
+      return;
+    }
+    if (this.hp <= 0) this.die();
+  }
+
+  die() {
+    const s = this.scene;
+    if (hasAtt(this.item, 'drone_att_sd') || hasAtt(this.item, 'drone_att_boom')) {
+      const dmg = attEff(this.item, 'drone_att_sd', 'explode', 80);
+      const r = attEff(this.item, 'drone_att_sd', 'explodeR', 70);
+      s.explode(this.x, this.y, r, dmg, this.owner.id, 'physical');
+      for (const e of s.enemies.values()) {
+        if (!e.dead && Math.hypot(e.x - this.x, e.y - this.y) < r) e.stun = Math.max(e.stun, 1.2);
+      }
+    }
+    const drops = [];
+    for (const id of this.item.modules || []) if (id) drops.push(id);
+    for (const id of this.item.attachments || []) if (id) drops.push(id);
+    for (const pair of this.item.moduleAtts || []) for (const id of pair || []) if (id) drops.push(id);
+    for (const loot of this.item.collector || []) if (loot) drops.push(loot);
+    for (const d of drops) {
+      const item = typeof d === 'string' ? { id: d, qty: 1, uid: 'dd' + Math.random().toString(36).slice(2, 8) } : d;
+      s.spawnPickup({ x: this.x + (Math.random() - 0.5) * 16, y: this.y + (Math.random() - 0.5) * 12, item });
+    }
+    this.owner.inv.removeUid(this.item.uid, 1);
+    this.owner.drone = null;
+    this.owner.droneItemUid = null;
+    s.hud.message('Drone destroyed', 'red');
+    this.destroy();
+  }
+
+  nearestEnemy(range) {
+    let best = null;
+    let bestD = range;
+    for (const e of this.scene.enemies.values()) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - this.x, e.y - this.y);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
+
+  clearFogTile(tx, ty) {
+    const s = this.scene;
+    if (tx < 0 || ty < 0 || tx >= s.level.w || ty >= s.level.h) return;
+    const i = ty * s.level.w + tx;
+    s.explored[i] = 1;
+    if (s.vision?.explored) s.vision.explored[i] = 1;
+    if (s.vision?.visTiles) s.vision.visTiles.add(i);
+    if (s.fogLayer?.hasTileAt?.(tx, ty)) s.fogLayer.removeTileAt(tx, ty, false, false);
+  }
+
+  update(dt) {
+    if (!this.owner || this.owner.dead || this.owner.extracted) return;
+    this.follow(dt);
+    this.outOfCombat += dt;
+    if (this.fireCd > 0) this.fireCd -= dt;
+    if (this.healCd > 0) this.healCd -= dt;
+    if (this.shieldCd > 0) this.shieldCd -= dt;
+    if (this.zapCd > 0) this.zapCd -= dt;
+    const nano = attEff(this.item, 'drone_att_nano', 'regen', 0);
+    if (nano && this.outOfCombat > 8) this.hp = Math.min(this.maxHp, this.hp + nano * dt);
+    if (this.shieldMax && this.outOfCombat > 6) this.shield = Math.min(this.shieldMax, this.shield + 8 * dt);
+
+    // Tier-aware module attachment bonuses (Overclock I -15% / II -30%, Sensor I +20% / II +40%)
+    const overclock = Math.max(0.3, 1 + mattEffSum(this.item, 'cd', (id) => id.includes('overclock')));
+    const sensor = 1 + mattEffSum(this.item, 'range', (id) => id.includes('sensor'));
+
+    if (this.hasModule('drone_mod_turret') && this.fireCd <= 0) {
+      const tgt = this.nearestEnemy(160 * sensor);
+      if (tgt && this.scene.los(this.x, this.y, tgt.x, tgt.y)) {
+        const ammo = this.item.turretAmmo || 0;
+        if (ammo > 0 || this.scene.training) {
+          if (!this.scene.training) this.item.turretAmmo = ammo - 1;
+          const a = Math.atan2(tgt.y - this.y, tgt.x - this.x);
+          const hv = 1 + mattEffSum(this.item, 'dmg', (id) => id.includes('hv') || id.includes('velocity'));
+          this.scene.spawnProjectile({
+            x: this.x, y: this.y, angle: a, speed: 420, range: 180, dmg: Math.round(12 * hv),
+            element: 'physical', isBullet: true, ap: 0.1, knock: 30, owner: this.owner.id, team: this.owner.team, texture: 'bullet',
+          });
+          this.fireCd = 0.28 * overclock;
+        }
+      }
+    }
+
+    if (this.hasModule('drone_mod_medic') && this.healCd <= 0) {
+      const fill = this.item.medicFill || 0;
+      if (fill > 0) {
+        const bio = 1 + mattEffSum(this.item, 'healEff', (id) => id.includes('bio'));
+        const amt = Math.min(fill, 12 * bio);
+        this.item.medicFill = fill - amt;
+        this.owner.heal(amt);
+        this.healCd = 2.4 * overclock;
+      }
+    }
+
+    if (this.hasModule('drone_mod_shield') && this.shieldCd <= 0) {
+      const fill = this.item.shieldFill || 0;
+      if (fill > 0 && this.owner.shieldMax) {
+        const cap = 1 + mattEffSum(this.item, 'shieldEff', (id) => id.includes('cap'));
+        const amt = Math.min(fill, 20 * cap);
+        this.item.shieldFill = fill - amt;
+        this.owner.addShield(amt);
+        this.shieldCd = 2.8 * overclock;
+      }
+    }
+
+    if (this.hasModule('drone_mod_collector')) {
+      const extra = mattEffSum(this.item, 'storage', (id) => id.includes('cargo'));
+      const cap = 4 + extra;
+      this.item.collector = this.item.collector || [];
+      for (const pk of [...this.scene.pickups.values()]) {
+        if (pk.taken || !pk.item) continue;
+        if (this.item.collector.length >= cap) break;
+        if (Math.hypot(pk.x - this.x, pk.y - this.y) > 28 * sensor) continue;
+        this.item.collector.push(pk.item);
+        pk.taken = true;
+        pk.sprite?.destroy();
+        this.scene.pickups.delete(pk.id);
+      }
+    }
+
+    if (this.hasModule('drone_mod_zapper') && this.zapCd <= 0) {
+      const chain = mattEffSum(this.item, 'chain', (id) => id.includes('chain') || id.includes('coil'));
+      const manaMul = 1 + mattEffSum(this.item, 'manaCost', (id) => id.includes('chain') || id.includes('coil'));
+      const cost = Math.max(1, Math.round(20 * manaMul));
+      if (this.owner.mana >= cost) {
+        const tgt = this.nearestEnemy(140 * sensor);
+        if (tgt) {
+          this.owner.mana -= cost;
+          this.scene.damageEnemy(tgt, { amount: 45, element: 'lightning', isBullet: false, ap: 1, knock: 20, angle: Math.atan2(tgt.y - this.y, tgt.x - this.x), from: this.owner.id, stun: 0.35, slow: 1 });
+          if (chain) {
+            const t2 = this.nearestEnemy(90);
+            if (t2 && t2 !== tgt) this.scene.damageEnemy(t2, { amount: 32, element: 'lightning', isBullet: false, ap: 1, knock: 10, angle: 0, from: this.owner.id, slow: 1 });
+          }
+          this.scene.fx.lightning([[this.x, this.y], [tgt.x, tgt.y]]);
+          this.zapCd = 3.5 * overclock;
+        }
+      }
+    }
+
+    // Scout Module: remove fog of war (full map, once) + optional Threat Tracker wall-hack
+    if (this.hasModule('drone_mod_scout')) {
+      const s = this.scene;
+      if (!this._fogCleared) {
+        this._fogCleared = true;
+        for (let ty = 0; ty < s.level.h; ty++) {
+          for (let tx = 0; tx < s.level.w; tx++) this.clearFogTile(tx, ty);
+        }
+      }
+      if (this.wallHackActive()) {
+        s._droneWallHack = { x: this.x, y: this.y, until: s.time_ + 0.2 };
+      }
+    }
+
+    this.persistHp();
+  }
+
+  destroy() {
+    this.sprite?.destroy();
+  }
+}
+
+export function droneRepairRate(item) {
+  const d = ITEMS[item?.id];
+  return d?.repairRate || (item?.id === 'drone_legendary' ? 6 : 3);
+}

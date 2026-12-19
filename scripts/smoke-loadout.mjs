@@ -20,7 +20,7 @@ await page.evaluate(() => {
     attrNodes: ['core'],
     stash: [{ uid: 's1', id: 'melee_crowbar', qty: 1 }, { uid: 's2', id: 'c_bandage', qty: 2 }],
     loadout: {
-      primary: { uid: 'p1', id: 'gun_pistol_0', qty: 1 },
+      primary: { uid: 'p1', id: 'gun_scrap_smg', qty: 1 },
       secondary: null,
       melee: { uid: 'm1', id: 'melee_pickaxe', qty: 1 },
       kit: { uid: 'k1', id: 'kit_basic', qty: 1 },
@@ -63,7 +63,7 @@ if (errors.length) {
   process.exit(1);
 }
 if (state.version !== 2) throw new Error('expected save version 2');
-if (state.weapon1 !== 'gun_pistol_0') throw new Error('weapon1 migrate failed');
+if (state.weapon1 !== 'gun_scrap_smg') throw new Error('weapon1 migrate failed');
 if (state.crowbarInStash) throw new Error('crowbar should be stripped from stash');
 if (!state.hasLoadoutSections || !state.hasQuickLabel) throw new Error('loadout UI missing');
 if (state.hasCrowbarLabel) throw new Error('crowbar must not appear on stash/loadout (HUD only)');

@@ -17,10 +17,19 @@ export const DEFAULT_TURN = {
   credential: 'KkMGHD76a51RmqnacWBSDpruThI=',
 };
 
-export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
-export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
-export const TIER_COLORS = { common: '#b8b8b0', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' };
-export const TIER_INDEX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
+export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'];
+export const TIER_NAMES = {
+  common: 'Common', uncommon: 'Uncommon', rare: 'Rare',
+  epic: 'Epic', legendary: 'Legendary', special: 'Special',
+};
+export const TIER_COLORS = {
+  common: '#b8b8b0', uncommon: '#5ad36a', rare: '#4aa3ff',
+  epic: '#b76bff', legendary: '#ffb02e', special: '#ff5ad6',
+};
+export const TIER_INDEX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, special: 5 };
+
+/** Map quality scaling for Rare+ drop weights (then normalize to 100%). */
+export const MAP_QUALITY = { mines: 0, roots: 0.12, tombs: 0.25 };
 
 // Currency display uses the coin icon in credits(); bare numbers elsewhere (no ₡ glyph).
 export const CREDIT = '';

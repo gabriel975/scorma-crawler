@@ -37,6 +37,9 @@ export class Enemy {
     this.frozen = 0;
     this.stun = 0;
     this.root = 0;
+    this.charm = 0;
+    this.atkSlow = 0;
+    this.slowMul = 0.5;
     this.lastHit = -10;
     this.lungeT = 0;
     this.howled = false;
@@ -78,7 +81,7 @@ export class Enemy {
   // ------------------------------------------------------------ status helpers
   get speed() {
     let s = this.def.speed;
-    if (this.slow > 0) s *= 0.5;
+    if (this.slow > 0) s *= (this.slowMul != null ? this.slowMul : 0.5);
     if (this.frozen > 0 || this.root > 0 || this.stun > 0) s = 0;
     return s * this.scene.speedScale;
   }
@@ -107,6 +110,8 @@ export class Enemy {
     }
     if (this.stun > 0) this.stun -= dt;
     if (this.root > 0) this.root -= dt;
+    if (this.charm > 0) this.charm -= dt;
+    if (this.atkSlow > 0) this.atkSlow -= dt;
     if (this.freezeStacks > 0 && this.frozen <= 0) {
       this.freezeDecay = (this.freezeDecay || 0) + dt;
       if (this.freezeDecay > 3) {
@@ -148,6 +153,7 @@ export class Enemy {
       const dx = p.x - this.x;
       const dy = p.y - this.y;
       const d = Math.hypot(dx, dy);
+      if (p.invisible > 0) continue;
       const lightBonus = 1 + (p.lightRadius || 40) / 120;
       const range = this.def.see * lightBonus * (p.sneaking ? 0.7 : 1);
       if (d > range) continue;
@@ -215,7 +221,7 @@ export class Enemy {
     this.spawnT += dt;
     this.applyStatus(dt);
     if (this.alertT > 0) this.alertT -= dt;
-    if (this.atkCd > 0) this.atkCd -= dt;
+    if (this.atkCd > 0) this.atkCd -= dt * (this.atkSlow > 0 ? 0.5 : 1);
     if (this.knockVx || this.knockVy) {
       this.knockVx *= 0.8;
       this.knockVy *= 0.8;
@@ -308,6 +314,24 @@ export class Enemy {
 
   combat(dt, seen) {
     const s = this.scene;
+    if (this.charm > 0) {
+      let best = null;
+      let bestD = 180;
+      for (const o of s.enemies.values()) {
+        if (o.dead || o.id === this.id) continue;
+        const d = Math.hypot(o.x - this.x, o.y - this.y);
+        if (d < bestD) { bestD = d; best = o; }
+      }
+      if (best) {
+        this.facing = Math.atan2(best.y - this.y, best.x - this.x);
+        if (bestD > 18) this.navigate(best.x, best.y, dt, 1);
+        else if (this.atkCd <= 0) {
+          this.atkCd = 1 / (this.def.atkRate || 1);
+          s.damageEnemy(best, { amount: this.def.dmg || 8, element: 'physical', isBullet: false, knock: 40, angle: this.facing, from: this.id });
+        }
+      }
+      return;
+    }
     const t = this.target;
     if (!t || t.dead || t.extracted) {
       this.target = null;

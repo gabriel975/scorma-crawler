@@ -4,8 +4,11 @@ import { WEAPON_SLOTS, crowbarItem } from '../systems/inventory.js';
 import { sfx } from '../systems/sfx.js';
 import { Avatar, heldTextureFor } from './Avatar.js';
 import { T } from '../gen/cave.js';
+import { PlayerDrone, droneRepairRate } from './Drone.js';
+import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
 
-const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher']);
+const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman', 'harpoon', 'railgun']);
+const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
 
 export class Player {
   constructor(scene, { id, name, team, x, y, inv, stats, noSafePocket, color }) {
@@ -57,6 +60,22 @@ export class Player {
     this.credits = 0;
     this.xp = 0;
     this.lightRadius = 40;
+    this.spinUp = 0;
+    this.railCharge = 0;
+    this.burstLeft = 0;
+    this.dualRight = false;
+    this.outOfCombat = 99;
+    this.phaseCd = 0;
+    this.phaseHaste = 0;
+    this.invisible = 0;
+    this.shatterWard = 0;
+    this.aegisWall = 0;
+    this.usingItem = 0;
+    this.drone = null;
+    this.droneItemUid = null;
+    this.dronePersist = {};
+    this.fireMoveBoost = 0;
+    this.dualRight = false;
     this.avatar = new Avatar(scene, x, y, { physics: true, label: null, color });
     this.sprite = this.avatar.body;
     // Center the hit circle on the 16×16 sprite (origin 0.5). An offset of (3,7)
@@ -93,13 +112,14 @@ export class Player {
     }
     const torch = inv.hasTool('torch');
     let light = 40;
-    if (torch) light = (ITEMS[torch.id].tier === 'rare' ? 92 : 68) * toolSpeed(torch);
+    if (torch) light = (ITEMS[torch.id].tier === 'rare' ? 92 : 68) * (toolSpeed ? toolSpeed(torch) : 1);
     this.lightRadius = light * this.stats.lightMul;
     let vis = 1;
     const w = this.weapon();
-    if (w && ITEMS[w.id].type === 'gun') vis += gunStats(w).vision;
+    if (w && ITEMS[w.id]?.type === 'gun') vis += gunStats(w).vision || 0;
     if (torch && ITEMS[torch.id].tier === 'rare') vis += 0.2;
     this.visionRange = 150 * this.stats.visionMul * vis;
+    this.syncDroneEquip();
     if (this.activeSlot !== 'crowbar' && !inv.eq[this.activeSlot]) {
       this.activeSlot = WEAPON_SLOTS.find((s) => inv.eq[s]) || 'weapon1';
     }
@@ -218,9 +238,14 @@ export class Player {
     let m = 1;
     if (over > 0) m *= 1 - Math.min(0.45, (over / Math.max(1, inv.weightCap())) * 0.9 + 0.1);
     if (this.haste > 0) m *= 1.25;
+    if (this.phaseHaste > 0) m *= 1.2;
+    const sh = this.inv.eq.shield && ITEMS[this.inv.eq.shield.id];
+    if (sh && (sh.shieldFamily === 'aegis' || sh.id?.startsWith('shield_aegis'))) m *= 0.92;
     if (this.inWater) m *= 0.6;
     if (this.casting > 0) m *= 0.55;
     if (this.reloading > 0) m *= 0.85;
+    // Phase Stock: +move speed while firing
+    if (this.fireMoveBoost > 0) m *= (1 + this.fireMoveBoost);
     return m;
   }
 
@@ -235,12 +260,23 @@ export class Player {
     if (this.antidote > 0) this.antidote -= dt;
     if (this.rooted > 0) this.rooted -= dt;
     if (this.fireCd > 0) this.fireCd -= dt;
+    else this.fireMoveBoost = 0;
     if (this.swingCd > 0) this.swingCd -= dt;
     for (const k of Object.keys(this.cooldowns)) if (this.cooldowns[k] > 0) this.cooldowns[k] -= dt;
     if (this.hot > 0) {
       this.hot -= dt;
       this.heal(this.hotRate * dt, true);
     }
+    this.tickShields(dt);
+    this.tickDroneRepair(dt);
+    if (this.invisible > 0) this.invisible -= dt;
+    if (this.shatterWard > 0) this.shatterWard -= dt;
+    if (this.aegisWall > 0) this.aegisWall -= dt;
+    if (this.phaseCd > 0) this.phaseCd -= dt;
+    if (this.phaseHaste > 0) this.phaseHaste -= dt;
+    if (this.usingItem > 0) this.usingItem -= dt;
+    this.outOfCombat += dt;
+    if (this.drone) this.drone.update(dt);
     const tile = s.tileAt(Math.floor(this.x / TILE), Math.floor(this.y / TILE));
     this.inWater = tile === T.WATER;
 
@@ -352,9 +388,15 @@ export class Player {
       this.heldQuickItem(); // clear uid if stack depleted / removed
     } else if (w && !held && !input.uiBlock) {
       const d = ITEMS[w.id];
-      if (d.type === 'gun') this.gunFire(w, d, input);
-      else if (d.type === 'magic' && input.fireJust) this.startCast(w, d, input);
-      else if (d.type === 'melee' && (input.fireJust || (input.fire && this.swingCd <= -0.1))) this.meleeSwing();
+      if (this.invisible > 0) {
+        /* Veil of Shadows: cannot attack */
+      } else if (d?.type === 'gun') this.gunFire(w, d, input);
+      else if (d?.type === 'magic' && input.fireJust) this.startCast(w, d, input);
+      else if (d?.type === 'melee' && (input.fireJust || (input.fire && this.swingCd <= -0.1))) this.meleeSwing();
+    }
+    if (!input.fire) {
+      this.spinUp = Math.max(0, this.spinUp - dt * 1.6);
+      if (this.railCharge > 0 && this.railCharge < 1.1) this.railCharge = 0;
     }
     // F / RMB: crowbar bash (does not switch weapon)
     if ((input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
@@ -363,52 +405,184 @@ export class Player {
     const heldTex = heldTextureFor(held, ITEMS) || heldTextureFor(w || crowbarItem(), ITEMS);
     this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTex, false, this.sprinting);
     if (this.dodging > 0) this.sprite.setAlpha(0.6);
+    else if (this.invisible > 0) this.sprite.setAlpha(0.25);
     else this.sprite.setAlpha(1);
+  }
+
+  tickShields(dt) {
+    const sh = this.inv.eq.shield;
+    const d = sh && ITEMS[sh.id];
+    if (!d || this.shieldMax <= 0) return;
+    const regen = d.shieldFamily === 'regen' || d.id?.startsWith('shield_regen');
+    if (!regen || this.outOfCombat < 6) return;
+    const rate = d.id === 'shield_regen_1' || d.tier === 'epic' ? 8 : 5;
+    if (this.shield < this.shieldMax) {
+      this.shield = Math.min(this.shieldMax, this.shield + rate * dt);
+      sh.charge = this.shield;
+    }
+  }
+
+  onShieldBreak(shDef) {
+    if (!shDef) return;
+    const s = this.scene;
+    if (shDef.shieldFamily === 'reactive' || shDef.id?.startsWith('shield_reactive')) {
+      const r = shDef.id === 'shield_reactive_1' || shDef.tier === 'epic' ? 75 : 55;
+      for (const e of s.enemies.values()) {
+        if (e.dead) continue;
+        const dist = Math.hypot(e.x - this.x, e.y - this.y);
+        if (dist > r) continue;
+        const a = Math.atan2(e.y - this.y, e.x - this.x);
+        s.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock: 180, angle: a, from: this.id, status: true });
+      }
+      s.fx.ring(this.x, this.y, r, 0x7fd0ff, 320, 0.85);
+    }
+    if ((shDef.shieldFamily === 'phase' || shDef.id === 'shield_phase') && this.phaseCd <= 0) {
+      this.invuln = Math.max(this.invuln, 0.75);
+      this.phaseHaste = 1.5;
+      this.phaseCd = 45;
+      s.hud.message('Phase barrier!', 'codex');
+    }
+  }
+
+  tickDroneRepair(dt) {
+    if (this.drone) return;
+    for (const it of this.inv.allItems()) {
+      if (ITEMS[it.id]?.type !== 'drone') continue;
+      ensureWeaponArrays(it);
+      const max = droneMaxHp(it);
+      if (it.hp == null) it.hp = max;
+      if (it.hp < max) it.hp = Math.min(max, it.hp + droneRepairRate(it) * dt);
+    }
+  }
+
+  syncDroneEquip() {
+    const eq = this.inv.equippedDrone();
+    if (this.drone && (!eq || eq.item.uid !== this.droneItemUid)) this.despawnDrone(false);
+  }
+
+  deployDrone(item) {
+    if (this.drone && this.droneItemUid === item.uid) {
+      this.despawnDrone(false);
+      return;
+    }
+    if (this.drone) this.despawnDrone(false);
+    ensureWeaponArrays(item);
+    this.drone = new PlayerDrone(this.scene, this, item);
+    this.droneItemUid = item.uid;
+    this.scene.hud.message('Drone deployed', 'codex');
+  }
+
+  despawnDrone(destroyed) {
+    if (!this.drone) return;
+    this.drone.persistHp();
+    if (!destroyed) this.drone.destroy();
+    this.drone = null;
+    this.droneItemUid = null;
   }
 
   // ------------------------------------------------------------ guns
   gunFire(w, d, input) {
     const s = this.scene;
-    const gs = gunStats(w);
-    const semi = SEMI_AUTO.has(d.gunType);
-    const wants = semi ? input.fireJust : input.fire;
+    ensureWeaponArrays(w);
+    const gt = d.gunType;
+    // Shared mag/ammo (side-agnostic); per-shot L/R stats applied after the shot commits
+    const gsPeek = gunStats(w);
+
+    if (gt === 'minigun') {
+      if (!input.fire) return;
+      this.spinUp = Math.min(1.2, this.spinUp + (1 / 60));
+      if (this.spinUp < 1.2) return;
+    }
+    if (gt === 'railgun') {
+      if (input.fire) this.railCharge = Math.min(1.1, this.railCharge + (1 / 60));
+      if (!input.fireJust && !(this.railCharge >= 1.1 && input.fire === false)) {
+        if (this.railCharge < 1.1) return;
+      }
+      if (this.railCharge < 1.1) return;
+    }
+
+    const semi = SEMI_AUTO.has(gt);
+    let wants = semi ? input.fireJust : input.fire;
+    if (gt === 'burst') {
+      if (input.fireJust) this.burstLeft = 3;
+      wants = this.burstLeft > 0;
+    }
+    if (gt === 'railgun') wants = this.railCharge >= 1.1;
     if (!wants || this.fireCd > 0) return;
     if ((w.mag || 0) <= 0) {
       if (this.scene.training) {
-        w.mag = gs.mag; // Training: free refill, nothing spent
-      } else if (input.fireJust) {
-        if (this.inv.ammoCount(gs.ammo) > 0) this.startReload();
+        w.mag = gsPeek.mag;
+      } else if (input.fireJust || gt === 'burst') {
+        if (this.inv.ammoCount(gsPeek.ammo) > 0) this.startReload();
         else {
           sfx.play('empty');
-          s.hud.message(`No ${gs.ammo} ammo`, 'red');
+          s.hud.message(`No ${gsPeek.ammo} ammo`, 'red');
           this.fireCd = 0.3;
         }
         return;
       } else return;
     }
     if (!this.scene.training) w.mag--;
-    this.fireCd = 1 / gs.rof;
+    if (gt === 'burst') this.burstLeft = Math.max(0, this.burstLeft - 1);
+    if (gt === 'dual_pistol') this.dualRight = !this.dualRight;
+    if (gt === 'railgun') this.railCharge = 0;
+    const sideKey = gt === 'dual_pistol' ? (this.dualRight ? 'r' : 'l') : null;
+    const gs = gunStats(w, sideKey);
+    const pellets = gs.pellets || (gt === 'shotgun' || gt === 'auto_shotgun' ? 5 : 1);
+    const rof = gs.rof || 4;
+    this.fireCd = gt === 'burst' ? (this.burstLeft > 0 ? 0.07 : 1 / Math.max(0.4, rof)) : 1 / rof;
+    // Phase Stock fire-move boost lasts through the fire cooldown window
+    this.fireMoveBoost = gs.fireMoveSpeed || 0;
     const stats = this.stats;
     const crit = Math.random() < stats.crit;
-    const ox = this.x + Math.cos(this.aim) * 10;
-    const oy = this.y + 3 + Math.sin(this.aim) * 10;
-    for (let i = 0; i < gs.pellets; i++) {
-      const spread = ((gs.spread * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
+    w._shotCount = (w._shotCount || 0) + 1;
+    const empower = gs.everyNth > 0 && (w._shotCount % gs.everyNth === 0);
+    const dmgMul = empower ? (1 + (gs.empowerDmg || 0)) : 1;
+    const empowerSlow = empower ? (gs.empowerSlow || 0) : 0;
+    const muzzleSide = gt === 'dual_pistol' ? (this.dualRight ? 4 : -4) : 0;
+    const ox = this.x + Math.cos(this.aim) * 10 + Math.cos(this.aim + Math.PI / 2) * muzzleSide;
+    const oy = this.y + 3 + Math.sin(this.aim) * 10 + Math.sin(this.aim + Math.PI / 2) * muzzleSide;
+    const flamer = gt === 'flamer';
+    const launcher = gt === 'launcher';
+    const shotgun = gt === 'shotgun' || gt === 'auto_shotgun';
+    const recoilMul = 1 + (gs.recoil || 0);
+    // bounceBonus only stacks on weapons that already ricochet/bounce.
+    const baseBounces = Number(gs.bounces) || (gt === 'ricochet' ? 3 : 0);
+    const bounces = baseBounces > 0 ? baseBounces + (gs.bounceBonus || 0) : 0;
+    const arcane = gs.arcaneBurn || 0;
+    for (let i = 0; i < pellets; i++) {
+      const spread = ((gs.spread * recoilMul * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
       s.spawnProjectile({
-        x: ox, y: oy, angle: this.aim + spread, speed: gs.speed * (d.gunType === 'flamer' ? 0.8 + Math.random() * 0.4 : 1), range: gs.range * (d.gunType === 'flamer' ? 0.7 + Math.random() * 0.5 : 1),
-        dmg: Math.round(gs.dmg * stats.dmgMul * (crit ? 1.6 : 1)), element: d.element, isBullet: d.gunType !== 'flamer' && d.gunType !== 'launcher', ap: gs.ap, knock: gs.knock, owner: this.id, team: this.team,
-        texture: d.gunType === 'flamer' ? 'fireball' : d.gunType === 'launcher' ? 'grenade' : d.gunType === 'shotgun' ? 'pellet' : 'bullet',
-        explosive: gs.explosive || 0, burn: gs.burn ? 2.5 : 0, crit, pierce: d.gunType === 'flamer' ? 1 : 0, radius: d.gunType === 'flamer' ? 5 : 3, gravityDrop: d.gunType === 'launcher', light: d.gunType === 'flamer',
+        x: ox, y: oy, angle: this.aim + spread,
+        speed: (gs.speed || 400) * (flamer ? 0.8 + Math.random() * 0.4 : 1),
+        range: (gs.range || 200) * (flamer ? 0.7 + Math.random() * 0.5 : 1),
+        dmg: Math.round((gs.dmg || 10) * stats.dmgMul * dmgMul * (crit ? 1.6 : 1)),
+        element: arcane ? 'arcane' : (d.element || (flamer ? 'fire' : 'physical')),
+        isBullet: !flamer && !launcher,
+        ap: gs.ap || 0, knock: gs.knock || (gt === 'shotgun' ? 160 : 50), owner: this.id, team: this.team,
+        texture: flamer ? 'fireball' : launcher ? 'grenade' : shotgun ? 'pellet' : 'bullet',
+        explosive: gs.explosive || (launcher ? 48 : 0),
+        burn: arcane ? 2 : ((gs.burn || flamer) ? 2.5 : 0),
+        burnDps: arcane ? (arcane / 2) : 5,
+        manaOnHit: gs.manaOnHit || 0,
+        slow: empowerSlow,
+        crit,
+        pierce: flamer ? 1 : gt === 'railgun' ? 8 : 0,
+        radius: flamer ? 5 : gt === 'railgun' ? 4 : 3,
+        gravityDrop: launcher, light: flamer,
+        bounces,
+        pull: gt === 'harpoon' ? 220 : 0,
+        pierceWalls: false,
       });
     }
-    this.avatar.kick = d.gunType === 'shotgun' ? 4 : 2;
-    s.fx.muzzle(ox + Math.cos(this.aim) * 4, oy + Math.sin(this.aim) * 4, this.aim, d.gunType === 'shotgun');
-    const shake = { pistol: 0.0025, shotgun: 0.008, rifle: 0.003, flamer: 0.001, launcher: 0.009 }[d.gunType];
+    this.avatar.kick = shotgun ? 4 : 2;
+    s.fx.muzzle(ox + Math.cos(this.aim) * 4, oy + Math.sin(this.aim) * 4, this.aim, shotgun);
+    const shake = { pistol: 0.0025, shotgun: 0.008, auto_shotgun: 0.006, rifle: 0.003, carbine: 0.003, smg: 0.002, flamer: 0.001, launcher: 0.009, minigun: 0.004, railgun: 0.01 }[gt] || 0.003;
     s.fx.shake(shake, 70);
-    const suppressed = gs.noise < 90;
-    sfx.play(suppressed && d.gunType !== 'flamer' ? 'pistol_sup' : d.sfx);
-    s.noise(this.x, this.y, gs.noise * this.stats.noiseMul);
-    s.netFire({ x: ox, y: oy, angle: this.aim, tex: d.gunType, big: d.gunType === 'shotgun' });
+    const suppressed = (gs.noise || 150) < 90;
+    sfx.play(suppressed && !flamer ? 'pistol_sup' : (d.sfx || 'rifle'));
+    s.noise(this.x, this.y, (gs.noise || 150) * this.stats.noiseMul);
+    s.netFire({ x: ox, y: oy, angle: this.aim, tex: shotgun ? 'shotgun' : flamer ? 'flamer' : launcher ? 'launcher' : 'rifle', big: shotgun });
     if (w.mag <= 0 && this.inv.ammoCount(gs.ammo) > 0) this.startReload();
   }
 
@@ -422,7 +596,13 @@ export class Player {
       if (this.inv.ammoCount(gs.ammo) <= 0 && (w.mag || 0) < gs.mag) this.scene.hud.message(`No ${gs.ammo} ammo`, 'red');
       return;
     }
-    this.reloadTotal = gs.reload * this.stats.reloadMul;
+    let reload = gs.reload * this.stats.reloadMul;
+    // Mana-Siphon Mag: spend mana for faster reload
+    if (gs.manaReloadBoost > 0 && gs.manaReloadCost > 0 && this.mana >= gs.manaReloadCost) {
+      this.mana -= gs.manaReloadCost;
+      reload *= (1 - gs.manaReloadBoost);
+    }
+    this.reloadTotal = Math.max(0.15, reload);
     this.reloading = this.reloadTotal;
     this.casting = 0;
     sfx.play('reload');
@@ -500,7 +680,19 @@ export class Player {
     if (this.invuln > 0 && source !== 'miasma') return;
     if (this.scene.god) return;
     const s = this.scene;
+    this.outOfCombat = 0;
     let left = amount;
+    const shDef = this.inv.eq.shield ? ITEMS[this.inv.eq.shield.id] : null;
+    if (shDef && this.shield > 0 && (shDef.shieldFamily === 'aegis' || shDef.id?.startsWith('shield_aegis'))) {
+      const red = shDef.id === 'shield_aegis_1' || shDef.tier === 'legendary' ? 0.15 : 0.10;
+      left *= (1 - red);
+    }
+    if (this.shatterWard > 0) {
+      this.shatterWard = 0;
+      s.fx.ring(this.x, this.y, 18, 0xa8e8ff, 280, 0.9);
+      sfx.play('shield_break');
+      return;
+    }
     if (this.shield > 0 && !pierceShield) {
       const absorbed = Math.min(this.shield, left);
       this.shield -= absorbed;
@@ -508,7 +700,10 @@ export class Player {
       if (this.inv.eq.shield) this.inv.eq.shield.charge = this.shield;
       if (!silent) sfx.play(this.shield <= 0 ? 'shield_break' : 'shield_hit');
       s.fx.particles(this.x, this.y, { count: 5, color: 0x7fd0ff, speed: 60, life: 200 });
-      if (this.shield <= 0 && absorbed > 0) s.hud.message('Shield down!', 'red');
+      if (this.shield <= 0 && absorbed > 0) {
+        s.hud.message('Shield down!', 'red');
+        this.onShieldBreak(shDef);
+      }
     }
     if (left > 0) {
       this.hp -= left;
@@ -558,6 +753,10 @@ export class Player {
       s.readLore(item);
       return true;
     }
+    if (d.type === 'drone') {
+      this.deployDrone(item);
+      return true;
+    }
     const u = d.use;
     if (!u) return false;
     if (u.shield && !this.shieldMax) {
@@ -566,6 +765,7 @@ export class Player {
       return false;
     }
     if (u.heal) this.heal(u.heal);
+    void this.stats.healUseSpeed;
     if (u.healOverTime) {
       this.hot = u.time;
       this.hotRate = u.healOverTime / u.time;
@@ -602,6 +802,7 @@ export class Player {
   }
 
   destroy() {
+    this.despawnDrone(false);
     this.avatar.destroy();
   }
 }

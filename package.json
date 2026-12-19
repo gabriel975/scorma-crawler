@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node scripts/test-room-markers.mjs && node scripts/test-exit-markers.mjs && node scripts/retest-placement.mjs && node scripts/test-keybinds.mjs && node scripts/test-tab-inventory.mjs && node scripts/test-categories.mjs && node scripts/test-esc-overlay.mjs && node scripts/test-lobby-nav.mjs && node scripts/test-lobby-ready-scroll.mjs && node scripts/test-host-transfer-roster.mjs && node scripts/test-host-transfer-flow.mjs && node scripts/test-hallway-deadends.mjs && node scripts/test-skill-tree.mjs && node scripts/test-quick-use.mjs && node scripts/test-quest-prompt.mjs && node scripts/test-world-snap.mjs && node scripts/test-smoke-fix.mjs && node scripts/test-mp-return-lobby.mjs"
+    "test": "node scripts/test-room-markers.mjs && node scripts/test-exit-markers.mjs && node scripts/retest-placement.mjs && node scripts/test-keybinds.mjs && node scripts/test-tab-inventory.mjs && node scripts/test-categories.mjs && node scripts/test-esc-overlay.mjs && node scripts/test-lobby-nav.mjs && node scripts/test-lobby-ready-scroll.mjs && node scripts/test-host-transfer-roster.mjs && node scripts/test-host-transfer-flow.mjs && node scripts/test-hallway-deadends.mjs && node scripts/test-skill-tree.mjs && node scripts/test-quick-use.mjs && node scripts/test-quest-prompt.mjs && node scripts/test-world-snap.mjs && node scripts/test-smoke-fix.mjs && node scripts/test-mp-return-lobby.mjs && node scripts/test-rework-roster.mjs && node scripts/test-rework-audit.mjs && node scripts/test-economy-prices.mjs && node scripts/test-rework-behavior.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.4",

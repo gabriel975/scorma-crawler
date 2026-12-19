@@ -13,7 +13,7 @@ await page.goto(base, { waitUntil: 'networkidle' });
 
 await page.evaluate(() => {
   const stash = [
-    { id: 'gun_pistol_0', qty: 1 },
+    { id: 'gun_scrap_smg', qty: 1 },
     { id: 'ammo_light', qty: 40 },
     { id: 'melee_crowbar', qty: 1 },
     { id: 'c_bandage', qty: 2 },
@@ -25,7 +25,7 @@ await page.evaluate(() => {
     attrPoints: 6, attrNodes: ['core'], skillTreeVer: 2, stashOrder: 'auto',
     stash,
     loadout: {
-      primary: { uid: 'eq0', id: 'gun_pistol_0', qty: 1 },
+      primary: { uid: 'eq0', id: 'gun_scrap_smg', qty: 1 },
       secondary: null,
       melee: { uid: 'eq1', id: 'melee_crowbar', qty: 1 },
       kit: { uid: 'eq2', id: 'kit_basic', qty: 1 },

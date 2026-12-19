@@ -1,10 +1,29 @@
 import { SAVE_KEY } from '../config.js';
 import { RULES } from '../data/rules.js';
 import { SKILL_TREE_VER, migrateSkillTree } from '../data/attributes.js';
-import { CROWBAR_ID } from '../data/items.js';
+import { CROWBAR_ID, ITEMS } from '../data/items.js';
+import * as ItemAPI from '../data/items.js';
 import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isQuickUseItem } from './inventory.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+
+const REMOVED_IDS = new Set([
+  'tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope',
+  'chest_locked', 'toolmod_reinforced',
+]);
+
+const FALLBACK_ALIASES = {
+  key_vault: 'key_boss',
+  gun_pistol_0: 'gun_scrap_smg',
+  gun_pistol_1: 'gun_service_pistol',
+  gun_rifle_0: 'gun_rusty_carbine',
+  gun_shotgun_0: 'gun_repulsor',
+  kit_basic: 'kit_basic',
+};
+
+function aliases() {
+  return { ...FALLBACK_ALIASES, ...(ItemAPI.ITEM_ID_ALIASES || {}) };
+}
 
 function emptyLoadout() {
   const loadout = { bag: [] };
@@ -22,13 +41,12 @@ function defaults() {
     attrPoints: 0,
     attrNodes: ['core'],
     skillTreeVer: SKILL_TREE_VER,
-    // Everything you own that is not currently equipped.
     stash: [],
-    // What you take into the next raid.
     loadout: emptyLoadout(),
     freeKit: false,
-    stashOrder: 'auto', // 'auto' | 'custom' (custom activates on stash drag-reorder)
-    lore: [], // lore ids found
+    freeLoadout: false,
+    stashOrder: 'auto',
+    lore: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
     settings: { sound: true, shake: true },
     traderDay: -1,
@@ -36,19 +54,96 @@ function defaults() {
   };
 }
 
-/** Convert v1 loadout (primary/secondary/melee/tool1/tool2/safe) → v2. */
+function remapId(id) {
+  if (!id) return id;
+  const map = aliases();
+  if (map[id]) return map[id];
+  return id;
+}
+
+function isRemoved(id) {
+  if (!id) return true;
+  if (REMOVED_IDS.has(id)) return true;
+  if (id.startsWith('tool_lockpick') || id.startsWith('tool_torch')) return true;
+  if (id.startsWith('melee_') && id !== CROWBAR_ID) return true;
+  return false;
+}
+
+/** Sanitize one item instance. Returns null if the item should be dropped. */
+export function sanitizeItem(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.id) return null;
+  let id = remapId(raw.id);
+  if (isRemoved(id) || id === CROWBAR_ID) return null;
+  if (id === 'key_vault') id = 'key_boss';
+  const def = ITEMS[id];
+  if (!def) return null;
+  const item = { ...raw, id, qty: Math.max(1, raw.qty | 0) };
+  if (id === 'kit_basic') item.id = 'kit_basic';
+  if (def.type === 'key') {
+    if (id === 'key_boss' && !item.map) item.map = raw.map || 'mines';
+    if (id === 'key_master') item.uses = Math.max(0, item.uses != null ? item.uses : 3);
+  }
+  if (def.type === 'gun') {
+    item.mods = Array.isArray(item.mods) ? item.mods.map((m) => (m && ITEMS[remapId(m)] ? remapId(m) : null)) : [];
+    if (item.modsR) item.modsR = item.modsR.map((m) => (m && ITEMS[remapId(m)] ? remapId(m) : null));
+  }
+  if (def.type === 'magic') {
+    const slots = def.runeSlots != null ? def.runeSlots : 2;
+    const runes = Array.isArray(item.runes) ? item.runes : [];
+    item.runes = Array.from({ length: slots }, (_, i) => {
+      const r = runes[i];
+      const rid = r ? remapId(r) : null;
+      return rid && ITEMS[rid] ? rid : null;
+    });
+  }
+  if (def.type === 'drone') {
+    const modN = def.moduleSlots || (id === 'drone_legendary' ? 2 : 1);
+    const attN = def.attachSlots || (id === 'drone_legendary' ? 2 : 1);
+    item.modules = Array.from({ length: modN }, (_, i) => {
+      const m = item.modules?.[i];
+      return m && ITEMS[m] ? m : null;
+    });
+    item.attachments = Array.from({ length: attN }, (_, i) => {
+      const a = item.attachments?.[i];
+      return a && ITEMS[a] ? a : null;
+    });
+    item.moduleAtts = Array.from({ length: modN }, (_, i) => {
+      const pair = item.moduleAtts?.[i] || [null, null];
+      return [pair[0] && ITEMS[pair[0]] ? pair[0] : null, pair[1] && ITEMS[pair[1]] ? pair[1] : null];
+    });
+    if (item.hp == null) item.hp = def.hp || (id === 'drone_legendary' ? 140 : 90);
+  }
+  if (def.type === 'tool' && def.charges && item.charges == null) item.charges = def.charges;
+  return item;
+}
+
+function sanitizeList(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const it = sanitizeItem(raw);
+    if (it) out.push(it);
+  }
+  return out;
+}
+
+function sanitizeLoadout(raw) {
+  const out = emptyLoadout();
+  if (!raw || typeof raw !== 'object') return out;
+  for (const s of EQUIP_SLOTS) out[s] = sanitizeItem(raw[s]);
+  out.bag = Array.isArray(raw.bag) ? raw.bag.map((i) => sanitizeItem(i)) : [];
+  return stripCrowbars(out);
+}
+
+/** Convert v1 loadout (primary/secondary/melee/tool1/tool2/safe) → current slots. */
 export function migrateLoadout(raw) {
   if (!raw || typeof raw !== 'object') return emptyLoadout();
-  // Already v2 if any new weapon slot key is present (or no legacy keys).
   const hasNew = raw.weapon1 !== undefined || raw.weapon2 !== undefined || raw.weapon3 !== undefined
     || raw.quick1 !== undefined || raw.safe1 !== undefined;
   const hasOld = raw.primary !== undefined || raw.secondary !== undefined || raw.melee !== undefined
     || raw.tool1 !== undefined || raw.tool2 !== undefined || raw.safe !== undefined;
   if (hasNew && !hasOld) {
-    const out = emptyLoadout();
-    for (const s of EQUIP_SLOTS) out[s] = raw[s] ? { ...raw[s] } : null;
-    out.bag = Array.isArray(raw.bag) ? raw.bag.map((i) => (i ? { ...i } : null)) : [];
-    return stripCrowbars(out);
+    return sanitizeLoadout(raw);
   }
 
   const out = emptyLoadout();
@@ -57,7 +152,7 @@ export function migrateLoadout(raw) {
 
   const placeOrStash = (item, preferSlots) => {
     if (!item) return;
-    if (item.id === CROWBAR_ID) return; // crowbar is fixed gear
+    if (item.id === CROWBAR_ID) return;
     for (const s of preferSlots) {
       if (!out[s]) { out[s] = { ...item }; return; }
     }
@@ -69,7 +164,6 @@ export function migrateLoadout(raw) {
 
   placeOrStash(raw.primary, ['weapon1', 'weapon2', 'weapon3']);
   placeOrStash(raw.secondary, ['weapon1', 'weapon2', 'weapon3'].filter((s) => !out[s]));
-  // Old melee → stash (except crowbar discarded)
   if (raw.melee && raw.melee.id !== CROWBAR_ID) stashExtra.push({ ...raw.melee });
 
   const quickPrefer = [...QUICK_SLOTS];
@@ -85,13 +179,13 @@ export function migrateLoadout(raw) {
     else placeOrStash(raw.safe, [...SAFE_SLOTS]);
   }
 
-  // Also migrate if save already partially used new keys
   for (const s of EQUIP_SLOTS) {
     if (raw[s] && !out[s]) out[s] = { ...raw[s] };
   }
 
-  out._stashExtra = stashExtra; // consumed by migrateSave
-  return stripCrowbars(out);
+  const sanitized = sanitizeLoadout(out);
+  sanitized._stashExtra = sanitizeList(stashExtra);
+  return sanitized;
 }
 
 function stripCrowbars(loadout) {
@@ -104,27 +198,39 @@ function stripCrowbars(loadout) {
   return loadout;
 }
 
+function migrateItemsInSave(data) {
+  data.stash = sanitizeList(data.stash);
+  data.loadout = sanitizeLoadout(data.loadout || {});
+}
+
 export function migrateSave(data) {
   const ver = Number(data.version) || 1;
+  if (data.freeLoadout == null && data.freeKit != null) data.freeLoadout = !!data.freeKit;
+  if (data.freeKit == null && data.freeLoadout != null) data.freeKit = !!data.freeLoadout;
+
   if (ver < 2) {
     const migrated = migrateLoadout(data.loadout || {});
     const extra = migrated._stashExtra || [];
     delete migrated._stashExtra;
     data.loadout = migrated;
     if (!Array.isArray(data.stash)) data.stash = [];
-    // Drop crowbars from stash; keep other migrated overflow
     data.stash = data.stash.filter((i) => i && i.id !== CROWBAR_ID);
     for (const it of extra) {
       if (it?.id === CROWBAR_ID) continue;
       data.stash.push(it);
     }
-    data.version = SAVE_VERSION;
   } else {
-    // Ensure all new slots exist
     data.loadout = { ...emptyLoadout(), ...(data.loadout || {}) };
     data.loadout = stripCrowbars(data.loadout);
     if (Array.isArray(data.stash)) data.stash = data.stash.filter((i) => i && i.id !== CROWBAR_ID);
   }
+
+  if (ver < 3) {
+    migrateItemsInSave(data);
+  } else {
+    migrateItemsInSave(data);
+  }
+  data.version = SAVE_VERSION;
   return data;
 }
 
@@ -142,12 +248,12 @@ class Save {
         this.data = { ...defaults(), ...parsed };
         this.data.stats = { ...defaults().stats, ...(parsed.stats || {}) };
         this.data.settings = { ...defaults().settings, ...(parsed.settings || {}) };
-        delete this.data.codex; // Codex removed — drop legacy field
+        delete this.data.codex;
         if (!Array.isArray(this.data.attrNodes) || !this.data.attrNodes.includes('core')) this.data.attrNodes = ['core'];
         migrateSkillTree(this.data);
         migrateSave(this.data);
-        // Fill any missing loadout keys after migration
         this.data.loadout = { ...emptyLoadout(), ...(this.data.loadout || {}) };
+        if (this.data.freeLoadout) this.data.freeKit = true;
       }
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);
@@ -157,6 +263,8 @@ class Save {
 
   commit() {
     try {
+      this.data.version = SAVE_VERSION;
+      if (this.data.freeLoadout) this.data.freeKit = true;
       localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
     } catch (e) {
       console.warn('Save failed', e);
