@@ -710,6 +710,10 @@ export function gunStats(item, side = null) {
   }
   s.mag = Math.round(s.mag);
   s.noise = Math.max(30, s.noise);
+  // bounceBonus is ricochet-only (+1 bounce on weapons that already bounce).
+  const baseBounces = Number(s.bounces) || (d.gunType === 'ricochet' ? 3 : 0);
+  if (!(baseBounces > 0)) s.bounceBonus = 0;
+  else if (!(Number(s.bounces) > 0) && d.gunType === 'ricochet') s.bounces = 3;
   return s;
 }
 

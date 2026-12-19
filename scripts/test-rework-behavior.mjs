@@ -87,6 +87,19 @@ console.log('Special gun attachment combat stats');
   ok(gs.arcaneBurn === 8, 'arcaneBurn merges into gunStats');
   ok(gs.bounceBonus === 1, 'bounceBonus merges');
   ok(gs.speed > ITEMS.gun_ricochet.stats.speed, 'arcane barrel speed bonus');
+  const ricoBase = Number(gs.bounces) || 3;
+  const ricoBounces = ricoBase > 0 ? ricoBase + (gs.bounceBonus || 0) : 0;
+  ok(ricoBounces === ricoBase + 1, `Ricochet Rifle + Arcane Barrel = base + 1 bounces (${ricoBounces})`);
+
+  const twinArcane = makeItem('gun_twin_fang');
+  ensureWeaponArrays(twinArcane);
+  setAttached(twinArcane, 0, 'mod_arcane_barrel');
+  const twinGs = gunStats(twinArcane, 'l');
+  ok(twinGs.arcaneBurn === 8, 'Twin Fang still gets arcaneBurn from Arcane Barrel');
+  ok(!(twinGs.bounceBonus > 0), 'Twin Fang + Arcane Barrel bounceBonus gated off');
+  const twinBase = Number(twinGs.bounces) || 0;
+  const twinBounces = twinBase > 0 ? twinBase + (twinGs.bounceBonus || 0) : 0;
+  ok(twinBounces === 0, 'Twin Fang + Arcane Barrel = 0 bounces');
 
   const rifle = makeItem('gun_vanguard');
   ensureWeaponArrays(rifle);
@@ -147,6 +160,74 @@ console.log('Unique keyed rooms spawn');
   ok(arcane > 0, `Arcane Shrine rooms spawn (${arcane}/80 forced maps)`);
   ok(supply > 0, `Supply Locker rooms spawn (${supply}/80 forced maps)`);
   ok(KEY_FOR_DOOR.armory === 'key_armory' && KEY_FOR_DOOR.arcane === 'key_arcane' && KEY_FOR_DOOR.supply === 'key_supply', 'KEY_FOR_DOOR wired');
+}
+
+console.log('Keyed room door reachability from spawn');
+{
+  const T = { WALL: 1, VAULT_DOOR: 4 };
+  const blocksReach = (t) => t === T.WALL || t === T.VAULT_DOOR;
+  const DIR = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+  function flood(grid, W, H, sx, sy) {
+    const seen = new Uint8Array(W * H);
+    const stack = [[sx, sy]];
+    seen[sy * W + sx] = 1;
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx; const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const i = ny * W + nx;
+        if (seen[i] || blocksReach(grid[i])) continue;
+        seen[i] = 1;
+        stack.push([nx, ny]);
+      }
+    }
+    return seen;
+  }
+  function outsideReachable(lvl, vault) {
+    const placed = (lvl.placedRooms || []).find((p) => p.id === vault.id);
+    const d = placed?.doors?.[0];
+    if (!d || !placed) return false;
+    // Geometric outward (away from room center) — matches generator invariant.
+    const cx = placed.x + (placed.w - 1) / 2;
+    const cy = placed.y + (placed.h - 1) / 2;
+    const dx = d.x - cx;
+    const dy = d.y - cy;
+    const [ox, oy] = Math.abs(dx) >= Math.abs(dy)
+      ? [dx >= 0 ? 1 : -1, 0]
+      : [0, dy >= 0 ? 1 : -1];
+    const [sx, sy] = lvl.spawns[0];
+    const seen = flood(lvl.grid, lvl.w, lvl.h, sx, sy);
+    const tiles = vault.tiles?.length ? vault.tiles : [[d.x, d.y]];
+    return tiles.some(([tx, ty]) => {
+      const x = tx + ox; const y = ty + oy;
+      return x >= 0 && y >= 0 && x < lvl.w && y < lvl.h && seen[y * lvl.w + x];
+    });
+  }
+  const keyed = new Set(['armory', 'arcane', 'supply']);
+  let checked = 0;
+  let bad = 0;
+  const failures = [];
+  for (const biomeId of ['mines', 'roots', 'tombs']) {
+    for (let seed = 1; seed <= 120; seed++) {
+      const lvl = generateLevel({
+        seed, biome: BIOMES[biomeId], hasBoss: false, players: 1,
+        genOverrides: resolveGen({
+          uniqueRooms: { armoryChance: 1, arcaneChance: 1, supplyLockers: 1 },
+        }),
+      });
+      for (const v of lvl.rooms?.vaults || []) {
+        if (!keyed.has(v.kind)) continue;
+        checked++;
+        if (!outsideReachable(lvl, v)) {
+          bad++;
+          if (failures.length < 8) failures.push(`${biomeId}:${seed}:${v.kind}`);
+        }
+      }
+    }
+  }
+  ok(checked >= 300, `checked ${checked} keyed vault doors across 120 seeds × 3 maps`);
+  ok(bad === 0, `100% keyed door outside reachability (bad=${bad}${failures.length ? ` eg ${failures.join(', ')}` : ''})`);
 }
 
 console.log('Shield equip cap + tooltips');

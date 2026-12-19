@@ -136,10 +136,12 @@ export function transformPreset(preset, rot, flipX) {
   }
 
   const mapDir = (dir) => {
+    // Point transform is 90° CCW (y-down); rotate facing the same way (n→w→s→e).
     const order = ['n', 'e', 's', 'w'];
     let i = order.indexOf(dir);
+    if (i < 0) i = 0;
     if (flipX) i = i === 1 ? 3 : i === 3 ? 1 : i;
-    i = (i + rot) % 4;
+    i = (i + 3 * (rot & 3)) % 4;
     return order[i];
   };
 
@@ -674,6 +676,18 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     cx: p.x + p.w / 2, cy: p.y + p.h / 2, weaponEligible: p.weaponEligible,
   })) };
 
+  // Normalize every door facing to point outside its room (guards against rotate/flip dir bugs).
+  for (const p of placed) {
+    for (const d of p.doors || []) {
+      const cx = p.x + (p.w - 1) / 2;
+      const cy = p.y + (p.h - 1) / 2;
+      const dx = d.wx - cx;
+      const dy = d.wy - cy;
+      if (Math.abs(dx) >= Math.abs(dy)) d.dir = dx >= 0 ? 'e' : 'w';
+      else d.dir = dy >= 0 ? 's' : 'n';
+    }
+  }
+
   for (const p of placed) {
     if (p.roomType === 'vault' || p.roomType === 'armory' || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
       // Outer key door = VAULT_DOOR across the full doorway span; interior vault floor
@@ -843,17 +857,150 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     return false;
   }
 
+  function doorOutDelta(dir) {
+    return dir === 'e' ? [1, 0] : dir === 'w' ? [-1, 0] : dir === 's' ? [0, 1] : [0, -1];
+  }
+
+  /** Outward step from a door on room `p` — prefer geometry over stored dir (safer after rotate/flip). */
+  function geometricOutDelta(door, p) {
+    const cx = p.x + (p.w - 1) / 2;
+    const cy = p.y + (p.h - 1) / 2;
+    const dx = door.wx - cx;
+    const dy = door.wy - cy;
+    if (Math.abs(dx) >= Math.abs(dy)) return [dx >= 0 ? 1 : -1, 0];
+    return [0, dy >= 0 ? 1 : -1];
+  }
+
+  function facingFromDelta(ox, oy) {
+    if (ox > 0) return 'e';
+    if (ox < 0) return 'w';
+    if (oy > 0) return 's';
+    return 'n';
+  }
+
+  /** Correct a placed door's facing to point outside its room. */
+  function ensureDoorFacesOut(door, p) {
+    const [ox, oy] = geometricOutDelta(door, p);
+    door.dir = facingFromDelta(ox, oy);
+    return [ox, oy];
+  }
+
+  /** Outside tiles immediately beyond a doorway span (geometric outward). */
+  function doorOutsideTiles(door, p) {
+    if (!door) return [];
+    const [ox, oy] = p ? geometricOutDelta(door, p) : doorOutDelta(door.dir);
+    const out = [];
+    for (const [tx, ty] of doorwaySpanTiles(door.wx, door.wy, door.dir)) {
+      const x = tx + ox;
+      const y = ty + oy;
+      if (inb(x, y)) out.push([x, y]);
+    }
+    return out;
+  }
+
+  function vaultApproachReachable(p, reachSeen) {
+    const d = p.doors?.[0];
+    if (!d) return false;
+    return doorOutsideTiles(d, p).some(([x, y]) => reachSeen[idx(x, y)]);
+  }
+
+  /** Carve a 3-wide outward stub, then BFS-carve around rooms until an outside tile hits the spawn flood. */
+  function reconnectVaultApproach(p, reachSeen) {
+    const d = p.doors?.[0];
+    if (!d) return false;
+    const [ox, oy] = ensureDoorFacesOut(d, p);
+    const horiz = ox !== 0;
+    for (const [tx, ty] of doorwaySpanTiles(d.wx, d.wy, d.dir)) {
+      for (let step = 1; step <= 5; step++) {
+        const nx = tx + ox * step;
+        const ny = ty + oy * step;
+        if (!inb(nx, ny) || nx <= 1 || ny <= 1 || nx >= W - 2 || ny >= H - 2) break;
+        if (roomMask[idx(nx, ny)] && !doorOpen[idx(nx, ny)]) break;
+        if (horiz) {
+          for (const oy2 of [-1, 0, 1]) carveCell(nx, ny + oy2);
+        } else {
+          for (const ox2 of [-1, 0, 1]) carveCell(nx + ox2, ny);
+        }
+      }
+    }
+    tunnelDoorToReachable(d, reachSeen);
+
+    const starts = doorOutsideTiles(d, p);
+    for (const [sx, sy] of starts) carveCell(sx, sy);
+
+    // BFS through carvable non-room cells (never through vault interiors) to the spawn flood.
+    const canTraverse = (x, y) => {
+      if (!inb(x, y) || x < 1 || y < 1 || x > W - 2 || y > H - 2) return false;
+      if (roomMask[idx(x, y)] && !doorOpen[idx(x, y)]) return false;
+      const t = grid[idx(x, y)];
+      if (t === T.VAULT_FLOOR || t === T.VAULT_DOOR) return false;
+      return true;
+    };
+    const parent = new Map();
+    const q = [];
+    for (const [sx, sy] of starts) {
+      if (!canTraverse(sx, sy) && !(inb(sx, sy) && !blocksReach(grid[idx(sx, sy)]))) continue;
+      // Ensure mouth is floor even near borders.
+      if (inb(sx, sy) && grid[idx(sx, sy)] === T.WALL) grid[idx(sx, sy)] = T.FLOOR;
+      const k = `${sx},${sy}`;
+      if (parent.has(k)) continue;
+      parent.set(k, null);
+      q.push([sx, sy]);
+    }
+    let found = null;
+    while (q.length) {
+      const [x, y] = q.shift();
+      if (reachSeen[idx(x, y)]) { found = [x, y]; break; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const k = `${nx},${ny}`;
+        if (parent.has(k) || !canTraverse(nx, ny)) continue;
+        parent.set(k, [x, y]);
+        q.push([nx, ny]);
+      }
+    }
+    if (found) {
+      let cur = found;
+      while (cur) {
+        const [x, y] = cur;
+        if (grid[idx(x, y)] === T.WALL || grid[idx(x, y)] === T.RUBBLE) {
+          grid[idx(x, y)] = T.FLOOR;
+        } else {
+          carveCell(x, y);
+        }
+        // Keep a ≥3-wide corridor where borders allow.
+        for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const tx = x + ax; const ty = y + ay;
+          if (!canTraverse(tx, ty)) continue;
+          if (grid[idx(tx, ty)] === T.WALL) grid[idx(tx, ty)] = T.FLOOR;
+          else carveCell(tx, ty);
+        }
+        const pk = `${x},${y}`;
+        cur = parent.get(pk);
+      }
+      return true;
+    }
+
+    // Last resort: door-to-door toward spawn (may still fail near packed vaults).
+    tunnelDoorToReachable(d, reachSeen);
+    forceConnectRoom(p, reachSeen);
+    return false;
+  }
+
   let seen = floodFrom(originX, originY);
   for (let pass = 0; pass < 6; pass++) {
     let orphan = false;
     for (const p of placed) {
       const cx = p.x + Math.floor(p.w / 2);
       const cy = p.y + Math.floor(p.h / 2);
-      // Vault interiors sit behind vault doors — only require a doorway approach reachable
+      // Vault interiors sit behind vault doors — require an outward approach tile reachable
       if (p.roomType === 'vault' || p.roomType === 'armory' || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
-        const d = p.doors[0];
-        const doorReach = d && [...[[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]]].some(([dx, dy]) => inb(d.wx + dx, d.wy + dy) && seen[idx(d.wx + dx, d.wy + dy)]);
-        if (doorReach) continue;
+        if (vaultApproachReachable(p, seen)) continue;
+        orphan = true;
+        reconnectVaultApproach(p, seen);
+        seen = floodFrom(originX, originY);
+        continue;
       } else if (seen[idx(cx, cy)]) continue;
       orphan = true;
       forceConnectRoom(p, seen);
@@ -1576,6 +1723,27 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   // Hallway passes must not leave walkable gaps beside locked doors.
   reassertLockedDoors();
+
+  // Final invariant: every vault/keyed door's outside tile must be reachable from spawn.
+  // Hallway dead-end sealing can strand approaches after the mid-gen orphan pass.
+  {
+    const [sx, sy] = spawns[0];
+    let reach = floodFrom(sx, sy);
+    for (let pass = 0; pass < 8; pass++) {
+      let fixed = false;
+      for (const p of placed) {
+        if (p.roomType !== 'vault' && p.roomType !== 'armory'
+          && p.roomType !== 'arcane_shrine' && p.roomType !== 'supply_locker') continue;
+        if (vaultApproachReachable(p, reach)) continue;
+        reconnectVaultApproach(p, reach);
+        reassertLockedDoors();
+        reach = floodFrom(sx, sy);
+        fixed = true;
+      }
+      if (!fixed) break;
+    }
+  }
+
   // Keep vault/breach metadata in sync with the final sealed spans (sprites + open/breach clear all tiles).
   for (const v of rooms.vaults) {
     const p = placed.find((x) => x.id === v.id);
@@ -1857,22 +2025,22 @@ function fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng) {
     }
   }
 
-  // Seal hallway stubs (≤1 walkable neighbor) unless they abut a doorway.
+  // Seal hallway stubs (≤1 walkable neighbor) unless they abut a doorway or vault door.
   for (let pass = 0; pass < 24; pass++) {
     let changed = false;
     for (let y = 1; y < H - 1; y++)
       for (let x = 1; x < W - 1; x++) {
         if (!walk(x, y) || roomMask[idx(x, y)]) continue;
         let n = 0;
-        let touchesDoor = doorOpen[idx(x, y)];
+        let touchesDoor = doorOpen[idx(x, y)] || grid[idx(x, y)] === T.VAULT_DOOR;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const nx = x + dx; const ny = y + dy;
           if (!inb(nx, ny)) continue;
-          if (doorOpen[idx(nx, ny)]) touchesDoor = true;
+          if (doorOpen[idx(nx, ny)] || grid[idx(nx, ny)] === T.VAULT_DOOR) touchesDoor = true;
           if (walk(nx, ny)) n++;
         }
         if (n > 1) continue;
-        if (touchesDoor && n >= 1) continue; // legitimate hallway terminus at a door
+        if (touchesDoor && n >= 1) continue; // legitimate hallway terminus at a door / vault mouth
         // Try one-step carve toward a nearby door first.
         let carved = false;
         for (const p of placed) {

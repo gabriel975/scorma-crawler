@@ -546,8 +546,9 @@ export class Player {
     const launcher = gt === 'launcher';
     const shotgun = gt === 'shotgun' || gt === 'auto_shotgun';
     const recoilMul = 1 + (gs.recoil || 0);
-    const baseBounces = gt === 'ricochet' ? 3 : 0;
-    const bounces = baseBounces + (gs.bounceBonus || 0);
+    // bounceBonus only stacks on weapons that already ricochet/bounce.
+    const baseBounces = Number(gs.bounces) || (gt === 'ricochet' ? 3 : 0);
+    const bounces = baseBounces > 0 ? baseBounces + (gs.bounceBonus || 0) : 0;
     const arcane = gs.arcaneBurn || 0;
     for (let i = 0; i < pellets; i++) {
       const spread = ((gs.spread * recoilMul * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
