@@ -256,8 +256,71 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item.active { box-shadow: 0 0 0 2px var(--gold); }
 .list-item img { width: 28px; height: 28px; image-rendering: pixelated; }
 .list-item .n { flex: 1; }
-.list-item .p { color: var(--gold); white-space: nowrap; }
+.list-item .p { color: var(--gold); white-space: nowrap; display: inline-flex; align-items: center; }
 .list-item.disabled { opacity: 0.5; }
+
+/* Trader: sell (top) + purchase (bottom) on the right rail */
+.stash-side.trader-side {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.trader-sell-pane {
+  flex: 1 1 50%;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+.trader-buy-pane {
+  flex: 1 1 50%;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  border-top: 3px solid var(--line);
+  background: var(--panel2);
+}
+.trader-buy-placeholder {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 28px 10px;
+  text-align: center;
+}
+.trader-buy-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+}
+.trader-buy-item > img {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+.trader-buy-meta { min-width: 0; flex: 1; }
+.trader-buy-meta .desc { margin: 4px 0 0; font-size: 12px; color: #c9c6d4; }
+.trader-unit-price, .trader-total {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.trader-qty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.trader-qty .qty-val {
+  min-width: 28px;
+  text-align: center;
+  font-weight: bold;
+  color: #fff;
+  font-size: 16px;
+}
+.trader-buy-pane .actions { margin-top: 12px; }
 /* Gap must clear the 3px button outline rings so borders never overlap at 1280×800. */
 .filter-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0 10px; }
 .filter-row .btn { flex: 0 0 auto; }
