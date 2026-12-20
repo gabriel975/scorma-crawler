@@ -7,6 +7,11 @@ import {
   attachModInRaid, detachModInRaid, findAttachSlot, syncWeaponMag,
 } from '../systems/raidMods.js';
 import { SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isWeaponItem, isQuickUseItem } from '../systems/inventory.js';
+import {
+  transferRaidBagToEquip,
+  transferRaidEquipToBag,
+  transferLootToInventory,
+} from '../systems/quickTransfer.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 import { sfx } from '../systems/sfx.js';
@@ -18,6 +23,21 @@ export class RaidInventory {
     this.cb = callbacks; // { drop(item, qty?), use(item), changed() }
     this.el = null;
     this.selected = null;
+    /** Optional external loot list (container / corpse panel). */
+    this.lootItems = null;
+    this.lootTitle = 'Loot';
+  }
+
+  /** Open/update a loot container or corpse panel beside inventory. */
+  setLoot(items, title = 'Loot') {
+    this.lootItems = items || null;
+    this.lootTitle = title || 'Loot';
+    if (this.open) this.render();
+  }
+
+  clearLoot() {
+    this.lootItems = null;
+    if (this.open) this.render();
   }
 
   get open() {
@@ -185,6 +205,58 @@ export class RaidInventory {
     }
   }
 
+  shiftClickItem(uid, where = null) {
+    const inv = this.p.inv;
+    if (where === 'loot') {
+      const res = transferLootToInventory(inv, this.lootItems || [], uid);
+      if (!res.ok) {
+        sfx.play('deny');
+        toast(res.reason === 'full' ? 'Bag full' : 'Cannot take item');
+        return;
+      }
+      sfx.play('pickup', { vol: 0.7 });
+      this.selected = null;
+      this.notifyChanged();
+      this.render();
+      return;
+    }
+
+    const f = inv.find(uid);
+    if (!f) return;
+
+    if (f.where === 'bag') {
+      const res = transferRaidBagToEquip(inv, f.item, { activeSlot: this.p.activeSlot });
+      if (!res.ok) {
+        sfx.play('deny');
+        toast(res.reason === 'no_dest' ? 'No open slot' : 'Cannot move item');
+        return;
+      }
+      if (res.overflow) this.dropOverflow(res.overflow);
+      sfx.play(res.dest === 'attach' ? 'craft' : 'item', { vol: 0.55 });
+      this.selected = null;
+      this.notifyChanged();
+      this.render();
+      return;
+    }
+
+    if (f.where === 'kit') {
+      sfx.play('deny');
+      toast('Unequip Loadout from the hub');
+      return;
+    }
+
+    const res = transferRaidEquipToBag(inv, uid);
+    if (!res.ok) {
+      sfx.play('deny');
+      toast(res.reason === 'full' ? 'Bag full' : 'Cannot move item');
+      return;
+    }
+    sfx.play('item', { vol: 0.55 });
+    this.selected = null;
+    this.notifyChanged();
+    this.render();
+  }
+
   appendSlotRow(parent, inv, slots, { lockedSafe = false } = {}) {
     const lo = h('div.loadout');
     for (const slot of slots) {
@@ -195,7 +267,14 @@ export class RaidInventory {
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
-        onClick: () => { if (it && !locked) { this.selected = it.uid; this.render(); } },
+        onClick: (e) => {
+          if (!it || locked) return;
+          if (e?.shiftKey) {
+            this.shiftClickItem(it.uid);
+            return;
+          }
+          this.selected = it.uid; this.render();
+        },
       }));
     }
     parent.appendChild(lo);
@@ -284,7 +363,14 @@ export class RaidInventory {
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it ? { uid: it.uid, from: slot } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
-        onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
+        onClick: (e) => {
+          if (!it) return;
+          if (e?.shiftKey) {
+            this.shiftClickItem(it.uid);
+            return;
+          }
+          this.selected = it.uid; this.render();
+        },
       }));
     }
     main.appendChild(wrow);
@@ -310,11 +396,38 @@ export class RaidInventory {
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
-        onClick: () => { if (it) { this.selected = it.uid; this.render(); } },
+        onClick: (e) => {
+          if (!it) return;
+          if (e?.shiftKey) {
+            this.shiftClickItem(it.uid);
+            return;
+          }
+          this.selected = it.uid; this.render();
+        },
       }));
     }
     main.appendChild(bag);
     main.appendChild(itemDropZone('Drop', (payload) => this.handleDragDrop(payload, { type: 'drop' })));
+
+    if (this.lootItems) {
+      main.appendChild(h('div.loadout-label', this.lootTitle));
+      const lootGrid = h('div.grid');
+      for (const it of this.lootItems) {
+        if (!it) continue;
+        lootGrid.appendChild(itemSlot(it, {
+          selected: this.selected && this.selected === it.uid,
+          onClick: (e) => {
+            if (e?.shiftKey) {
+              this.shiftClickItem(it.uid, 'loot');
+              return;
+            }
+            this.selected = it.uid; this.render();
+          },
+        }));
+      }
+      main.appendChild(lootGrid);
+      if (!this.lootItems.length) main.appendChild(h('div.muted.small', 'Empty'));
+    }
 
     const f = this.selected ? inv.find(this.selected) : null;
     if (!f) {

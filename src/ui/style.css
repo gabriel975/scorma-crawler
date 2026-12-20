@@ -379,7 +379,11 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 }
 .tree-toolbar > * { pointer-events: auto; }
 input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font-size: 12px; letter-spacing: 0; text-transform: none; }
-.tree-legend { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.tree-toolbar-right {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin-left: auto; max-width: 100%;
+}
+.tree-legend { display: flex; flex-wrap: wrap; gap: 4px; }
 .tree-legend-item {
   display: inline-flex; align-items: center; gap: 5px;
   background: rgba(22,20,28,0.92); color: var(--muted); border: 0;
@@ -389,10 +393,16 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .tree-legend-item.on { color: #fff; box-shadow: 0 0 0 1px var(--gold); }
 .tree-swatch { width: 8px; height: 8px; display: inline-block; }
 .tree-state-legend {
-  display: flex; flex-wrap: wrap; gap: 8px; width: 100%;
+  display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto;
   background: rgba(22,20,28,0.88); box-shadow: 0 0 0 1px var(--line);
   padding: 4px 8px; font-size: 11px; color: var(--muted);
 }
+.pane-title {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 0 0 10px;
+}
+.pane-title h2 { margin: 0; }
+.stash-value { margin-left: 4px; }
 .tree-state { display: inline-flex; align-items: center; gap: 5px; }
 .tree-state-swatch {
   width: 10px; height: 10px; border-radius: 50%;
