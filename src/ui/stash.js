@@ -2,7 +2,7 @@ import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
-import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot } from '../systems/inventory.js';
+import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot, isFreeLoadoutPending } from '../systems/inventory.js';
 import { CROWBAR_ID } from '../data/items.js';
 import { ITEMS, itemDef, itemName, itemValue, makeItem, canAttachMod, allItemsOfType, traderBuyPrice } from '../data/items.js';
 import {
@@ -169,11 +169,28 @@ class StashScreen {
     return this.inv.hasLoaner?.() ?? this.inv.allItems().some((i) => i.loaner);
   }
 
+  isFreeLoadoutSelected() {
+    return isFreeLoadoutPending(this.d);
+  }
+
+  /** Remove any leftover loaner gear from loadout/stash (legacy Free Kit exploit cleanup). */
+  stripLoanerItems() {
+    const inv = this.inv;
+    for (const s of EQUIP_SLOTS) {
+      if (inv.eq[s]?.loaner) inv.eq[s] = null;
+    }
+    inv.bag = inv.bag.map((b) => (b?.loaner ? null : b));
+    inv.ensureBagSlots();
+    this.d.stash = (this.d.stash || []).filter((i) => i && !i.loaner);
+  }
+
   mount() {
     const root = h('div.stash');
     this.root = root;
     ui().appendChild(root);
     window.addEventListener('keydown', this._onKey);
+    // Free Kit is hub-flag only — never keep loaner items around to sell/stash.
+    if (this.isFreeLoadoutSelected()) this.stripLoanerItems();
     // Resume an existing party session only after root exists. setLevel emits
     // 'roster', and the roster handler calls render() — that used to run in the
     // constructor and crash with a black screen on multiplayer "Back to party".
@@ -574,6 +591,7 @@ class StashScreen {
 
   /** Equip targets currently available for an item (respects kit quick/safe capacity). */
   equipTargets(item) {
+    if (this.isFreeLoadoutSelected()) return [];
     const inv = this.inv;
     const out = [];
     for (const slot of inv.visibleEquipSlots()) {
@@ -586,16 +604,31 @@ class StashScreen {
   }
 
   renderEquipSlot(inv, slot, sel, { locked = false } = {}) {
-    return itemSlot(inv.eq[slot], {
-      big: true, label: SLOT_NAMES[slot], locked,
-      selected: sel && sel.where === slot,
-      dragPayload: inv.eq[slot] ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
-      onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+    const freeLock = this.isFreeLoadoutSelected();
+    const isLocked = locked || freeLock;
+    return itemSlot(freeLock ? null : inv.eq[slot], {
+      big: true, label: SLOT_NAMES[slot], locked: isLocked,
+      selected: !freeLock && sel && sel.where === slot,
+      dragPayload: (!freeLock && inv.eq[slot]) ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
+      onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
       onClick: () => {
+        if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
         if (locked) { toast('No Safe Pocket with loaner gear'); return; }
         if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
       },
     });
+  }
+
+  freeKitOverlay() {
+    return h('div.free-kit-overlay',
+      h('div.free-kit-overlay-title', 'Free Kit Selected'),
+      h('div.free-kit-overlay-sub', 'Gear is issued when you load into the raid'),
+    );
+  }
+
+  wrapFreeKitLock(content) {
+    if (!this.isFreeLoadoutSelected()) return content;
+    return h('div.free-kit-lock', content, this.freeKitOverlay());
   }
 
   renderLoadoutSections(inv, sel) {
@@ -629,13 +662,11 @@ class StashScreen {
       const safe = h('div.loadout-block');
       safe.appendChild(h('div.loadout-label', `Safe Pocket (${sSlots.length})`));
       const srow = h('div.loadout');
-      const locked = this.hasLoaner();
+      const locked = this.hasLoaner() || this.isFreeLoadoutSelected();
       for (const slot of sSlots) srow.appendChild(this.renderEquipSlot(inv, slot, sel, { locked }));
       safe.appendChild(srow);
-      if (locked) {
+      if (this.hasLoaner() && !this.isFreeLoadoutSelected()) {
         safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
-      } else if (!inv.eq.kit) {
-        safe.appendChild(h('div.small.muted', 'Empty run: 1 Safe Pocket (kept on death). Free Loadout trades this away.'));
       }
       wrap.appendChild(safe);
     }
@@ -655,17 +686,24 @@ class StashScreen {
     const sel = this.findSelected();
 
     loadoutPane.appendChild(h('h2', 'Loadout'));
+    if (this.isFreeLoadoutSelected()) {
+      loadoutPane.appendChild(h('div.row', { style: { marginBottom: '8px', gap: '8px' } },
+        btn('Use Custom Loadout', () => this.clearFreeKit(), 'small primary'),
+      ));
+    }
     loadoutPane.appendChild(h('div.bars',
-      h('span', 'Loadout: ', h('b', inv.eq.kit ? inv.kitDef().name : 'None')),
+      h('span', 'Loadout: ', h('b', this.isFreeLoadoutSelected() ? 'Free Kit' : (inv.eq.kit ? inv.kitDef().name : 'None'))),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
-    loadoutPane.appendChild(this.renderLoadoutSections(inv, sel));
-    loadoutPane.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
+    const freeLock = this.isFreeLoadoutSelected();
+    const loadoutInner = h('div');
+    loadoutInner.appendChild(this.renderLoadoutSections(inv, sel));
+    loadoutInner.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
       h('span.grow'),
-      btn('Unpack all', () => {
+      freeLock ? null : btn('Unpack all', () => {
         for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
         for (const it of inv.bag) if (it) this.d.stash.push(it);
         inv.bag = [];
@@ -678,16 +716,21 @@ class StashScreen {
     const bag = h('div.grid');
     inv.ensureBagSlots();
     for (let i = 0; i < inv.slots(); i++) {
-      const it = inv.bag[i];
+      const it = freeLock ? null : inv.bag[i];
       bag.appendChild(itemSlot(it, {
-        selected: sel && it && sel.item.uid === it.uid,
-        dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
-        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
-        onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
+        locked: freeLock,
+        selected: !freeLock && sel && it && sel.item.uid === it.uid,
+        dragPayload: (!freeLock && it) ? { uid: it.uid, from: 'bag', index: i } : null,
+        onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
+        onClick: () => {
+          if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
+          if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); }
+        },
       }));
     }
-    loadoutPane.appendChild(bag);
-    if (this.hasLoaner()) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
+    loadoutInner.appendChild(bag);
+    loadoutPane.appendChild(this.wrapFreeKitLock(loadoutInner));
+    if (this.hasLoaner() && !freeLock) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
     const filtered = this.sortedStash(this.stashFilter);
     stashPane.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
@@ -716,6 +759,10 @@ class StashScreen {
 
   handleDragDrop(payload, target) {
     if (!payload?.uid) return;
+    if (this.isFreeLoadoutSelected() && target?.type !== 'stash') {
+      toast('Free Kit selected — gear is issued at raid load-in');
+      return;
+    }
     const inv = this.inv;
     // Resolve source item
     let from = payload.from;
@@ -806,7 +853,9 @@ class StashScreen {
     const actions = h('div.actions');
     const value = itemValue(item);
     if (context === 'loadout') {
-      if (where === 'stash') {
+      if (this.isFreeLoadoutSelected()) {
+        actions.appendChild(h('div.small.muted', 'Free Kit selected — loadout locked until raid load-in.'));
+      } else if (where === 'stash') {
         if (d.type === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) {
           actions.appendChild(btn(`Needs better Loadout`, () => toast('Your Loadout cannot hold this shield tier'), 'small ghost'));
         }
@@ -823,10 +872,10 @@ class StashScreen {
         actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.normalize(); this.render(); }, 'small'));
         if (where !== 'kit') actions.appendChild(btn('To bag', () => { inv.unequip(where); this.normalize(); this.render(); }, 'small ghost'));
       }
-      if (item.loaner) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
+      if (item.loaner && !this.isFreeLoadoutSelected()) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
     }
     if (context === 'trader' && where === 'stash') {
-      if (item.id === CROWBAR_ID || d.fixed) {
+      if (item.loaner || item.id === CROWBAR_ID || d.fixed) {
         actions.appendChild(h('div.small.muted', 'Not sellable'));
       } else {
         const price = Math.floor(value * 0.5);
@@ -839,6 +888,10 @@ class StashScreen {
   }
 
   equipFromStash(item, slot) {
+    if (this.isFreeLoadoutSelected()) {
+      toast('Free Kit selected — gear is issued at raid load-in');
+      return;
+    }
     const inv = this.inv;
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     inv.ensureBagSlots();
@@ -852,6 +905,10 @@ class StashScreen {
   }
 
   stashToBag(item) {
+    if (this.isFreeLoadoutSelected()) {
+      toast('Free Kit selected — gear is issued at raid load-in');
+      return;
+    }
     const inv = this.inv;
     if (!inv.canFit(item)) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
@@ -1067,32 +1124,40 @@ class StashScreen {
     }
   }
 
-  applyFreeKit({ onDone } = {}) {
-    const inv = this.inv;
+  applyFreeKit({ onDone, confirm = true } = {}) {
     const run = () => {
-      for (const s of EQUIP_SLOTS) if (inv.eq[s]) { if (!inv.eq[s].loaner) this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
-      for (const b of inv.bag) if (b && !b.loaner) this.d.stash.push(b);
-      inv.bag = [];
-      inv.eq.weapon1 = makeItem('gun_scrap_smg', 1, { loaner: true });
-      inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
-      inv.ensureBagSlots();
-      inv.add(makeItem('ammo_light', 36, { loaner: true }));
-      // Free Loadout has 3 quick-use slots — bandage in the first; rest in bag.
-      inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
-      inv.add(makeItem('c_flare', 1, { loaner: true }));
+      // Flag only — Free Kit items are issued at raid load-in, never in the hub.
+      this.stripLoanerItems();
+      this.d.freeLoadout = true;
+      this.d.freeKit = true;
       this.selected = null;
       sfx.play('item');
       this.normalize();
       if (onDone) onDone();
       else this.render();
     };
-    if (inv.allItems().some((i) => !i.loaner)) {
-      modal('Take the free starter Loadout?', [h('p', 'Your current loadout goes back to the stash. Loaner gear is returned after the raid, cannot be sold, and disables the Safe Pocket.')], [['Cancel'], ['Take it', run, 'primary']]);
+    if (confirm && !this.isFreeLoadoutSelected()) {
+      modal(
+        'Take the free starter Loadout?',
+        [h('p', 'Loaner gear is issued when you load into the raid — not before. Your current loadout stays put and is locked until you clear Free Kit or finish the raid. Loaner gear cannot be sold.')],
+        [['Cancel'], ['Take it', run, 'primary']],
+      );
     } else run();
   }
 
+  clearFreeKit({ onDone } = {}) {
+    this.d.freeLoadout = false;
+    this.d.freeKit = false;
+    this.stripLoanerItems();
+    this.selected = null;
+    this.normalize();
+    if (onDone) onDone();
+    else this.render();
+  }
+
   takeFreeKit() {
-    this.applyFreeKit();
+    if (this.isFreeLoadoutSelected()) this.clearFreeKit();
+    else this.applyFreeKit();
   }
 
   // ------------------------------------------------------------ Trader
@@ -1208,6 +1273,7 @@ class StashScreen {
   }
 
   sell(item, qty) {
+    if (item.loaner) { toast('Cannot sell loaner gear'); return; }
     if (item.id === CROWBAR_ID || ITEMS[item.id]?.fixed) { toast('Cannot sell'); return; }
     const unit = itemValue({ ...item, qty: 1 });
     const total = Math.floor(unit * 0.5 * qty);
@@ -1884,17 +1950,26 @@ class StashScreen {
     bottom.appendChild(lobbyBtn);
     bottom.appendChild(h('div'));
     const readyWrap = h('div.pre-raid-ready-wrap');
-    const freeReadyBtn = btn('Ready Up with Free Loadout', () => this.onPreRaidReadyWithFreeKit(party, net), 'big pre-raid-free-ready');
+    if (this.isFreeLoadoutSelected()) {
+      readyWrap.appendChild(btn('Use Custom Loadout', () => this.clearFreeKit(), 'big pre-raid-free-ready'));
+    } else {
+      // Select only — gear is issued at raid load-in; Ready Up launches.
+      readyWrap.appendChild(btn('Free Loadout', () => this.onPreRaidSelectFreeKit(), 'big pre-raid-free-ready'));
+    }
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
-    readyWrap.appendChild(freeReadyBtn);
     readyWrap.appendChild(readyBtn);
     bottom.appendChild(readyWrap);
     root.appendChild(bottom);
     body.appendChild(root);
   }
 
+  onPreRaidSelectFreeKit() {
+    this.applyFreeKit({ confirm: false });
+  }
+
+  /** @deprecated Kept for tests / call-site search; prefer onPreRaidSelectFreeKit + Ready Up. */
   onPreRaidReadyWithFreeKit(party, net) {
-    this.applyFreeKit({ onDone: () => this.onPreRaidReady(party, net) });
+    this.applyFreeKit({ confirm: false, onDone: () => this.onPreRaidReady(party, net) });
   }
 
   onPreRaidReady(party, net) {
@@ -1939,30 +2014,37 @@ class StashScreen {
     const col = h('div.deploy-col', { 'data-scroll': 'pre-inv' });
     col.appendChild(h('h3', 'Inventory'));
     const sel = this.findSelected();
-    col.appendChild(this.renderLoadoutSections(inv, sel));
+    const freeLock = this.isFreeLoadoutSelected();
+    const invInner = h('div');
+    invInner.appendChild(this.renderLoadoutSections(inv, sel));
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
-      const it = inv.bag[i];
+      const it = freeLock ? null : inv.bag[i];
       const el = itemSlot(it, {
-        selected: sel && it && sel.item.uid === it.uid,
-        onClick: () => { if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); } },
+        locked: freeLock,
+        selected: !freeLock && sel && it && sel.item.uid === it.uid,
+        onClick: () => {
+          if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
+          if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); }
+        },
       });
-      if (it) {
+      if (it && !freeLock) {
         el.onmouseenter = () => { this.hoveredUid = it.uid; this.refreshDeployInfo(); };
         el.onmouseleave = () => { if (this.hoveredUid === it.uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
       }
       bag.appendChild(el);
     }
-    col.appendChild(h('div.small.muted', { style: { marginTop: '8px' } }, 'Bag'));
-    col.appendChild(bag);
+    invInner.appendChild(h('div.small.muted', { style: { marginTop: '8px' } }, 'Bag'));
+    invInner.appendChild(bag);
+    col.appendChild(this.wrapFreeKitLock(invInner));
     const actions = h('div.actions.mt');
-    if (sel && sel.where === 'stash') {
+    if (!freeLock && sel && sel.where === 'stash') {
       const item = sel.item;
       for (const slot of this.equipTargets(item)) {
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
       }
       if (!['kit'].includes(ITEMS[item.id].type)) actions.appendChild(btn('Add to bag', () => this.stashToBag(item), 'small'));
-    } else if (sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
+    } else if (!freeLock && sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
       const item = sel.item;
       if (sel.where === 'bag') {
         for (const slot of this.equipTargets(item)) {
@@ -2051,7 +2133,11 @@ class StashScreen {
     this.fillItemInfo(itemInfo);
     row.appendChild(itemInfo);
 
-    row.appendChild(btn('Free Loadout', () => this.takeFreeKit(), 'big'));
+    row.appendChild(btn(
+      this.isFreeLoadoutSelected() ? 'Use Custom Loadout' : 'Free Loadout',
+      () => this.takeFreeKit(),
+      'big',
+    ));
 
     const other = h('div.deploy-box', { id: 'deploy-other-info' });
     this.fillOtherInfo(other);
@@ -2121,9 +2207,14 @@ class StashScreen {
   }
 
   guardDeploy(fn) {
+    // Free Kit is issued at raid load-in — treat as armed for deploy checks.
+    if (this.isFreeLoadoutSelected()) {
+      fn();
+      return;
+    }
     // Equipped slots only — same check for Training Ground and real maps (bag weapons do not count).
     if (!this.inv.hasEquippedWeapon()) {
-      modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the Free Loadout, or go back and equip something.')], [['Go back'], ['Take Free Loadout', () => { this.takeFreeKit(); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
+      modal('No weapons equipped', [h('p', 'You are about to go down there with nothing. Take the Free Loadout, or go back and equip something.')], [['Go back'], ['Take Free Loadout', () => { this.applyFreeKit({ confirm: false }); }, 'primary'], ['Deploy anyway', fn, 'danger']]);
       return;
     }
     fn();

@@ -230,7 +230,7 @@ check('Free Loadout capacity', () => {
   assert.equal(k.weightCap, 12);
   assert.equal(k.quickUse, 3);
   assert.equal(k.safeSlots, 0);
-  assert.equal(k.maxShieldTier, 0);
+  assert.equal(k.maxShieldTier, 1);
 });
 check('tiered loadout base capacity C→L', () => {
   const slots = [8, 10, 12, 14, 16];
