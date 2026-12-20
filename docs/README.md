@@ -61,7 +61,7 @@ Scoped rules: [`.agents/rules/`](../.agents/rules/) · Role skills: [`.agents/sk
 | `code-research` | “Where/what/how much?” read-only answers |
 | `balance-and-design` | DPS, XP, drops, economy, pacing audits |
 
-Standing rules (Anthony): plan big updates first; discover existing code before asking; school laptops = browser-only GitHub Pages.
+Standing rules: plan big updates first; discover existing code before asking; school laptops = browser-only GitHub Pages.
 
 ## Develop & verify
 

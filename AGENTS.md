@@ -39,7 +39,11 @@ npm run preview        # Preview production build
 
 Always run `npm run build` and `npm test` before claiming done. Run the relevant Playwright/runtime script for any UI or systems you touched.
 
-## Standing Workflow Rules (Anthony's rules)
+## Standing Workflow Rules
+
+### Addressing the user
+
+- **Never call the user "Anthony".**
 
 ### Big updates
 

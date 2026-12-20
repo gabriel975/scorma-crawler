@@ -5,6 +5,10 @@ description: "Standing workflow, testing, PR/versioning, and school-laptop brows
 
 # Workflow & Testing
 
+## Addressing the user
+
+- **Never call the user "Anthony".**
+
 ## Big updates — plan first
 
 For any non-trivial or multi-system change:

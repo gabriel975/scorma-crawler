@@ -1,6 +1,6 @@
 ---
 name: plan-phase
-description: "Plan major Scorma Crawler phases and architecture. Read code and roadmap first; draft a structured plan with decision choices; write no implementation code until Anthony approves."
+description: "Plan major Scorma Crawler phases and architecture. Read code and roadmap first; draft a structured plan with decision choices; write no implementation code until the user approves."
 ---
 
 # Plan Phase
@@ -15,7 +15,7 @@ Use this role for **major phases**, architecture shifts, and multi-system featur
    - Goal & non-goals
    - Current state (from code)
    - Proposed design
-   - **Decision choices** (options + recommendation) where Anthony must pick
+   - **Decision choices** (options + recommendation) where the user must pick
    - File/touch list
    - Risks (saves, multiplayer, blank screens)
    - Test plan (`npm run build`, `npm test`, Playwright/runtime scripts)
@@ -24,7 +24,7 @@ Use this role for **major phases**, architecture shifts, and multi-system featur
 
 ## Outputs
 
-- A clear plan Anthony can approve or revise.
+- A clear plan the user can approve or revise.
 - Optional: a draft under `docs/plans/` for large phases (after approval to commit docs).
 
 ## Do not
