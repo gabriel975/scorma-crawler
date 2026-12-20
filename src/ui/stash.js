@@ -24,12 +24,20 @@ import {
 } from './skillTreeLogic.js';
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../data/biomes.js';
-import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
+import { TIER_NAMES, TIERS, TIER_INDEX, OPEN_ROOMS_ENABLED } from '../config.js';
 import { iconUrl, spriteUrl } from '../gen/textures.js';
 import { PLAYER } from '../gen/sprites.js';
 import { Rng, randomSeed } from '../systems/rng.js';
 import { showSettings } from './menu.js';
 import { createNet, clearNet, net as liveNet } from '../net/net.js';
+import {
+  isOpenRoomsEnabled,
+  defaultRoomPublic,
+  getOpenRoomsDirectory,
+  teardownOpenRoomsDirectory,
+  syncPublicRoom,
+  LIST_REFRESH_MS,
+} from '../net/directory.js';
 import { TEAM_COLORS } from './lobby.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import { LOBBY_QUESTS } from '../systems/quests.js';
@@ -74,6 +82,9 @@ export function detachStash() {
   if (!screen) return;
   window.removeEventListener('keydown', screen._onKey);
   screen._clearNetHandlers?.();
+  screen._stopOpenRoomsBrowser?.();
+  // Keep directory heartbeats alive across stash remounts while still hosting a public room.
+  // Full teardown happens on leaveParty / beforeunload inside directory.js.
   screen = null;
 }
 
@@ -109,6 +120,13 @@ class StashScreen {
     this.partyStarted = false;
     this.hoveredUid = null;
     this.chatDraft = '';
+    // Experimental Open Rooms (PeerJS directory). Private by default when hosting.
+    this.roomPublic = defaultRoomPublic();
+    this.openRooms = [];
+    this.openRoomsStatus = ''; // '' | 'loading' | 'empty' | 'error'
+    this.openRoomsError = '';
+    this._openRoomsTimer = null;
+    this._openRoomsRefreshing = false;
     this._netUnsubs = [];
     this._onKey = (e) => this.onKey(e);
     this.normalize();
@@ -136,6 +154,7 @@ class StashScreen {
       this.d.selectedMap = next;
       save.commit();
     }
+    if (persist && liveNet?.isHost) this.syncOpenRoomListing();
     return next;
   }
 
@@ -251,7 +270,7 @@ class StashScreen {
       return;
     }
     if (this.joinOpen) {
-      this.joinOpen = false;
+      this.setJoinOpen(false);
       this.render();
       return;
     }
@@ -267,7 +286,7 @@ class StashScreen {
     this.tab = 'lobby';
     this.profileOpen = false;
     this.mapSelectOpen = false;
-    this.joinOpen = false;
+    this.setJoinOpen(false);
     this.preRaid = false;
     this.peerMenu = null;
     this.render();
@@ -277,7 +296,7 @@ class StashScreen {
     this.tab = 'lobby';
     this.preRaid = false;
     this.mapSelectOpen = false;
-    this.joinOpen = false;
+    this.setJoinOpen(false);
     this.peerMenu = null;
     this.profileOpen = false;
     this.render();
@@ -322,7 +341,7 @@ class StashScreen {
         this.tab = id;
         this.preRaid = false;
         this.mapSelectOpen = false;
-        this.joinOpen = false;
+        this.setJoinOpen(false);
         this.peerMenu = null;
         this.profileOpen = false;
         this.render();
@@ -422,6 +441,8 @@ class StashScreen {
       this.partyStatus = 'Transferring host…';
       this.render();
       net.transferHostAndBecomeClient(p.id, { name, level }).then(() => {
+        // Old host is now a client — stop directory heartbeats; successor publishes if Public.
+        getOpenRoomsDirectory()?.stopPublishing?.().catch?.(() => {});
         this.bindNet(liveNet);
         this.partyStatus = '';
         this.goLobby();
@@ -486,12 +507,176 @@ class StashScreen {
         toast(code);
       }
     };
-    return h('div.party-code',
+    const row = h('div.party-code',
       h('span.party-code-label', 'ROOM'),
       h('span.party-code-val', code),
       btn('Copy', copy, 'small'),
       btn(net.isHost ? 'Close' : 'Leave', () => this.confirmLeaveParty(), 'small danger'),
     );
+    if (OPEN_ROOMS_ENABLED && net.isHost) {
+      row.appendChild(h('button.btn.small.party-visibility', {
+        cls: this.roomPublic ? 'public' : 'private',
+        title: this.roomPublic ? 'Listed in Open Rooms' : 'Hidden from Open Rooms',
+        onClick: (e) => {
+          e.preventDefault();
+          sfx.unlock();
+          sfx.play('ui');
+          try { e.currentTarget?.blur?.(); } catch (_) { /* ignore */ }
+          this.toggleRoomPublic();
+        },
+      }, this.roomPublic ? 'Public' : 'Private'));
+    }
+    return row;
+  }
+
+  toggleRoomPublic() {
+    if (!OPEN_ROOMS_ENABLED || !liveNet?.isHost) return;
+    this.roomPublic = !this.roomPublic;
+    this.syncOpenRoomListing();
+    this.render();
+  }
+
+  openRoomPayload(net = liveNet) {
+    if (!net?.connected || !net.code) return null;
+    return {
+      code: net.code,
+      hostName: save.data.name || net.name || 'Crawler',
+      map: this.biome || 'mines',
+      players: Math.max(1, net.roster?.length || 1),
+      locked: !!(net.locked || this.partyStarted),
+    };
+  }
+
+  syncOpenRoomListing() {
+    if (!OPEN_ROOMS_ENABLED) return;
+    const net = liveNet;
+    if (!net?.isHost || !net.connected) return;
+    const payload = this.openRoomPayload(net);
+    if (!payload) return;
+    syncPublicRoom(payload, { isPublic: !!this.roomPublic }).catch(() => { /* non-blocking */ });
+  }
+
+  _stopOpenRoomsBrowser() {
+    if (this._openRoomsTimer) {
+      clearInterval(this._openRoomsTimer);
+      this._openRoomsTimer = null;
+    }
+  }
+
+  /** Open/close Join Room UI; Open Rooms panel + auto-refresh only while open. */
+  setJoinOpen(open) {
+    const next = !!open;
+    if (this.joinOpen === next) return;
+    this.joinOpen = next;
+    if (next) this._ensureOpenRoomsBrowser();
+    else this._stopOpenRoomsBrowser();
+  }
+
+  _ensureOpenRoomsBrowser() {
+    if (!isOpenRoomsEnabled()) return;
+    if (!this.joinOpen || liveNet?.connected) return;
+    if (this._openRoomsTimer) return;
+    this.refreshOpenRooms({ silent: true });
+    this._openRoomsTimer = setInterval(() => {
+      if (!this.joinOpen) {
+        this._stopOpenRoomsBrowser();
+        return;
+      }
+      if (this.tab !== 'lobby' || this.preRaid || this.mapSelectOpen) return;
+      if (liveNet?.connected) {
+        this._stopOpenRoomsBrowser();
+        return;
+      }
+      this.refreshOpenRooms({ silent: true });
+    }, LIST_REFRESH_MS);
+  }
+
+  async refreshOpenRooms({ silent = false } = {}) {
+    if (!isOpenRoomsEnabled()) return;
+    if (!this.joinOpen || liveNet?.connected) return;
+    if (this._openRoomsRefreshing) return;
+    this._openRoomsRefreshing = true;
+    if (!silent) {
+      this.openRoomsStatus = 'loading';
+      this.openRoomsError = '';
+      this.render();
+    }
+    try {
+      const dir = getOpenRoomsDirectory();
+      if (!dir) {
+        this.openRooms = [];
+        this.openRoomsStatus = 'error';
+        this.openRoomsError = 'Room list unavailable — enter a code manually';
+        return;
+      }
+      const rooms = await dir.listRooms();
+      this.openRooms = Array.isArray(rooms) ? rooms : [];
+      this.openRoomsError = '';
+      this.openRoomsStatus = this.openRooms.length ? 'ok' : 'empty';
+    } catch (_) {
+      this.openRooms = [];
+      this.openRoomsStatus = 'error';
+      this.openRoomsError = 'Room list unavailable — enter a code manually';
+    } finally {
+      this._openRoomsRefreshing = false;
+      if (
+        this.root
+        && this.joinOpen
+        && this.tab === 'lobby'
+        && !this.preRaid
+        && !this.mapSelectOpen
+        && !liveNet?.connected
+      ) {
+        this.render();
+      }
+    }
+  }
+
+  joinOpenRoom(code) {
+    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+    if (clean.length < 4) { toast('Invalid room code'); return; }
+    this.joinCode = clean;
+    this.setJoinOpen(false);
+    this.joinParty();
+  }
+
+  renderOpenRoomsPanel() {
+    if (!OPEN_ROOMS_ENABLED || !this.joinOpen) return h('div');
+    this._ensureOpenRoomsBrowser();
+    const panel = h('div.open-rooms');
+    panel.appendChild(h('div.open-rooms-head',
+      h('h3', 'Open Rooms'),
+      btn('Refresh', () => { this.refreshOpenRooms(); }, 'small ghost'),
+    ));
+    if (this.openRoomsStatus === 'loading' && !this.openRooms.length) {
+      panel.appendChild(h('div.muted.small.open-rooms-empty', 'Looking for public rooms…'));
+    } else if (this.openRoomsStatus === 'error') {
+      panel.appendChild(h('div.muted.small.open-rooms-empty', this.openRoomsError || 'Room list unavailable — enter a code manually'));
+    } else if (!this.openRooms.length) {
+      panel.appendChild(h('div.muted.small.open-rooms-empty', 'No open public rooms right now'));
+    } else {
+      const list = h('div.open-rooms-list');
+      for (const room of this.openRooms) {
+        const map = DEPLOY_MAPS.find((m) => m.id === room.map) || BIOMES[room.map];
+        const mapName = map?.name || room.map || 'Map';
+        const locked = !!room.locked;
+        const full = (room.players | 0) >= (room.maxPlayers || 4);
+        const row = h('div.open-room-row', { cls: locked ? 'locked' : '' },
+          h('div.open-room-meta',
+            h('div.open-room-host', room.hostName || 'Crawler'),
+            h('div.open-room-detail', `${mapName} · ${room.players || 1}/${room.maxPlayers || 4} · ${room.code}${locked ? ' · In Raid' : ''}`),
+          ),
+        );
+        if (locked || full) {
+          row.appendChild(h('span.muted.small', locked ? 'In Raid' : 'Full'));
+        } else {
+          row.appendChild(btn('Join', () => this.joinOpenRoom(room.code), 'small primary'));
+        }
+        list.appendChild(row);
+      }
+      panel.appendChild(list);
+    }
+    return panel;
   }
 
   /** Persist display name, refresh top bar, and sync multiplayer roster when in a room. */
@@ -503,6 +688,7 @@ class StashScreen {
     if (liveNet?.connected) {
       liveNet.setName(clean);
       liveNet.setLevel?.(this.d.level);
+      if (liveNet.isHost) this.syncOpenRoomListing();
     }
     return clean;
   }
@@ -1884,7 +2070,11 @@ class StashScreen {
     const topActions = h('div.lobby-top-actions');
     topActions.appendChild(h('div.lobby-room-btns',
       btn('Host Room', () => { sfx.play('ui'); this.hostParty(); }, 'primary'),
-      btn('Join Room', () => { sfx.play('ui'); this.joinOpen = !this.joinOpen; this.render(); }),
+      btn('Join Room', () => {
+        sfx.play('ui');
+        this.setJoinOpen(!this.joinOpen);
+        this.render();
+      }),
     ));
     if (this.joinOpen && !net) {
       const code = h('input.field', {
@@ -1896,14 +2086,22 @@ class StashScreen {
         onKeyDown: (e) => {
           e.stopPropagation();
           if (e.key === 'Enter') this.joinParty();
-          if (e.key === 'Escape') { this.joinOpen = false; this.render(); }
+          if (e.key === 'Escape') {
+            this.setJoinOpen(false);
+            this.render();
+          }
         },
       });
       topActions.appendChild(h('div.lobby-join-row',
         code,
         btn('Join', () => this.joinParty(), 'primary'),
-        btn('Cancel', () => { this.joinOpen = false; this.render(); }, 'small ghost'),
+        btn('Cancel', () => {
+          this.setJoinOpen(false);
+          this.render();
+        }, 'small ghost'),
       ));
+      // Open Rooms only while Join Room UI is open (never on default lobby).
+      if (OPEN_ROOMS_ENABLED) topActions.appendChild(this.renderOpenRoomsPanel());
       queueMicrotask(() => code.focus());
     }
     if (this.partyStatus) topActions.appendChild(h('div.muted.small', this.partyStatus));
@@ -2065,7 +2263,7 @@ class StashScreen {
         sfx.play('ui');
         this.preRaid = true;
         this.mapSelectOpen = false;
-        this.joinOpen = false;
+        this.setJoinOpen(false);
         this.render();
       }, 'primary big lobby-action-ready'));
     }
@@ -2470,13 +2668,22 @@ class StashScreen {
 
   bindNet(net) {
     this._clearNetHandlers();
-    this._netUnsubs.push(net.on('roster', () => { if (!this.partyStarted) this.render(); }));
+    this._netUnsubs.push(net.on('roster', () => {
+      if (net.isHost) this.syncOpenRoomListing();
+      if (!this.partyStarted) this.render();
+    }));
     this._netUnsubs.push(net.on('lobby', () => {
       this.partyStarted = false;
       net.locked = false;
       this.tab = 'lobby';
       this.preRaid = false;
+      if (net.isHost) this.syncOpenRoomListing();
       this.render();
+    }));
+    this._netUnsubs.push(net.on('becameHost', () => {
+      // Unexpected claim / migration — inherit Private default; host must opt into Public.
+      if (this.roomPublic == null) this.roomPublic = defaultRoomPublic();
+      this.syncOpenRoomListing();
     }));
     this._netUnsubs.push(net.on('hostHandOff', (m) => {
       if (this.partyStarted) return;
@@ -2492,6 +2699,13 @@ class StashScreen {
         liveNet.setLevel?.(level);
         this.tab = 'lobby';
         this.partyStatus = '';
+        if (res.becameHost) {
+          this.roomPublic = defaultRoomPublic();
+          this.syncOpenRoomListing();
+        } else {
+          // Guests do not publish; stop any leftover heartbeat from a prior host role.
+          getOpenRoomsDirectory()?.stopPublishing?.().catch?.(() => {});
+        }
         this.render();
         toast(res.becameHost ? 'You are now the host' : 'Host migrated');
       }).catch(() => {
@@ -2547,15 +2761,17 @@ class StashScreen {
   }
 
   hostParty() {
-    this.joinOpen = false;
+    this.setJoinOpen(false);
     this.partyStatus = 'Creating room...';
     this.partyStarted = false;
+    this.roomPublic = defaultRoomPublic();
     this.tab = 'lobby';
     this.render();
     const net = createNet();
     this.bindNet(net);
     net.host(save.data.name, save.data.level).then(() => {
       this.partyStatus = '';
+      this.syncOpenRoomListing();
       this.render();
     }).catch((err) => {
       this.partyStatus = `Could not connect: ${err?.message || err}`;
@@ -2568,6 +2784,7 @@ class StashScreen {
   joinParty() {
     const code = this.joinCode.trim();
     if (code.length < 4) { toast('Enter a room code'); return; }
+    this.setJoinOpen(false);
     this.partyStatus = `Joining ${code.toUpperCase()}...`;
     this.partyStarted = false;
     this.tab = 'lobby';
@@ -2576,7 +2793,6 @@ class StashScreen {
     this.bindNet(net);
     net.join(code, save.data.name, { level: save.data.level }).then(() => {
       this.partyStatus = '';
-      this.joinOpen = false;
       this.joinCode = '';
       this.render();
     }).catch((err) => {
@@ -2589,11 +2805,18 @@ class StashScreen {
 
   leaveParty() {
     this._clearNetHandlers();
+    // Drop public listing before tearing down the party peer.
+    if (OPEN_ROOMS_ENABLED) {
+      const dir = getOpenRoomsDirectory();
+      dir?.stopPublishing?.().catch?.(() => {});
+      teardownOpenRoomsDirectory();
+    }
     if (liveNet) liveNet.leave({ announce: true });
     clearNet();
     this.partyStatus = '';
     this.partyStarted = false;
     this.chatDraft = '';
+    this.roomPublic = defaultRoomPublic();
   }
 
   startPartyRaid() {
@@ -2606,6 +2829,7 @@ class StashScreen {
     this.setBiome(this.biome);
     this.partyStarted = true;
     net.locked = true;
+    this.syncOpenRoomListing();
     net.resetReadyFlags?.();
     const training = this.biome === 'training';
     const seed = randomSeed();

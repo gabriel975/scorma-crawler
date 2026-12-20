@@ -38,7 +38,8 @@ function makeCode() {
   return s;
 }
 
-function peerOptions() {
+/** Shared PeerJS ICE/TURN options (game peer + experimental directory peer). */
+export function peerOptions() {
   const q = new URLSearchParams(location.search);
   const opts = { debug: 0 };
   if (q.get('peerhost')) {
