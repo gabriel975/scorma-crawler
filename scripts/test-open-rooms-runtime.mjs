@@ -1,5 +1,6 @@
 /**
- * Playwright: Open Rooms panel + Public/Private toggle, zero console/page errors.
+ * Playwright: Open Rooms hidden by default; appears with Join Room; hides on Cancel;
+ * Public/Private toggle; zero console/page errors.
  */
 import { chromium } from 'playwright';
 import fs from 'fs';
@@ -52,13 +53,12 @@ function startPreview() {
     child.stderr.on('data', onData);
     child.on('error', reject);
     setTimeout(() => {
-      if (!ready) resolve(child); // try anyway
+      if (!ready) resolve(child);
     }, 8000);
   });
 }
 
 async function main() {
-  // Build first so preview serves the feature.
   console.log('building…');
   await new Promise((resolve, reject) => {
     const b = spawn('npx', ['vite', 'build'], { cwd: process.cwd(), stdio: 'inherit' });
@@ -79,60 +79,83 @@ async function main() {
   await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(1500);
 
-  // Enter lobby from title if needed.
   const body = await page.evaluate(() => document.body?.innerText || '');
   if (/START|NEW GAME|CONTINUE/i.test(body)) {
     await clickBtn(page, /^(START|CONTINUE|NEW GAME)$/i, 'start');
     await page.waitForTimeout(800);
   }
-  // Ensure Lobby tab.
   await clickBtn(page, /^Lobby$/i, 'lobby-tab');
   await page.waitForTimeout(600);
 
-  // Open Rooms panel should be visible when not in a party.
   const panel = page.locator('.open-rooms');
-  await panel.waitFor({ state: 'visible', timeout: 10000 });
-  const head = await page.locator('.open-rooms-head h3').innerText();
-  if (!/Open Rooms/i.test(head)) throw new Error('Open Rooms heading missing');
-  console.log('open-rooms panel ok');
+  // Default lobby: Open Rooms must be hidden.
+  if (await panel.isVisible().catch(() => false)) {
+    throw new Error('Open Rooms panel should be hidden by default');
+  }
+  console.log('hidden-by-default ok');
 
-  // Empty or fallback copy should not block Host / Join.
   const hostVisible = await page.getByRole('button', { name: /Host Room/i }).isVisible();
   const joinVisible = await page.getByRole('button', { name: /Join Room/i }).isVisible();
-  if (!hostVisible || !joinVisible) throw new Error('Host/Join by code missing beside Open Rooms');
+  if (!hostVisible || !joinVisible) throw new Error('Host/Join by code missing');
 
-  await page.screenshot({ path: path.join(OUT, 'open-rooms-panel.png') });
+  await page.screenshot({ path: path.join(OUT, 'open-rooms-default-hidden.png') });
 
-  // Host a room and toggle Public → Private.
+  // Join Room opens code UI + Open Rooms panel.
+  if (!(await clickBtn(page, /^Join Room$/i, 'join-room'))) throw new Error('Join Room not found');
+  await page.waitForTimeout(500);
+  await panel.waitFor({ state: 'visible', timeout: 10000 });
+  const head = await page.locator('.open-rooms-head h3').innerText();
+  if (!/Open Rooms/i.test(head)) throw new Error('Open Rooms heading missing after Join Room');
+  const codeBox = page.locator('input.field[placeholder="CODE"]');
+  await codeBox.waitFor({ state: 'visible', timeout: 5000 });
+  console.log('visible-with-join-room ok');
+
+  await page.screenshot({ path: path.join(OUT, 'open-rooms-join-open.png') });
+
+  // Cancel hides Open Rooms again.
+  if (!(await clickBtn(page, /^Cancel$/i, 'cancel-join'))) throw new Error('Cancel not found');
+  await page.waitForTimeout(400);
+  if (await panel.isVisible().catch(() => false)) {
+    throw new Error('Open Rooms panel should hide on Cancel');
+  }
+  console.log('hidden-on-cancel ok');
+
+  // Host a room: Private by default; toggle Private → Public → Private.
+  // Open Rooms panel stays hidden while hosting.
   if (!(await clickBtn(page, /^Host Room$/i, 'host'))) throw new Error('Host Room not found');
   await page.waitForTimeout(2500);
-  const publicBtn = page.locator('button.party-visibility');
-  await publicBtn.waitFor({ state: 'visible', timeout: 15000 });
-  let vis = ((await publicBtn.innerText()) || '').trim().toLowerCase();
-  if (vis !== 'public') throw new Error(`expected Public by default, got ${vis}`);
-  console.log('public-by-default ok');
+  if (await panel.isVisible().catch(() => false)) {
+    throw new Error('Open Rooms panel should stay hidden while hosting');
+  }
+  const visBtn = page.locator('button.party-visibility');
+  await visBtn.waitFor({ state: 'visible', timeout: 15000 });
+  let vis = ((await visBtn.innerText()) || '').trim().toLowerCase();
+  if (vis !== 'private') throw new Error(`expected Private by default, got ${vis}`);
+  console.log('private-by-default ok');
 
-  await publicBtn.click();
+  await visBtn.click();
   await page.waitForTimeout(400);
-  vis = ((await publicBtn.innerText()) || '').trim().toLowerCase();
-  if (vis !== 'private') throw new Error(`expected Private after toggle, got ${vis}`);
-  console.log('private toggle ok');
+  vis = ((await visBtn.innerText()) || '').trim().toLowerCase();
+  if (vis !== 'public') throw new Error(`expected Public after toggle, got ${vis}`);
+  console.log('toggle-to-public ok');
 
-  await publicBtn.click();
+  await visBtn.click();
   await page.waitForTimeout(400);
-  vis = ((await publicBtn.innerText()) || '').trim().toLowerCase();
-  if (vis !== 'public') throw new Error(`expected Public after toggle back, got ${vis}`);
+  vis = ((await visBtn.innerText()) || '').trim().toLowerCase();
+  if (vis !== 'private') throw new Error(`expected Private after toggle back, got ${vis}`);
+  console.log('toggle-back-to-private ok');
 
-  await page.screenshot({ path: path.join(OUT, 'open-rooms-hosted-public.png') });
+  await page.screenshot({ path: path.join(OUT, 'open-rooms-hosted-private.png') });
 
-  // Leave room — Open Rooms panel returns.
   if (await clickBtn(page, /^Close$/i, 'close-room')) {
-    // confirm modal
     await page.waitForTimeout(300);
     await clickBtn(page, /^Close room$/i, 'confirm-close');
     await page.waitForTimeout(800);
   }
-  await panel.waitFor({ state: 'visible', timeout: 10000 });
+  // Back on default lobby — still hidden until Join Room.
+  if (await panel.isVisible().catch(() => false)) {
+    throw new Error('Open Rooms should remain hidden after leaving party');
+  }
 
   const bad = errors.filter((e) => !isNoise(e));
   if (bad.length) {

@@ -490,9 +490,9 @@ export function isOpenRoomsEnabled() {
   return !!OPEN_ROOMS_ENABLED;
 }
 
-/** Default visibility for newly hosted rooms. */
+/** Default visibility for newly hosted rooms (Private until host opts into Open Rooms). */
 export function defaultRoomPublic() {
-  return true;
+  return false;
 }
 
 export function getOpenRoomsDirectory() {

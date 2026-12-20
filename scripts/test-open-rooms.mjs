@@ -31,15 +31,16 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   assert.ok(stash.includes('Open Rooms'), 'Open Rooms UI');
   assert.ok(stash.includes('roomPublic'), 'Public/Private toggle state');
   assert.ok(stash.includes('renderOpenRoomsPanel'), 'open rooms panel renderer');
+  assert.ok(stash.includes('setJoinOpen'), 'Join Room open/close helper');
   assert.ok(net.includes('export function peerOptions'), 'shared peerOptions export');
   // Manual room-code path must remain intact.
   assert.ok(net.includes('host(name, level'), 'manual host intact');
   assert.ok(net.includes('join(code, name'), 'manual join intact');
 }
 
-// --- Public by default ---
+// --- Private by default ---
 {
-  assert.strictEqual(defaultRoomPublic(), true, 'rooms public by default');
+  assert.strictEqual(defaultRoomPublic(), false, 'rooms private by default');
   assert.strictEqual(OPEN_ROOMS_ENABLED, true);
   assert.strictEqual(isOpenRoomsEnabled(), true);
 }
@@ -106,17 +107,21 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   assert.strictEqual(store.list(25001).map((r) => r.code).join(','), 'NEW01');
 }
 
-// --- Private toggle removes; Public re-registers ---
+// --- Private by default; Public opt-in registers; Private removes ---
 {
+  // Fresh host starts Private → not listed until toggled Public.
+  assert.strictEqual(defaultRoomPublic(), false);
   const store = createRoomStore();
+  assert.strictEqual(store.list(1).length, 0, 'private-by-default: nothing listed');
+  // Host toggles Private → Public → upsert
   store.upsert({ code: 'PUB01', hostName: 'P', map: 'mines', players: 1, locked: false }, 1);
-  assert.strictEqual(store.list(1).length, 1);
-  // Switching to Private → remove
+  assert.strictEqual(store.list(1).length, 1, 'public opt-in registers');
+  // Host toggles Public → Private → remove
   store.remove('PUB01');
-  assert.strictEqual(store.list(1).length, 0, 'private removes listing');
-  // Switching back to Public → upsert
-  store.upsert({ code: 'PUB01', hostName: 'P', map: 'mines', players: 1, locked: false }, 2);
-  assert.strictEqual(store.list(2).length, 1, 'public re-registers');
+  assert.strictEqual(store.list(2).length, 0, 'private removes listing');
+  // Toggle back to Public → re-register
+  store.upsert({ code: 'PUB01', hostName: 'P', map: 'mines', players: 1, locked: false }, 3);
+  assert.strictEqual(store.list(3).length, 1, 'public re-registers');
 }
 
 // --- locked / in-raid updates ---
@@ -156,8 +161,16 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   // Source-level: stash / directory must gate on OPEN_ROOMS_ENABLED.
   const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
   const dirSrc = fs.readFileSync('src/net/directory.js', 'utf8');
-  assert.ok(stash.includes('OPEN_ROOMS_ENABLED && !net'), 'panel only when enabled');
+  // Open Rooms panel is NOT on the default lobby — only while Join Room UI is open.
+  assert.ok(
+    /if \(this\.joinOpen && !net\)[\s\S]*?if \(OPEN_ROOMS_ENABLED\) topActions\.appendChild\(this\.renderOpenRoomsPanel\(\)\)/.test(stash),
+    'Open Rooms panel only inside Join Room UI',
+  );
+  assert.ok(!/if \(OPEN_ROOMS_ENABLED && !net\) topActions\.appendChild\(this\.renderOpenRoomsPanel\(\)\)/.test(stash),
+    'Open Rooms not shown on default lobby');
   assert.ok(stash.includes('OPEN_ROOMS_ENABLED && net.isHost'), 'visibility toggle gated');
+  assert.ok(/setJoinOpen\(false\)/.test(stash), 'Cancel/close stops Join + Open Rooms');
+  assert.ok(/if \(!this\.joinOpen \|\| liveNet\?\.connected\) return;/.test(stash), 'refresh gated on joinOpen');
   assert.ok(dirSrc.includes('if (!OPEN_ROOMS_ENABLED) return null'), 'getDirectory no-op when disabled');
   assert.ok(dirSrc.includes('enabled = OPEN_ROOMS_ENABLED'), 'syncPublicRoom respects enabled gate');
 }
