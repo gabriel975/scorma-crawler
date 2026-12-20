@@ -4,9 +4,54 @@ import { iconUrl } from '../gen/textures.js';
 
 // Hold-Q radial quick-use wheel. Built only from equipped Quick Use slots
 // (empty slots appear empty; bag/safe items never appear).
+export const WHEEL_SLOTS = 8;
+export const WHEEL_INNER = 52;
+export const WHEEL_OUTER = 140;
+export const WHEEL_ICON_R = 96;
+export const WHEEL_SIZE = 300;
+
+/**
+ * Hit-test in SVG/viewBox space (origin at wheel center, +y down).
+ * Returns slot index or -1. Matches the annular wedges drawn by Wheel.show.
+ */
+export function hitTestWheel(ux, uy, items, {
+  slots = WHEEL_SLOTS,
+  inner = WHEEL_INNER,
+  outer = WHEEL_OUTER,
+} = {}) {
+  const dist = Math.hypot(ux, uy);
+  if (dist < inner || dist > outer || !items.length) return -1;
+  let a = Math.atan2(uy, ux) + Math.PI / 2;
+  if (a < 0) a += Math.PI * 2;
+  let hot = Math.round((a / (Math.PI * 2)) * slots) % slots;
+  if (hot >= items.length || !items[hot]) return -1;
+  return hot;
+}
+
+/** Client/page → SVG user units via the wheel SVG's screen CTM (or rect fallback). */
+export function clientToWheelLocal(svg, el, clientX, clientY) {
+  const ctm = svg?.getScreenCTM?.();
+  if (ctm) {
+    try {
+      const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      return { x: pt.x, y: pt.y };
+    } catch (_) {
+      /* fall through */
+    }
+  }
+  const rect = el.getBoundingClientRect();
+  const scaleX = WHEEL_SIZE / Math.max(1e-6, rect.width);
+  const scaleY = WHEEL_SIZE / Math.max(1e-6, rect.height);
+  return {
+    x: (clientX - (rect.left + rect.width / 2)) * scaleX,
+    y: (clientY - (rect.top + rect.height / 2)) * scaleY,
+  };
+}
+
 export class Wheel {
   constructor() {
     this.el = null;
+    this.svg = null;
     this.items = [];
     this.hot = -1;
   }
@@ -18,18 +63,18 @@ export class Wheel {
   show(items) {
     this.hide();
     // Preserve empty slots (null); truncate to 8 wedges max.
-    this.items = items.slice(0, 8);
+    this.items = items.slice(0, WHEEL_SLOTS);
     this.hot = -1;
     const el = h('div.wheel');
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '-150 -150 300 300');
+    svg.setAttribute('viewBox', `${-WHEEL_SIZE / 2} ${-WHEEL_SIZE / 2} ${WHEEL_SIZE} ${WHEEL_SIZE}`);
     this.segs = [];
-    for (let i = 0; i < 8; i++) {
-      const a0 = ((i - 0.5) / 8) * Math.PI * 2 - Math.PI / 2;
-      const a1 = ((i + 0.5) / 8) * Math.PI * 2 - Math.PI / 2;
-      const R = 140;
-      const r = 52;
+    for (let i = 0; i < WHEEL_SLOTS; i++) {
+      const a0 = ((i - 0.5) / WHEEL_SLOTS) * Math.PI * 2 - Math.PI / 2;
+      const a1 = ((i + 0.5) / WHEEL_SLOTS) * Math.PI * 2 - Math.PI / 2;
+      const R = WHEEL_OUTER;
+      const r = WHEEL_INNER;
       const p = document.createElementNS(ns, 'path');
       const d = `M ${Math.cos(a0) * r} ${Math.sin(a0) * r} L ${Math.cos(a0) * R} ${Math.sin(a0) * R} A ${R} ${R} 0 0 1 ${Math.cos(a1) * R} ${Math.sin(a1) * R} L ${Math.cos(a1) * r} ${Math.sin(a1) * r} A ${r} ${r} 0 0 0 ${Math.cos(a0) * r} ${Math.sin(a0) * r} Z`;
       p.setAttribute('d', d);
@@ -40,9 +85,13 @@ export class Wheel {
       this.segs.push(p);
     }
     el.appendChild(svg);
+    this.svg = svg;
     this.items.forEach((it, i) => {
-      const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
-      const style = { left: `${150 + Math.cos(a) * 96}px`, top: `${150 + Math.sin(a) * 96}px` };
+      const a = (i / WHEEL_SLOTS) * Math.PI * 2 - Math.PI / 2;
+      const style = {
+        left: `${WHEEL_SIZE / 2 + Math.cos(a) * WHEEL_ICON_R}px`,
+        top: `${WHEEL_SIZE / 2 + Math.sin(a) * WHEEL_ICON_R}px`,
+      };
       if (!it) {
         el.appendChild(h('div.wi.empty', { style }, h('span.muted', '·')));
         return;
@@ -57,17 +106,15 @@ export class Wheel {
     this.el = el;
   }
 
-  // dx, dy: pointer offset from the screen center in CSS pixels.
-  update(dx, dy) {
+  /**
+   * Hover/selection from viewport client coordinates.
+   * Must be relative to the wheel's own on-screen geometry (not the Phaser canvas
+   * center) — letterboxing makes those diverge whenever the window aspect ≠ 16:9.
+   */
+  update(clientX, clientY) {
     if (!this.el) return;
-    const dist = Math.hypot(dx, dy);
-    let hot = -1;
-    if (dist > 28 && this.items.length) {
-      let a = Math.atan2(dy, dx) + Math.PI / 2;
-      if (a < 0) a += Math.PI * 2;
-      hot = Math.round((a / (Math.PI * 2)) * 8) % 8;
-      if (hot >= this.items.length || !this.items[hot]) hot = -1;
-    }
+    const local = clientToWheelLocal(this.svg, this.el, clientX, clientY);
+    const hot = hitTestWheel(local.x, local.y, this.items);
     if (hot !== this.hot) {
       this.hot = hot;
       this.segs.forEach((s, i) => s.classList.toggle('hot', i === hot));
@@ -83,6 +130,7 @@ export class Wheel {
       this.el.remove();
     }
     this.el = null;
+    this.svg = null;
     this.hot = -1;
     return sel;
   }
