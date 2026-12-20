@@ -20,7 +20,8 @@ import { createNodeIconElement } from '../data/skillTreeIcons.js';
 import {
   ensureSkillSave, nodeKind, kindLabel, costOf, spentOn, slotsAvailable, branchColor, branchName,
   neighborPrerequisiteNames, nodeEffectText, nodeMatchesQuery, tryUnlock, canRespecNode, tryRespecNode,
-  applyFullReset, equipActive, unequipSlot, keystoneIsOn, toggleKeystone, nodeHitRadius, respecCreditCost,
+  applyFullReset, equipActive, unequipSlot, keystoneIsOn, toggleKeystone, nodeHitRadius,
+  edgeEndpoints, respecCreditCost,
 } from './skillTreeLogic.js';
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../data/biomes.js';
@@ -1640,6 +1641,13 @@ class StashScreen {
       }, h('span.tree-swatch', { style: { background: info.color } }), info.name));
     }
     toolbar.appendChild(legend);
+    // State key: branch color = unlocked; outline = available; muted = locked.
+    const stateLegend = h('div.tree-state-legend', { 'aria-label': 'Node state legend' },
+      h('span.tree-state', h('span.tree-state-swatch.unlocked'), 'Unlocked'),
+      h('span.tree-state', h('span.tree-state-swatch.available'), 'Available'),
+      h('span.tree-state', h('span.tree-state-swatch.locked'), 'Locked'),
+    );
+    toolbar.appendChild(stateLegend);
     main.appendChild(toolbar);
 
     const svg = svgEl('svg', {
@@ -1648,19 +1656,24 @@ class StashScreen {
       preserveAspectRatio: 'xMidYMid meet',
     });
     const rootG = svgEl('g');
+    const edgesG = svgEl('g', { class: 'tree-edges' });
+    const nodesG = svgEl('g', { class: 'tree-nodes' });
     const applyCam = () => rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
     applyCam();
 
+    // Edges first (under nodes). Trim strokes to node rims so lines never paint over icons.
     for (const [a, b] of EDGES) {
       const na = NODES[a]; const nb = NODES[b];
       if (!na || !nb) continue;
       const hidden = (branchFilter && na.branch && na.branch !== branchFilter && nb.branch && nb.branch !== branchFilter);
+      const ep = edgeEndpoints(na, nb);
       const l = svgEl('line', {
-        x1: na.x, y1: na.y, x2: nb.x, y2: nb.y,
+        x1: ep.x1, y1: ep.y1, x2: ep.x2, y2: ep.y2,
         class: 'edge' + (active.includes(a) && active.includes(b) ? ' lit' : '') + (hidden ? ' dim' : ''),
       });
-      rootG.appendChild(l);
+      edgesG.appendChild(l);
     }
+    rootG.appendChild(edgesG);
 
     for (const n of Object.values(NODES)) {
       const g = svgEl('g');
@@ -1683,41 +1696,64 @@ class StashScreen {
       g.setAttribute('class', cls);
       g.setAttribute('data-node', n.id);
       g.setAttribute('data-kind', kind);
+      g.setAttribute('data-state', isActive ? 'unlocked' : avail ? 'available' : 'locked');
 
       const col = branchColor(n);
       const hitR = nodeHitRadius(n);
       const hit = svgEl('circle', { class: 'node-hit', cx: n.x, cy: n.y, r: hitR, fill: 'transparent' });
       g.appendChild(hit);
 
-      const fill = isActive ? col : avail ? '#2a2634' : '#15131b';
-      const stroke = isActive ? '#fff' : avail ? col : '#3a3546';
+      // Unlocked = full branch fill + bright rim.
+      // Available = dark fill + bright branch outline (immediately unlockable).
+      // Locked = dim fill + muted rim (branch tint kept very subtle so the web still reads).
+      const fill = isActive ? col : avail ? '#241f30' : '#121018';
+      const stroke = isActive ? '#fff' : avail ? col : '#2e2a38';
+      const strokeW = isActive ? 2.4 : avail ? 2.4 : 1.6;
       if (kind === 'core') {
         g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 16, fill: '#ffd35a', stroke: '#fff6c8', 'stroke-width': 2.4 }));
       } else if (kind === 'stat') {
-        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 10, fill, stroke, 'stroke-width': 2 }));
+        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 10, fill, stroke, 'stroke-width': strokeW }));
       } else if (kind === 'active') {
         const r = 12;
         const pts = `${n.x},${n.y - r} ${n.x + r},${n.y} ${n.x},${n.y + r} ${n.x - r},${n.y}`;
-        g.appendChild(svgEl('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': 2 }));
-        g.appendChild(svgEl('polygon', { class: 'node-ring', points: `${n.x},${n.y - r - 3} ${n.x + r + 3},${n.y} ${n.x},${n.y + r + 3} ${n.x - r - 3},${n.y}`, fill: 'none', stroke: col, 'stroke-width': 1.2 }));
+        g.appendChild(svgEl('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': strokeW }));
+        g.appendChild(svgEl('polygon', {
+          class: 'node-ring',
+          points: `${n.x},${n.y - r - 3} ${n.x + r + 3},${n.y} ${n.x},${n.y + r + 3} ${n.x - r - 3},${n.y}`,
+          fill: 'none', stroke: isActive || avail ? col : '#3a3546', 'stroke-width': 1.2,
+          'stroke-opacity': isActive || avail ? 1 : 0.45,
+        }));
       } else if (kind === 'keystone') {
-        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 12, fill, stroke, 'stroke-width': 2 }));
-        g.appendChild(svgEl('circle', { class: 'node-ring', cx: n.x, cy: n.y, r: 15.5, fill: 'none', stroke: col, 'stroke-width': 1.6 }));
+        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 12, fill, stroke, 'stroke-width': strokeW }));
+        g.appendChild(svgEl('circle', {
+          class: 'node-ring', cx: n.x, cy: n.y, r: 15.5, fill: 'none',
+          stroke: isActive || avail ? col : '#3a3546', 'stroke-width': 1.6,
+          'stroke-opacity': isActive || avail ? 1 : 0.45,
+        }));
       } else if (kind === 'slot') {
-        g.appendChild(svgEl('rect', { class: 'node-shape', x: n.x - 11, y: n.y - 11, width: 22, height: 22, fill, stroke, 'stroke-width': 2 }));
-        g.appendChild(svgEl('path', { class: 'node-ring', d: `M${n.x - 6},${n.y} H${n.x + 6} M${n.x},${n.y - 6} V${n.y + 6}`, fill: 'none', stroke: col, 'stroke-width': 1.6 }));
+        g.appendChild(svgEl('rect', { class: 'node-shape', x: n.x - 11, y: n.y - 11, width: 22, height: 22, fill, stroke, 'stroke-width': strokeW }));
+        g.appendChild(svgEl('path', {
+          class: 'node-ring',
+          d: `M${n.x - 6},${n.y} H${n.x + 6} M${n.x},${n.y - 6} V${n.y + 6}`,
+          fill: 'none', stroke: isActive || avail ? col : '#3a3546', 'stroke-width': 1.6,
+          'stroke-opacity': isActive || avail ? 1 : 0.45,
+        }));
       }
 
       try {
-        const iconColor = isActive ? '#1a1408' : avail ? col : '#8d899c';
+        // Locked icons stay readable (light gray) but clearly dimmer than available branch color.
+        const iconColor = isActive ? '#1a1408' : avail ? col : '#a8a4b8';
         const iconBg = isActive ? col : '#1a1622';
-        const icon = createNodeIconElement(n, { color: iconColor, bg: iconBg, size: kind === 'core' ? 18 : 14 });
+        const size = kind === 'core' ? 18 : kind === 'keystone' || kind === 'active' || kind === 'slot' ? 15 : 13;
+        const icon = createNodeIconElement(n, { color: iconColor, bg: iconBg, size });
         if (icon && icon.setAttribute) {
-          const size = kind === 'core' ? 18 : 14;
           icon.setAttribute('x', String(n.x - size / 2));
           icon.setAttribute('y', String(n.y - size / 2));
+          icon.setAttribute('width', String(size));
+          icon.setAttribute('height', String(size));
           icon.setAttribute('class', 'node-icon');
-          icon.style.pointerEvents = 'none';
+          icon.setAttribute('overflow', 'visible');
+          icon.setAttribute('pointer-events', 'none');
           g.appendChild(icon);
         }
       } catch (_) { /* fallback shapes already drawn */ }
@@ -1728,8 +1764,9 @@ class StashScreen {
           fill: 'none', stroke: '#fff', 'stroke-dasharray': '3 2',
         }));
       }
-      rootG.appendChild(g);
+      nodesG.appendChild(g);
     }
+    rootG.appendChild(nodesG);
     svg.appendChild(rootG);
     main.appendChild(svg);
     const tip = h('div.tree-tip', { hidden: true });

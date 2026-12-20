@@ -305,3 +305,38 @@ export function nodeHitRadius(node) {
   if (k === 'keystone' || k === 'active' || k === 'slot') return 14;
   return 11;
 }
+
+/** Visual radius of the node shape (for edge trimming / clearance audits). */
+export function nodeDrawRadius(node) {
+  const k = nodeKind(node);
+  if (k === 'core') return 16;
+  if (k === 'keystone' || k === 'active') return 12;
+  if (k === 'slot') return 11;
+  return 10;
+}
+
+/**
+ * Shorten a center-to-center edge so the stroke stops at each node's rim
+ * instead of painting through the circle/diamond/square.
+ */
+export function edgeEndpoints(na, nb, gap = 1.5) {
+  const dx = nb.x - na.x;
+  const dy = nb.y - na.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const ra = nodeDrawRadius(na) + gap;
+  const rb = nodeDrawRadius(nb) + gap;
+  if (ra + rb >= len) {
+    // Degenerate: keep a tiny mid segment so the link still reads.
+    const mx = (na.x + nb.x) / 2;
+    const my = (na.y + nb.y) / 2;
+    return { x1: mx - ux * 2, y1: my - uy * 2, x2: mx + ux * 2, y2: my + uy * 2 };
+  }
+  return {
+    x1: na.x + ux * ra,
+    y1: na.y + uy * ra,
+    x2: nb.x - ux * rb,
+    y2: nb.y - uy * rb,
+  };
+}
