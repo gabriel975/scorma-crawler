@@ -14,6 +14,8 @@ const result = fs.readFileSync('src/ui/result.js', 'utf8');
 
 assert.ok(stash.includes("['lobby', 'Lobby']"), 'Lobby nav tab');
 assert.ok(stash.includes("['quests', 'Quests']"), 'Quests nav tab');
+assert.ok(stash.includes("['attributes', 'Skills']"), 'Skills nav tab');
+assert.ok(!stash.includes("['attributes', 'Skill Tree']"), 'Skill Tree tab label renamed to Skills');
 assert.ok(stash.includes('top-nav'), 'centered top nav');
 assert.ok(!stash.includes('side-tabs'), 'side tabs removed');
 assert.ok(!stash.includes("showHelp()"), 'How to Play removed from top bar');

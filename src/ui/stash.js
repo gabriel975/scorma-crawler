@@ -12,7 +12,16 @@ import {
 } from '../systems/modUi.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
-import { NODES, EDGES, BRANCHES, canUnlock, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
+import {
+  NODES, EDGES, BRANCHES, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds,
+  spentPoints, canUnlock, SLOT_NODES,
+} from '../data/attributes.js';
+import { createNodeIconElement } from '../data/skillTreeIcons.js';
+import {
+  ensureSkillSave, nodeKind, kindLabel, costOf, spentOn, slotsAvailable, branchColor, branchName,
+  neighborPrerequisiteNames, nodeEffectText, nodeMatchesQuery, tryUnlock, canRespecNode, tryRespecNode,
+  applyFullReset, equipActive, unequipSlot, keystoneIsOn, toggleKeystone, nodeHitRadius, respecCreditCost,
+} from './skillTreeLogic.js';
 import { LORE } from '../data/lore.js';
 import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX, OPEN_ROOMS_ENABLED } from '../config.js';
@@ -44,7 +53,7 @@ const NAV_TABS = [
   ['loadout', 'Stash'],
   ['trader', 'Trader'],
   ['crafting', 'Crafting'],
-  ['attributes', 'Skill Tree'],
+  ['attributes', 'Skills'],
   ['journal', 'Journal'],
   ['quests', 'Quests'],
 ];
@@ -88,7 +97,12 @@ class StashScreen {
     this.selectedRecipe = null;
     this.selectedNode = 'core';
     this.journalSel = { kind: 'lore', id: LORE[0]?.id || null };
-    this.treeCam = null; // { x, y, z } — set on first Skill Tree render
+    this.treeCam = null; // { x, y, z } — set on first Skills render
+    this.treeSearch = '';
+    this.treeBranchFilter = null;
+    this.treeSearchFocus = false;
+    this.treeSearchCaret = 0;
+    ensureSkillSave(this.d);
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
     // Preserve last selected map across raid → lobby remounts (and page reloads).
     this.biome = resolveDeployMapId(this.d.selectedMap);
@@ -122,7 +136,7 @@ class StashScreen {
 
   makeInventory() {
     const stats = computeStats(this.d, null);
-    const inv = new Inventory(this.d.loadout, { slots: stats.slots, weight: stats.weight });
+    const inv = new Inventory(this.d.loadout, { slots: stats.slots, weight: stats.weight, ammoWeight: stats.ammoWeight });
     // bonus slots depend on attributes only
     return inv;
   }
@@ -1064,7 +1078,7 @@ class StashScreen {
       if (item.loaner || item.id === CROWBAR_ID || d.fixed) {
         actions.appendChild(h('div.small.muted', 'Not sellable'));
       } else {
-        const price = Math.floor(value * 0.5);
+        const price = Math.floor(value * this.sellRate());
         actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
         if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
       }
@@ -1447,7 +1461,7 @@ class StashScreen {
     }
 
     side.appendChild(h('h2', 'Sell from stash'));
-    side.appendChild(h('div.small.muted', 'Trader pays 50% of value. Loaner gear is worthless.'));
+    side.appendChild(h('div.small.muted', `Trader pays ${Math.round(this.sellRate() * 100)}% of value. Loaner gear is worthless.`));
     side.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
     const filtered = this.sortedStash(this.sellFilter);
     const grid = h('div.grid.mt');
@@ -1458,11 +1472,16 @@ class StashScreen {
     side.appendChild(this.renderDetail(sel && sel.where === 'stash' ? sel : null, 'trader'));
   }
 
+  sellRate() {
+    const st = computeStats(this.d, this.inv);
+    return st.sellPriceBonus != null ? st.sellPriceBonus : 0.5;
+  }
+
   sell(item, qty) {
     if (item.loaner) { toast('Cannot sell loaner gear'); return; }
     if (item.id === CROWBAR_ID || ITEMS[item.id]?.fixed) { toast('Cannot sell'); return; }
     const unit = itemValue({ ...item, qty: 1 });
-    const total = Math.floor(unit * 0.5 * qty);
+    const total = Math.floor(unit * this.sellRate() * qty);
     if (item.qty <= qty) this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     else item.qty -= qty;
     this.d.credits += total;
@@ -1551,59 +1570,163 @@ class StashScreen {
 
   // ------------------------------------------------------------ Attributes
   renderAttributes(body) {
-    body.style.gridTemplateColumns = '1fr 320px';
+    ensureSkillSave(this.d);
+    body.classList.add('tree-body');
+    body.style.gridTemplateColumns = '1fr 340px';
     const main = h('div.tree-stage');
-    const side = h('div.stash-side', { 'data-scroll': 'tree-side' });
+    const side = h('div.stash-side.tree-panel', { 'data-scroll': 'tree-side' });
     body.append(main, side);
     const active = this.d.attrNodes;
     const bounds = treeBounds();
     const pad = 80;
     const worldW = Math.max(bounds.width + pad * 2, 400);
     const worldH = Math.max(bounds.height + pad * 2, 400);
+    const ns = 'http://www.w3.org/2000/svg';
+    const query = this.treeSearch || '';
+    const branchFilter = this.treeBranchFilter;
 
-    if (!this.treeCam) {
-      // Canvas is icon-only; start near Core, wheel-zoom out for the full tree.
-      this.treeCam = { x: 0, y: 0, z: 2.15 };
-    }
+    const svgEl = (name, attrs = {}) => {
+      const el = document.createElementNS(ns, name);
+      for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, String(v));
+      return el;
+    };
+
+    const fitCam = () => {
+      const z = Math.min(
+        worldW / Math.max(1, bounds.width + 96),
+        worldH / Math.max(1, bounds.height + 96),
+        1.35,
+      );
+      const cx = (bounds.minX + bounds.maxX) / 2;
+      const cy = (bounds.minY + bounds.maxY) / 2;
+      const zz = Math.max(0.22, z);
+      return { x: -cx * zz, y: -cy * zz, z: zz };
+    };
+
+    if (!this.treeCam) this.treeCam = fitCam();
     const cam = this.treeCam;
 
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('class', 'tree-svg');
-    svg.setAttribute('viewBox', `${-worldW / 2} ${-worldH / 2} ${worldW} ${worldH}`);
-    // meet + letterboxing — hit tests MUST use CTM, not raw CSS rect mapping.
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    const rootG = document.createElementNS(ns, 'g');
-    rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+    const toolbar = h('div.tree-toolbar');
+    const search = h('input.tree-search.field.normal', {
+      type: 'search',
+      placeholder: 'Search nodes',
+      value: query,
+      onInput: (e) => {
+        this.treeSearch = e.target.value;
+        this.treeSearchFocus = true;
+        this.treeSearchCaret = e.target.selectionStart || 0;
+        this.render();
+      },
+    });
+    toolbar.append(
+      search,
+      btn('Fit All', () => { this.treeCam = fitCam(); this.render(); }, 'small'),
+    );
+    const legend = h('div.tree-legend');
+    legend.appendChild(h('button.tree-legend-item', {
+      type: 'button',
+      cls: !branchFilter ? 'on' : '',
+      onClick: () => { this.treeBranchFilter = null; this.render(); },
+    }, 'All'));
+    for (const [id, info] of Object.entries(BRANCHES)) {
+      legend.appendChild(h('button.tree-legend-item', {
+        type: 'button',
+        cls: branchFilter === id ? 'on' : '',
+        style: { '--branch': info.color },
+        onClick: () => {
+          this.treeBranchFilter = this.treeBranchFilter === id ? null : id;
+          this.render();
+        },
+      }, h('span.tree-swatch', { style: { background: info.color } }), info.name));
+    }
+    toolbar.appendChild(legend);
+    main.appendChild(toolbar);
 
-    // No branch titles or node labels on the canvas — detail panel (+ hover tip) carries names.
+    const svg = svgEl('svg', {
+      class: 'tree-svg',
+      viewBox: `${-worldW / 2} ${-worldH / 2} ${worldW} ${worldH}`,
+      preserveAspectRatio: 'xMidYMid meet',
+    });
+    const rootG = svgEl('g');
+    const applyCam = () => rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+    applyCam();
+
     for (const [a, b] of EDGES) {
       const na = NODES[a]; const nb = NODES[b];
       if (!na || !nb) continue;
-      const l = document.createElementNS(ns, 'line');
-      l.setAttribute('x1', na.x); l.setAttribute('y1', na.y);
-      l.setAttribute('x2', nb.x); l.setAttribute('y2', nb.y);
-      l.setAttribute('class', 'edge' + (active.includes(a) && active.includes(b) ? ' lit' : ''));
+      const hidden = (branchFilter && na.branch && na.branch !== branchFilter && nb.branch && nb.branch !== branchFilter);
+      const l = svgEl('line', {
+        x1: na.x, y1: na.y, x2: nb.x, y2: nb.y,
+        class: 'edge' + (active.includes(a) && active.includes(b) ? ' lit' : '') + (hidden ? ' dim' : ''),
+      });
       rootG.appendChild(l);
     }
+
     for (const n of Object.values(NODES)) {
-      const g = document.createElementNS(ns, 'g');
+      const g = svgEl('g');
       const isActive = active.includes(n.id);
       const avail = canUnlock(n.id, active);
-      g.setAttribute('class', `node ${isActive ? 'active' : avail ? 'available' : 'locked'}${n.key ? ' key' : ''}`);
+      const kind = nodeKind(n);
+      const off = kind === 'keystone' && isActive && !keystoneIsOn(this.d, n.id);
+      const match = nodeMatchesQuery(n, query);
+      const filtered = branchFilter && n.branch && n.branch !== branchFilter && n.id !== 'core';
+      const cls = [
+        'node',
+        `kind-${kind}`,
+        isActive ? 'active' : avail ? 'available' : 'locked',
+        off ? 'keystone-off' : '',
+        this.selectedNode === n.id ? 'selected' : '',
+        query && match ? 'search-hit' : '',
+        query && !match ? 'search-miss' : '',
+        filtered ? 'filtered' : '',
+      ].filter(Boolean).join(' ');
+      g.setAttribute('class', cls);
       g.setAttribute('data-node', n.id);
-      const c = document.createElementNS(ns, 'circle');
-      c.setAttribute('cx', n.x); c.setAttribute('cy', n.y);
-      c.setAttribute('r', n.id === 'core' ? 12 : n.key ? 9 : 7);
-      const col = n.branch ? BRANCHES[n.branch].color : '#ffd35a';
-      c.setAttribute('stroke', isActive ? '#fff' : avail ? col : '#3a3546');
-      if (n.mix) c.setAttribute('stroke-dasharray', '3 2');
-      g.appendChild(c);
+      g.setAttribute('data-kind', kind);
+
+      const col = branchColor(n);
+      const hitR = nodeHitRadius(n);
+      const hit = svgEl('circle', { class: 'node-hit', cx: n.x, cy: n.y, r: hitR, fill: 'transparent' });
+      g.appendChild(hit);
+
+      const fill = isActive ? col : avail ? '#2a2634' : '#15131b';
+      const stroke = isActive ? '#fff' : avail ? col : '#3a3546';
+      if (kind === 'core') {
+        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 16, fill: '#ffd35a', stroke: '#fff6c8', 'stroke-width': 2.4 }));
+      } else if (kind === 'stat') {
+        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 10, fill, stroke, 'stroke-width': 2 }));
+      } else if (kind === 'active') {
+        const r = 12;
+        const pts = `${n.x},${n.y - r} ${n.x + r},${n.y} ${n.x},${n.y + r} ${n.x - r},${n.y}`;
+        g.appendChild(svgEl('polygon', { class: 'node-shape', points: pts, fill, stroke, 'stroke-width': 2 }));
+        g.appendChild(svgEl('polygon', { class: 'node-ring', points: `${n.x},${n.y - r - 3} ${n.x + r + 3},${n.y} ${n.x},${n.y + r + 3} ${n.x - r - 3},${n.y}`, fill: 'none', stroke: col, 'stroke-width': 1.2 }));
+      } else if (kind === 'keystone') {
+        g.appendChild(svgEl('circle', { class: 'node-shape', cx: n.x, cy: n.y, r: 12, fill, stroke, 'stroke-width': 2 }));
+        g.appendChild(svgEl('circle', { class: 'node-ring', cx: n.x, cy: n.y, r: 15.5, fill: 'none', stroke: col, 'stroke-width': 1.6 }));
+      } else if (kind === 'slot') {
+        g.appendChild(svgEl('rect', { class: 'node-shape', x: n.x - 11, y: n.y - 11, width: 22, height: 22, fill, stroke, 'stroke-width': 2 }));
+        g.appendChild(svgEl('path', { class: 'node-ring', d: `M${n.x - 6},${n.y} H${n.x + 6} M${n.x},${n.y - 6} V${n.y + 6}`, fill: 'none', stroke: col, 'stroke-width': 1.6 }));
+      }
+
+      try {
+        const iconColor = isActive ? '#1a1408' : avail ? col : '#8d899c';
+        const iconBg = isActive ? col : '#1a1622';
+        const icon = createNodeIconElement(n, { color: iconColor, bg: iconBg, size: kind === 'core' ? 18 : 14 });
+        if (icon && icon.setAttribute) {
+          const size = kind === 'core' ? 18 : 14;
+          icon.setAttribute('x', String(n.x - size / 2));
+          icon.setAttribute('y', String(n.y - size / 2));
+          icon.setAttribute('class', 'node-icon');
+          icon.style.pointerEvents = 'none';
+          g.appendChild(icon);
+        }
+      } catch (_) { /* fallback shapes already drawn */ }
+
       if (this.selectedNode === n.id) {
-        const sel = document.createElementNS(ns, 'circle');
-        sel.setAttribute('cx', n.x); sel.setAttribute('cy', n.y); sel.setAttribute('r', 14);
-        sel.setAttribute('fill', 'none'); sel.setAttribute('stroke', '#fff'); sel.setAttribute('stroke-dasharray', '3 2');
-        g.appendChild(sel);
+        g.appendChild(svgEl('circle', {
+          class: 'node-select', cx: n.x, cy: n.y, r: hitR + 3,
+          fill: 'none', stroke: '#fff', 'stroke-dasharray': '3 2',
+        }));
       }
       rootG.appendChild(g);
     }
@@ -1612,30 +1735,28 @@ class StashScreen {
     const tip = h('div.tree-tip', { hidden: true });
     main.appendChild(tip);
 
-    // Pan (drag) + zoom (wheel). Mouseup with under ~5px movement counts as a node click.
+    const fillTip = (n) => {
+      tip.replaceChildren();
+      const cost = costOf(n);
+      tip.appendChild(h('div.tree-tip-name', n.name || nodeStatLabel(n)));
+      tip.appendChild(h('div.tree-tip-meta', `${kindLabel(n)} · ${cost} pt${cost === 1 ? '' : 's'}`));
+      const effect = nodeEffectText(n);
+      if (effect) tip.appendChild(h('div.tree-tip-effect', effect));
+    };
+
     let dragging = false;
     let moved = false;
     let lastX = 0; let lastY = 0;
     let startX = 0; let startY = 0;
-    // Screen → SVG viewBox user units (accounts for meet letterboxing / DPR).
     const clientToUser = (clientX, clientY) => {
       const ctm = svg.getScreenCTM();
       if (!ctm) return null;
-      try {
-        return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
-      } catch (_) {
-        return null;
-      }
+      try { return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse()); } catch (_) { return null; }
     };
-    // Screen → node/world space (includes pan/zoom on rootG).
     const clientToWorld = (clientX, clientY) => {
       const ctm = rootG.getScreenCTM();
       if (!ctm) return null;
-      try {
-        return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
-      } catch (_) {
-        return null;
-      }
+      try { return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse()); } catch (_) { return null; }
     };
     const hitNode = (clientX, clientY) => {
       const w = clientToWorld(clientX, clientY);
@@ -1643,7 +1764,7 @@ class StashScreen {
       let best = null;
       let bestD = Infinity;
       for (const n of Object.values(NODES)) {
-        const r = (n.id === 'core' ? 12 : n.key ? 9 : 7) + 6;
+        const r = nodeHitRadius(n);
         const d = Math.hypot(n.x - w.x, n.y - w.y);
         if (d <= r && d < bestD) { best = n; bestD = d; }
       }
@@ -1669,19 +1790,20 @@ class StashScreen {
           if (prev && next) {
             cam.x += next.x - prev.x;
             cam.y += next.y - prev.y;
-            rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+            applyCam();
           }
         }
         return;
       }
       const n = hitNode(e.clientX, e.clientY);
       if (!n) { tip.hidden = true; return; }
-      const label = n.name || nodeStatLabel(n);
-      tip.textContent = label;
+      fillTip(n);
       tip.hidden = false;
       const mainRect = main.getBoundingClientRect();
-      tip.style.left = `${Math.min(mainRect.width - 8, Math.max(8, e.clientX - mainRect.left + 12))}px`;
-      tip.style.top = `${Math.min(mainRect.height - 8, Math.max(8, e.clientY - mainRect.top + 12))}px`;
+      const left = Math.round(Math.min(mainRect.width - 220, Math.max(8, e.clientX - mainRect.left + 14)));
+      const top = Math.round(Math.min(mainRect.height - 72, Math.max(8, e.clientY - mainRect.top + 14)));
+      tip.style.left = `${left}px`;
+      tip.style.top = `${top}px`;
     });
     svg.addEventListener('pointerleave', () => { tip.hidden = true; });
     const endDrag = (e) => {
@@ -1701,41 +1823,128 @@ class StashScreen {
       e.preventDefault();
       const u = clientToUser(e.clientX, e.clientY);
       if (!u) return;
-      // user = world * z + cam
       const wx = (u.x - cam.x) / cam.z;
       const wy = (u.y - cam.y) / cam.z;
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      cam.z = Math.min(2.8, Math.max(0.35, cam.z * factor));
+      cam.z = Math.min(2.8, Math.max(0.22, cam.z * factor));
       cam.x = u.x - wx * cam.z;
       cam.y = u.y - wy * cam.z;
-      rootG.setAttribute('transform', `translate(${cam.x}, ${cam.y}) scale(${cam.z})`);
+      applyCam();
     }, { passive: false });
 
+    this.renderTreePanel(side, active);
+
+    if (this.treeSearchFocus) {
+      this.treeSearchFocus = false;
+      requestAnimationFrame(() => {
+        const el = this.root?.querySelector('.tree-search');
+        if (!el) return;
+        el.focus();
+        try { el.setSelectionRange(this.treeSearchCaret, this.treeSearchCaret); } catch (_) { /* ignore */ }
+      });
+    }
+  }
+
+  renderTreePanel(side, active) {
     side.appendChild(h('h2', `Level ${this.d.level}`));
     side.appendChild(h('div.gold', `${this.d.attrPoints} pt${this.d.attrPoints === 1 ? '' : 's'}`));
+    side.appendChild(h('div.small.muted', `Spent ${spentOn(active)} · Slots ${slotsAvailable(active)}`));
     const need = xpForLevel(this.d.level);
     side.appendChild(h('div.bar.mana', { style: { marginBottom: '6px' } }, h('div.fill', { style: { width: `${Math.min(100, (this.d.xp / need) * 100)}%` } }), h('span.txt', `XP ${this.d.xp} / ${need}`)));
+
     const n = this.selectedNode ? NODES[this.selectedNode] : null;
     if (n) {
       const isActive = active.includes(n.id);
       const avail = canUnlock(n.id, active);
-      const det = h('div.detail');
-      det.appendChild(h('div.name', { style: { color: n.branch ? BRANCHES[n.branch].color : '#ffd35a' } }, n.name || nodeStatLabel(n)));
-      det.appendChild(h('div.small.muted', nodeStatLabel(n)));
+      const kind = nodeKind(n);
+      const cost = costOf(n);
+      const det = h('div.detail.tree-detail');
+      det.appendChild(h('div.name', { style: { color: branchColor(n) } }, n.name || nodeStatLabel(n)));
+      det.appendChild(h('div.small.muted', `${kindLabel(n)} · ${branchName(n)}${n.tier ? ` · ${n.tier}` : ''}`));
+      const effect = nodeEffectText(n);
+      if (effect) det.appendChild(h('div.stat', h('span', effect)));
       for (const line of describeStats(n.stats || {})) det.appendChild(h('div.stat', h('span', line)));
-      if (!isActive && n.id !== 'core') det.appendChild(h('div.small.mt', 'Cost: 1 pt'));
-      det.appendChild(h('div.actions', isActive ? h('span.green.small', 'Active') : avail ? btn(this.d.attrPoints > 0 ? 'Unlock' : 'No points', () => {
-        if (this.d.attrPoints <= 0) { sfx.play('deny'); return; }
-        this.d.attrPoints--;
-        this.d.attrNodes.push(n.id);
-        sfx.play('unlock');
-        save.commit();
-        this.inv = this.makeInventory();
-        this.normalize();
-        this.render();
-      }, 'primary') : h('span.muted.small', 'Needs an active neighbor')));
+      if (!isActive && n.id !== 'core') det.appendChild(h('div.small.mt', `Cost: ${cost} pt${cost === 1 ? '' : 's'}`));
+
+      if (n.id !== 'core') {
+        const prereq = neighborPrerequisiteNames(n.id, active);
+        det.appendChild(h('h3.mt', 'Prerequisites'));
+        if (!prereq.length) det.appendChild(h('div.muted.small', 'No linked neighbors.'));
+        else {
+          det.appendChild(h('div.small.muted', 'Unlock any one connected neighbor:'));
+          const list = h('ul.tree-prereq');
+          for (const p of prereq) {
+            list.appendChild(h('li', { cls: p.unlocked ? 'ok' : '' }, `${p.name}${p.unlocked ? ' ✓' : ''}`));
+          }
+          det.appendChild(list);
+        }
+        const needSpent = n.requireSpent ?? SLOT_NODES?.[n.id]?.requireSpent;
+        if (needSpent != null) {
+          const spent = spentOn(active);
+          det.appendChild(h('div.small', { cls: spent >= needSpent ? 'green' : 'muted' }, `Requires ${needSpent} points spent (now ${spent}).`));
+        }
+      }
+
+      const actions = h('div.actions.tree-actions');
+      if (isActive) {
+        actions.appendChild(h('span.green.small', kind === 'core' ? 'Core' : 'Unlocked'));
+        if (kind !== 'core' && canRespecNode(this.d, n.id)) {
+          actions.appendChild(btn(`Respec (${respecCreditCost()})`, () => this.respecSkillNode(n.id), 'small'));
+        } else if (kind !== 'core') {
+          actions.appendChild(h('span.muted.small', 'Cannot respec: other nodes depend on this.'));
+        }
+      } else if (avail) {
+        const canPay = this.d.attrPoints >= cost;
+        actions.appendChild(btn(canPay ? `Unlock (${cost})` : `Need ${cost} pt${cost === 1 ? '' : 's'}`, () => this.unlockSkillNode(n.id), canPay ? 'primary' : ''));
+      } else {
+        const needSpent = n.requireSpent ?? SLOT_NODES?.[n.id]?.requireSpent;
+        if (needSpent != null && spentOn(active) < needSpent) {
+          actions.appendChild(h('span.muted.small', `Needs ${needSpent} points spent`));
+        } else {
+          actions.appendChild(h('span.muted.small', 'Needs an unlocked neighbor'));
+        }
+      }
+      det.appendChild(actions);
+
+      if (isActive && kind === 'active') {
+        const slots = slotsAvailable(active);
+        det.appendChild(h('h3.mt', 'Equip'));
+        const row = h('div.tree-equip');
+        for (let i = 0; i < slots; i++) {
+          const equipped = this.d.abilityLoadout[i] === n.id;
+          row.appendChild(btn(equipped ? `Slot ${i + 1} ✓` : `Slot ${i + 1}`, () => {
+            const res = equipped ? unequipSlot(this.d, i) : equipActive(this.d, n.id, i);
+            if (!res.ok) { sfx.play('deny'); return; }
+            save.commit();
+            sfx.play('ui');
+            this.render();
+          }, equipped ? 'small primary' : 'small'));
+        }
+        det.appendChild(row);
+      }
+
+      if (isActive && kind === 'keystone') {
+        const on = keystoneIsOn(this.d, n.id);
+        det.appendChild(h('div.mt', btn(on ? 'Keystone: On' : 'Keystone: Off', () => {
+          toggleKeystone(this.d, n.id, !on);
+          save.commit();
+          sfx.play('ui');
+          this.render();
+        }, on ? 'small primary tree-keystone-toggle' : 'small tree-keystone-toggle')));
+      }
+
       side.appendChild(det);
     }
+
+    side.appendChild(h('h3.mt', 'Ability slots'));
+    const slotN = slotsAvailable(active);
+    for (let i = 0; i < 3; i++) {
+      const id = this.d.abilityLoadout[i];
+      const locked = i >= slotN;
+      const label = locked ? `Slot ${i + 1}: locked` : `Slot ${i + 1}: ${id && NODES[id] ? NODES[id].name : 'empty'}`;
+      side.appendChild(h('div.small', { cls: locked ? 'muted' : '' }, label));
+    }
+
     side.appendChild(h('h3.mt', 'Totals'));
     const totals = sumStats(active);
     const tl = h('div');
@@ -1750,14 +1959,48 @@ class StashScreen {
     )));
   }
 
+  unlockSkillNode(id) {
+    const res = tryUnlock(this.d, id);
+    if (!res.ok) {
+      sfx.play('deny');
+      if (res.reason === 'points') toast(`Need ${res.cost} points`);
+      else if (res.reason === 'spent') toast(`Need ${res.need} points spent`);
+      else toast('Cannot unlock');
+      return;
+    }
+    sfx.play('unlock');
+    save.commit();
+    this.inv = this.makeInventory();
+    this.normalize();
+    this.render();
+  }
+
+  respecSkillNode(id) {
+    const n = NODES[id];
+    const credits = respecCreditCost();
+    modal('Respec node?', [h('p', `Refund ${costOf(n)} points for ${credits} credits.`)], [['Cancel'], ['Respec', () => {
+      const res = tryRespecNode(this.d, id);
+      if (!res.ok) {
+        sfx.play('deny');
+        toast(res.reason === 'credits' ? 'Not enough credits' : 'Cannot respec');
+        return;
+      }
+      save.commit();
+      sfx.play('buy');
+      this.inv = this.makeInventory();
+      this.normalize();
+      this.render();
+    }, 'primary']]);
+  }
+
   resetSkillTree() {
     const cost = resetCost(this.d.attrNodes);
     if (cost === 0) { toast('Nothing to reset'); return; }
     if (this.d.credits < cost) { sfx.play('deny'); toast('Not enough credits'); return; }
-    modal('Reset skill tree?', [h('p', `Refunds ${this.d.attrNodes.length - 1} points for ${cost} credits.`)], [['Cancel'], ['Reset', () => {
-      this.d.credits -= cost;
-      this.d.attrPoints += this.d.attrNodes.length - 1;
-      this.d.attrNodes = ['core'];
+    const refund = typeof spentPoints === 'function' ? spentPoints(this.d.attrNodes) : spentOn(this.d.attrNodes);
+    modal('Reset skill tree?', [h('p', `Refunds ${refund} points for ${cost} credits.`)], [['Cancel'], ['Reset', () => {
+      const res = applyFullReset(this.d);
+      if (!res.ok) { sfx.play('deny'); toast('Cannot reset'); return; }
       save.commit();
       sfx.play('buy');
       this.inv = this.makeInventory();

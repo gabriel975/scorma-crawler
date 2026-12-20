@@ -45,7 +45,7 @@ await page.getByRole('button', { name: 'Start' }).click();
 await page.waitForTimeout(500);
 
 // Skill tree: no canvas text; reset on skill panel; detail panel on select
-await page.locator('.side-tab', { hasText: 'Skill Tree' }).click();
+await page.locator('.top-nav-tab, .side-tab', { hasText: 'Skills' }).click();
 await page.waitForTimeout(400);
 const treeLabel = await page.evaluate(() => {
   const texts = Array.from(document.querySelectorAll('.tree-svg text')).map((t) => t.textContent.trim()).filter(Boolean);

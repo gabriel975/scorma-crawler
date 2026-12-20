@@ -296,8 +296,13 @@ export class Inventory {
   }
 
   ammoWeightMul() {
+    if (this.bonus?.ammoWeight != null) {
+      const v = this.bonus.ammoWeight;
+      return Math.max(0.2, v < 0 ? 1 + v : 1 - v);
+    }
     const b = this.kitDef()?.bonus || {};
     const cut = b.ammoWeight != null ? b.ammoWeight : (b.ammoWeightCut != null ? b.ammoWeightCut : 0);
+    if (cut < 0) return Math.max(0.2, 1 + cut);
     return Math.max(0.2, 1 - Math.max(0, cut));
   }
 
