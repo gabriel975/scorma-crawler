@@ -14,7 +14,7 @@ import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
 import { NODES, EDGES, BRANCHES, canUnlock, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds } from '../data/attributes.js';
 import { LORE } from '../data/lore.js';
-import { BIOMES, DEPLOY_MAPS } from '../data/biomes.js';
+import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../data/biomes.js';
 import { TIER_NAMES, TIERS, TIER_INDEX } from '../config.js';
 import { iconUrl, spriteUrl } from '../gen/textures.js';
 import { PLAYER } from '../gen/sprites.js';
@@ -79,7 +79,8 @@ class StashScreen {
     this.journalSel = { kind: 'lore', id: LORE[0]?.id || null };
     this.treeCam = null; // { x, y, z } — set on first Skill Tree render
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
-    this.biome = 'mines';
+    // Preserve last selected map across raid → lobby remounts (and page reloads).
+    this.biome = resolveDeployMapId(this.d.selectedMap);
     this.joinCode = '';
     this.joinOpen = false;
     this.profileOpen = false;
@@ -111,6 +112,17 @@ class StashScreen {
   persist() {
     this.d.loadout = this.inv.serialize();
     save.commit();
+  }
+
+  /** Set lobby map and persist when the local player (solo / host) chooses it. */
+  setBiome(id, { persist = true } = {}) {
+    const next = resolveDeployMapId(id);
+    this.biome = next;
+    if (persist) {
+      this.d.selectedMap = next;
+      save.commit();
+    }
+    return next;
   }
 
   // Keeps the loadout legal: bag overflow and over-tier shields go back to the stash.
@@ -185,6 +197,8 @@ class StashScreen {
     if (liveNet?.connected) {
       this.bindNet(liveNet);
       liveNet.setLevel?.(this.d.level);
+      // Re-sync host map so guests match after raid → lobby remount.
+      if (liveNet.isHost) liveNet.broadcast({ t: 'biome', biome: this.biome });
     }
     this.render();
   }
@@ -1841,16 +1855,16 @@ class StashScreen {
         cls: this.biome === m.id ? 'active' : '',
         onClick: () => {
           if (net && !net.isHost) return;
-          this.biome = m.id;
+          this.setBiome(m.id);
           sfx.play('ui');
           if (net?.isHost) {
-            net.broadcast({ t: 'biome', biome: m.id });
-            if (m.id === 'training') {
+            net.broadcast({ t: 'biome', biome: this.biome });
+            if (this.biome === 'training') {
               net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
             }
           }
           // Training stays open for Monsters / Friendly Fire toggles; other maps return to Lobby.
-          if (m.id === 'training') this.render();
+          if (this.biome === 'training') this.render();
           else finishMapSelect();
         },
       }, h('div.bn', m.name), h('div.bd', m.blurb)));
@@ -1960,6 +1974,7 @@ class StashScreen {
 
   onPreRaidReady(party, net) {
     this.guardDeploy(() => {
+      this.setBiome(this.biome);
       if (!party) {
         app.soloRaid(this.biome, {
           training: this.biome === 'training',
@@ -2054,9 +2069,9 @@ class StashScreen {
         cls: this.biome === m.id ? 'active' : '',
         onClick: () => {
           if (party && !net?.isHost) return;
-          this.biome = m.id;
+          this.setBiome(m.id);
           sfx.play('ui');
-          if (party && net?.isHost) net.broadcast({ t: 'biome', biome: m.id });
+          if (party && net?.isHost) net.broadcast({ t: 'biome', biome: this.biome });
           this.render();
         },
       }, h('div.bn', m.name), h('div.bd', m.blurb));
@@ -2131,6 +2146,7 @@ class StashScreen {
     const deployBtn = (() => {
       if (!party) {
         return btn('Deploy', () => this.guardDeploy(() => {
+          this.setBiome(this.biome);
           app.soloRaid(this.biome, {
             training: training,
             trainingMonsters: this.trainingMonsters,
@@ -2241,7 +2257,11 @@ class StashScreen {
         this.goLobby();
       });
     }));
-    this._netUnsubs.push(net.on('biome', (m) => { this.biome = m.biome; if (!this.partyStarted) this.render(); }));
+    this._netUnsubs.push(net.on('biome', (m) => {
+      // Guests mirror host selection in-session only; do not overwrite their saved map.
+      this.setBiome(m.biome, { persist: !!net.isHost });
+      if (!this.partyStarted) this.render();
+    }));
     this._netUnsubs.push(net.on('trainOpts', (m) => {
       this.trainingMonsters = !!m.monsters;
       this.trainingFriendlyFire = !!m.ff;
@@ -2340,6 +2360,7 @@ class StashScreen {
       toast('Everyone must ready up before deploying');
       return;
     }
+    this.setBiome(this.biome);
     this.partyStarted = true;
     net.locked = true;
     net.resetReadyFlags?.();

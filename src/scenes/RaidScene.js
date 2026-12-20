@@ -2432,8 +2432,14 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (this.wheel.open) {
       const p = this.input.activePointer;
-      const scale = this.scale.displaySize.width / GAME_WIDTH;
-      this.wheel.update((p.x - GAME_WIDTH / 2) * scale, (p.y - GAME_HEIGHT / 2) * scale);
+      // Convert Phaser game coords → viewport client pixels, then hit-test against
+      // the wheel's own DOM/SVG geometry. Do NOT use canvas-center offsets: the
+      // wheel is viewport-centered while FIT letterboxing shifts the canvas.
+      const bounds = this.scale.canvasBounds;
+      const ds = this.scale.displayScale;
+      const clientX = bounds.left + p.x / ds.x;
+      const clientY = bounds.top + p.y / ds.y;
+      this.wheel.update(clientX, clientY);
       if (!qDown) {
         const sel = this.wheel.hide();
         if (sel) {
