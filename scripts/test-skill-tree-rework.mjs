@@ -63,11 +63,11 @@ assert.ok(Object.keys(STAT_INFO).length >= 70);
 
 // Slot gates
 assert.ok(NODES.slot_2 && NODES.slot_3);
-assert.strictEqual(NODES.slot_2.requireSpent, 25);
-assert.strictEqual(NODES.slot_3.requireSpent, 60);
+assert.strictEqual(NODES.slot_2.requireSpent, 15);
+assert.strictEqual(NODES.slot_3.requireSpent, 35);
 assert.ok(NEIGHBORS.slot_2.has('core'));
 assert.ok(NEIGHBORS.slot_3.has('core'));
-assert.strictEqual(canUnlock('slot_2', ['core']), false, 'slot_2 blocked under 25 spent');
+assert.strictEqual(canUnlock('slot_2', ['core']), false, 'slot_2 blocked under 15 spent');
 assert.strictEqual(activeAbilitySlots(['core']), 1);
 assert.strictEqual(slotsAvailable(['core']), 1);
 
@@ -151,29 +151,29 @@ unequipSlot(save, 0);
 assert.strictEqual(save.abilityLoadout[0], null);
 equipActive(save, activeId, 0);
 
-// Spend to 25 then slot_2 becomes legal if linked (always linked to core).
+// Spend to 15 then slot_2 becomes legal if linked (always linked to core).
 save.attrPoints = 400;
-while (spentPoints(save.attrNodes) < 25) {
+while (spentPoints(save.attrNodes) < 15) {
   const next = ids.find((id) => canUnlock(id, save.attrNodes) && NODES[id].type !== 'Slot');
-  assert.ok(next, 'should find unlockable non-slot before 25 spent');
+  assert.ok(next, 'should find unlockable non-slot before 15 spent');
   const r = tryUnlock(save, next);
   assert.ok(r.ok, `unlock ${next}`);
   assert.strictEqual(r.cost, nodeCost(next));
 }
-assert.ok(spentPoints(save.attrNodes) >= 25);
-assert.ok(canUnlock('slot_2', save.attrNodes), 'slot_2 unlockable at 25 spent');
+assert.ok(spentPoints(save.attrNodes) >= 15);
+assert.ok(canUnlock('slot_2', save.attrNodes), 'slot_2 unlockable at 15 spent');
 const slotUnlock = tryUnlock(save, 'slot_2');
 assert.ok(slotUnlock.ok);
 assert.strictEqual(slotUnlock.cost, 3);
 assert.strictEqual(activeAbilitySlots(save.attrNodes), 2);
 assert.strictEqual(slotsAvailable(save.attrNodes), 2);
 
-while (spentPoints(save.attrNodes) < 60) {
+while (spentPoints(save.attrNodes) < 35) {
   const next = ids.find((id) => canUnlock(id, save.attrNodes) && NODES[id].type !== 'Slot');
   if (!next) break;
   tryUnlock(save, next);
 }
-if (spentPoints(save.attrNodes) >= 60) {
+if (spentPoints(save.attrNodes) >= 35) {
   assert.ok(canUnlock('slot_3', save.attrNodes));
   const s3 = tryUnlock(save, 'slot_3');
   assert.ok(s3.ok);

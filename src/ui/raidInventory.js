@@ -111,9 +111,13 @@ export class RaidInventory {
       if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
       if (where === 'bag' || (where !== slot && (isWeaponItem(item) || isQuickUseItem(item) || isSafeSlot(slot) || slot === 'shield'))) {
         if (where !== 'bag' && where !== slot) {
-          // Move between equip slots via temporary bag park if needed.
-          const free = inv.firstFreeBagSlot();
-          if (free < 0 && !inv.eq[slot]) return;
+          const prev = inv.eq[slot];
+          // Only need a free bag slot if swapping with an occupied item that cannot move back into `where`.
+          if (prev && !slotAccepts(where, prev, inv.kitDef()) && inv.firstFreeBagSlot() < 0) {
+            sfx.play('deny');
+            toast('Bag full');
+            return;
+          }
         }
         inv.equip(item.uid, slot);
         this.notifyChanged();
@@ -430,8 +434,23 @@ export class RaidInventory {
     }
 
     const f = this.selected ? inv.find(this.selected) : null;
-    if (!f) {
+    const lootSel = (!f && this.selected && Array.isArray(this.lootItems))
+      ? this.lootItems.find((x) => x && x.uid === this.selected)
+      : null;
+    if (!f && !lootSel) {
       side.appendChild(h('div.detail', h('div.muted', 'Select an item.')));
+      requestAnimationFrame(() => this.restoreScroll(savedScroll));
+      return;
+    }
+    if (lootSel) {
+      const det = h('div.detail');
+      const body = h('div.item-info-body');
+      fillItemBody(body, lootSel, { tierPrefix: true, desc: true });
+      det.appendChild(body);
+      const actions = h('div.actions');
+      actions.appendChild(btn('Take', () => this.shiftClickItem(lootSel.uid, 'loot'), 'small primary'));
+      det.appendChild(actions);
+      side.appendChild(det);
       requestAnimationFrame(() => this.restoreScroll(savedScroll));
       return;
     }
@@ -475,6 +494,10 @@ export class RaidInventory {
       }
     } else {
       if (where !== 'kit') {
+        if (d.type === 'consumable' || (d.type === 'tool' && d.toolType === 'trap')) {
+          actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
+        }
+        if (d.type === 'lore') actions.appendChild(btn('Read', () => { this.cb.use(item); this.render(); }, 'small primary'));
         actions.appendChild(btn('Unequip', () => {
           if (inv.firstFreeBagSlot() < 0) { toast('Bag full'); return; }
           inv.unequip(where);

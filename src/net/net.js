@@ -173,16 +173,42 @@ export class Net {
     this.isHost = true;
     this.chatLog = [];
     return new Promise((resolve, reject) => {
+      let settled = false;
       const attempt = (triesLeft) => {
+        if (settled) return;
         const code = makeCode();
         const peer = new Peer(PREFIX + code, peerOptions());
+        let attemptDone = false;
+        const finishAttempt = () => {
+          if (attemptDone) return false;
+          attemptDone = true;
+          clearTimeout(timer);
+          return true;
+        };
+        const timer = setTimeout(() => {
+          if (!finishAttempt()) return;
+          try { peer.destroy(); } catch (_) { /* ignore */ }
+          settled = true;
+          this.isHost = false;
+          reject(new Error('Connection timed out while creating room. The PeerJS broker may be unreachable.'));
+        }, 10000);
         const onErr = (err) => {
-          peer.destroy();
+          if (!finishAttempt()) return;
+          try { peer.destroy(); } catch (_) { /* ignore */ }
           if (err.type === 'unavailable-id' && triesLeft > 0) attempt(triesLeft - 1);
-          else reject(err);
+          else {
+            settled = true;
+            this.isHost = false;
+            reject(err);
+          }
         };
         peer.once('error', onErr);
         peer.once('open', (id) => {
+          if (!finishAttempt()) {
+            try { peer.destroy(); } catch (_) { /* ignore */ }
+            return;
+          }
+          settled = true;
           peer.off('error', onErr);
           this.peer = peer;
           this.code = code;

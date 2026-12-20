@@ -263,17 +263,17 @@ r('r_mat_rune_stone', 'Rune Stone', { mat_arcane_dust: 3, mat_bone: 1 }, 'mat_ru
 r('r_mat_circuit', 'Circuit Core', { mat_scrap: 3, mat_scrap_parts: 1 }, 'mat_circuit', 1, 'Materials');
 
 r('r_mat_crystal', 'Mana Crystal', { mat_rune_stone: 2, mat_arcane_dust: 2 }, 'mat_crystal', 1, 'Materials');
-r('r_mat_alloy', 'Reinforced Alloy', { mat_scrap: 3, mat_circuit: 1 }, 'mat_alloy', 1, 'Materials');
+r('r_mat_alloy', 'Reinforced Alloy', { mat_scrap: 4, mat_circuit: 1 }, 'mat_alloy', 1, 'Materials');
 r('r_mat_prec_parts', 'Precision Weapon Parts', { mat_std_parts: 2, mat_circuit: 1, mat_scrap: 1 }, 'mat_prec_parts', 1, 'Materials');
 r('r_mat_servo', 'Micro-Servo', { mat_circuit: 2, mat_alloy: 1 }, 'mat_servo', 1, 'Materials');
 
 r('r_mat_void', 'Void Essence', { mat_crystal: 2, mat_rune_stone: 2, mat_arcane_dust: 2 }, 'mat_void', 1, 'Materials');
-r('r_mat_carbon', 'Carbon Mesh', { mat_kevlar: 2, mat_alloy: 1, mat_fiber: 2 }, 'mat_carbon', 1, 'Materials');
+r('r_mat_carbon', 'Carbon Mesh', { mat_kevlar: 3, mat_alloy: 1, mat_fiber: 2 }, 'mat_carbon', 1, 'Materials');
 r('r_mat_master_parts', 'Masterwork Weapon Parts', { mat_prec_parts: 2, mat_alloy: 1, mat_volatile_oil: 1 }, 'mat_master_parts', 1, 'Materials');
 r('r_mat_ai', 'AI Processor', { mat_servo: 2, mat_circuit: 2, mat_crystal: 1 }, 'mat_ai', 1, 'Materials');
 
 r('r_mat_titan', 'Titan Core', { mat_ai: 2, mat_carbon: 1, mat_alloy: 2, mat_master_parts: 1 }, 'mat_titan', 1, 'Materials');
-r('r_mat_relic', 'Arcane Relic', { mat_void: 3, mat_crystal: 2, mat_rune_stone: 2 }, 'mat_relic', 1, 'Materials');
+r('r_mat_relic', 'Arcane Relic', { mat_void: 4, mat_crystal: 2, mat_rune_stone: 2 }, 'mat_relic', 1, 'Materials');
 
 // Validate all recipe outputs exist
 for (const recipe of RECIPES) {

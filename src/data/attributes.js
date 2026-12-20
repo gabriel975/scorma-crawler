@@ -287,8 +287,8 @@ export const KEYSTONES = {
 };
 
 export const SLOT_NODES = {
-  slot_2: { requireSpent: 25, slots: 2 },
-  slot_3: { requireSpent: 60, slots: 3 },
+  slot_2: { requireSpent: 15, slots: 2 },
+  slot_3: { requireSpent: 35, slots: 3 },
 };
 
 export const NODES = {};
@@ -331,7 +331,13 @@ for (const row of layout.nodes) {
     node.short = STAT_INFO[statKey].short;
   } else if (type === 'Active' || type === 'Keystone' || type === 'Slot') {
     node.abilityId = id;
-    if (type === 'Slot' && SLOT_NODES[id]) node.requireSpent = SLOT_NODES[id].requireSpent;
+    if (type === 'Slot' && SLOT_NODES[id]) {
+      const req = SLOT_NODES[id].requireSpent;
+      node.requireSpent = req;
+      const syncText = (t) => String(t || '').replace(/\b\d+\s+pts are spent\b/, `${req} pts are spent`);
+      node.desc = syncText(node.desc);
+      node.effect = syncText(node.effect);
+    }
   }
   NODES[id] = node;
 }
