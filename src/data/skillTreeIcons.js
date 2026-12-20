@@ -119,8 +119,13 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-function strokeAttrs(color, sw = 1.4) {
-  return `stroke="${esc(color)}" stroke-width="${sw}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+/**
+ * Stroke helpers. Do NOT bake fill into the shared attrs string when a caller also
+ * sets fill="…" — duplicate attributes are invalid XML and DOMParser rejects the
+ * whole icon (empty/missing glyphs in the live tree).
+ */
+function strokeAttrs(color, sw = 1.4, fill = 'none') {
+  return `stroke="${esc(color)}" stroke-width="${sw}" fill="${esc(fill)}" stroke-linecap="round" stroke-linejoin="round"`;
 }
 
 function glyphKind(nodeOrKind) {
@@ -138,7 +143,7 @@ function baseMarkup(base, color) {
   const c = esc(color);
   switch (base) {
     case 'bullet':
-      return `<path d="M-2,-7 Q0,-9.5 2,-7 V4 H-2 Z M-2,1 H2" ${st} fill="${c}" />`;
+      return `<path d="M-2,-7 Q0,-9.5 2,-7 V4 H-2 Z M-2,1 H2" ${strokeAttrs(color, 1.4, color)} />`;
     case 'gun':
       return `<path d="M-7,-3.5 H7 V0 H1 L-1,5.5 H-4.5 L-3,0 H-7 Z" fill="${c}" />`;
     case 'mag':
@@ -146,17 +151,17 @@ function baseMarkup(base, color) {
     case 'crosshair':
       return `<g><circle r="5" ${st} /><path d="M0,-8 V-3 M0,3 V8 M-8,0 H-3 M3,0 H8" ${st} /></g>`;
     case 'crowbar':
-      return `<path d="M-5.5,6 L3.5,-3.5 Q5.5,-5.5 4,-7.5 M2.5,-6 L5.5,-3 M-6.5,4.5 L-4,7" ${st} stroke-width="1.8" />`;
+      return `<path d="M-5.5,6 L3.5,-3.5 Q5.5,-5.5 4,-7.5 M2.5,-6 L5.5,-3 M-6.5,4.5 L-4,7" ${strokeAttrs(color, 1.8)} />`;
     case 'door':
       return `<path d="M-5,-7.5 H5 V7.5 H-5 Z M-1,-5 L1,-1.5 L-1,1.5 L1,5 M2.5,0.5 H3.5" ${st} />`;
     case 'drop':
-      return `<path d="M0,-8 C3,-3.5 5.5,-1 5.5,2.5 A5.5,5.5 0 0 1 -5.5,2.5 C-5.5,-1 -3,-3.5 0,-8 Z" ${st} fill="${c}" fill-opacity="0.25" />`;
+      return `<path d="M0,-8 C3,-3.5 5.5,-1 5.5,2.5 A5.5,5.5 0 0 1 -5.5,2.5 C-5.5,-1 -3,-3.5 0,-8 Z" ${strokeAttrs(color, 1.4, color)} fill-opacity="0.25" />`;
     case 'wand':
-      return `<path d="M-6,7 L3,-2 M4.5,-7 L5.3,-4.8 L7.5,-4 L5.3,-3.2 L4.5,-1 L3.7,-3.2 L1.5,-4 L3.7,-4.8 Z" ${st} fill="${c}" />`;
+      return `<path d="M-6,7 L3,-2 M4.5,-7 L5.3,-4.8 L7.5,-4 L5.3,-3.2 L4.5,-1 L3.7,-3.2 L1.5,-4 L3.7,-4.8 Z" ${strokeAttrs(color, 1.4, color)} />`;
     case 'spark':
       return `<path d="M0,-8 L2,0 L8,0 L2,0 L0,8 L-2,0 L-8,0 L-2,0 Z M0,-8 L1.6,-1.6 L8,0 L1.6,1.6 L0,8 L-1.6,1.6 L-8,0 L-1.6,-1.6 Z" fill="${c}" />`;
     case 'shield':
-      return `<path d="M0,-7.5 L6,-5.5 V0 C6,3.8 3.3,6.3 0,7.5 C-3.3,6.3 -6,3.8 -6,0 V-5.5 Z" ${st} stroke-width="1.6" />`;
+      return `<path d="M0,-7.5 L6,-5.5 V0 C6,3.8 3.3,6.3 0,7.5 C-3.3,6.3 -6,3.8 -6,0 V-5.5 Z" ${strokeAttrs(color, 1.6)} />`;
     case 'heart':
       return `<path d="M0,7 C-7,2 -7.5,-3.5 -4,-5.5 C-2,-6.7 0,-5 0,-3.5 C0,-5 2,-6.7 4,-5.5 C7.5,-3.5 7,2 0,7 Z" fill="${c}" />`;
     case 'cell':
@@ -170,7 +175,7 @@ function baseMarkup(base, color) {
     case 'bolt':
       return `<path d="M1.5,-8 L-5,1 H-0.5 L-2,8 L5,-1.5 H0.5 Z" fill="${c}" />`;
     case 'dash':
-      return `<path d="M-2,-2 L3,0 L-2,2 M-7,-5 L-4,-5 M-8,0 H-5 M-7,5 L-4,5 M1,-6 L6,0 L1,6" ${st} stroke-width="1.6" />`;
+      return `<path d="M-2,-2 L3,0 L-2,2 M-7,-5 L-4,-5 M-8,0 H-5 M-7,5 L-4,5 M1,-6 L6,0 L1,6" ${strokeAttrs(color, 1.6)} />`;
     case 'weight':
       return `<path d="M-6.5,7 L-4.5,-3 H4.5 L6.5,7 Z M-2.5,-3 V-4.5 A2.5,2.5 0 0 1 2.5,-4.5 V-3" ${st} />`;
     case 'backpack':
@@ -178,9 +183,9 @@ function baseMarkup(base, color) {
     case 'chest':
       return `<path d="M-7,-2 Q-7,-7 0,-7 Q7,-7 7,-2 V7 H-7 Z M-7,-2 H7 M-1.5,-2 V1.5 H1.5 V-2" ${st} />`;
     case 'coin':
-      return `<g><circle r="7" ${st} /><circle r="4.3" ${st} stroke-width="0.9" /></g>`;
+      return `<g><circle r="7" ${st} /><circle r="4.3" ${strokeAttrs(color, 0.9)} /></g>`;
     case 'gear':
-      return `<g><circle r="4.8" ${st} /><path d="M0,-8 V-5 M0,5 V8 M-8,0 H-5 M5,0 H8 M-5.5,-5.5 L-3.6,-3.6 M3.6,3.6 L5.5,5.5 M-5.5,5.5 L-3.6,3.6 M3.6,-3.6 L5.5,-5.5" ${st} stroke-width="2" /><circle r="1.6" ${st} /></g>`;
+      return `<g><circle r="4.8" ${st} /><path d="M0,-8 V-5 M0,5 V8 M-8,0 H-5 M5,0 H8 M-5.5,-5.5 L-3.6,-3.6 M3.6,3.6 L5.5,5.5 M-5.5,5.5 L-3.6,3.6 M3.6,-3.6 L5.5,-5.5" ${strokeAttrs(color, 2)} /><circle r="1.6" ${st} /></g>`;
     case 'eye':
       return `<g><path d="M-8,0 Q0,-6.5 8,0 Q0,6.5 -8,0 Z" ${st} /><circle r="2.3" fill="${c}" /></g>`;
     case 'sun':
@@ -192,7 +197,7 @@ function baseMarkup(base, color) {
     case 'hatch':
       return `<g><circle r="7" ${st} /><path d="M-7,0 H7 M0,-7 V7" ${st} /><circle r="1.5" fill="${c}" /></g>`;
     case 'altar':
-      return `<path d="M-7,-5 H7 M-5,-5 V5 M5,-5 V5 M-7.5,5 H7.5 M0,-4 L1.5,-1.5 L0,1 L-1.5,-1.5 Z" ${st} fill="${c}" />`;
+      return `<path d="M-7,-5 H7 M-5,-5 V5 M5,-5 V5 M-7.5,5 H7.5 M0,-4 L1.5,-1.5 L0,1 L-1.5,-1.5 Z" ${strokeAttrs(color, 1.4, color)} />`;
     case 'drone':
       return `<g><rect x="-3.2" y="-2.6" width="6.4" height="5.2" rx="1.2" fill="${c}" /><path d="M-3,-2.5 L-6,-5.5 M3,-2.5 L6,-5.5 M-3,2.5 L-6,5.5 M3,2.5 L6,5.5 M-7.5,-5.5 H-4.5 M4.5,-5.5 H7.5 M-7.5,5.5 H-4.5 M4.5,5.5 H7.5" ${st} /></g>`;
     case 'turret':
@@ -213,21 +218,21 @@ function modMarkup(mod, color, bg) {
   const b = esc(bg);
   switch (mod) {
     case 'up':
-      return `<path d="M0,4 V-3.5 M-2.6,-1 L0,-3.8 L2.6,-1" ${ms} stroke-width="1.6" />`;
+      return `<path d="M0,4 V-3.5 M-2.6,-1 L0,-3.8 L2.6,-1" ${strokeAttrs(color, 1.6)} />`;
     case 'down':
-      return `<path d="M0,-4 V3.5 M-2.6,1 L0,3.8 L2.6,1" ${ms} stroke-width="1.6" />`;
+      return `<path d="M0,-4 V3.5 M-2.6,1 L0,3.8 L2.6,1" ${strokeAttrs(color, 1.6)} />`;
     case 'speed':
-      return `<path d="M-3.5,-3.5 L0,0 L-3.5,3.5 M0.5,-3.5 L4,0 L0.5,3.5" ${ms} stroke-width="1.5" />`;
+      return `<path d="M-3.5,-3.5 L0,0 L-3.5,3.5 M0.5,-3.5 L4,0 L0.5,3.5" ${strokeAttrs(color, 1.5)} />`;
     case 'clock':
       return `<g><circle r="3.6" ${ms} /><path d="M0,-2.2 V0 L1.7,1" ${ms} /></g>`;
     case 'cycle':
       return `<g><path d="M3.2,-1.6 A3.6,3.6 0 1 0 3.4,1.8" ${ms} /><path d="M1.2,-3.2 L3.4,-1.6 L4.2,-4" ${ms} /></g>`;
     case 'mute':
-      return `<path d="M-4.5,3.8 L3.8,-3.8" ${ms} stroke-width="1.8" />`;
+      return `<path d="M-4.5,3.8 L3.8,-3.8" ${strokeAttrs(color, 1.8)} />`;
     case 'wavemute':
-      return `<g><path d="M-4,-3 Q-1.5,0 -4,3 M-1.5,-4 Q2.5,0 -1.5,4" ${ms} stroke-width="1.1" /><path d="M-4.5,4 L4,-4" ${ms} stroke-width="1.6" /></g>`;
+      return `<g><path d="M-4,-3 Q-1.5,0 -4,3 M-1.5,-4 Q2.5,0 -1.5,4" ${strokeAttrs(color, 1.1)} /><path d="M-4.5,4 L4,-4" ${strokeAttrs(color, 1.6)} /></g>`;
     case 'plus':
-      return `<path d="M0,-3.8 V3.8 M-3.8,0 H3.8" ${ms} stroke-width="1.8" />`;
+      return `<path d="M0,-3.8 V3.8 M-3.8,0 H3.8" ${strokeAttrs(color, 1.8)} />`;
     case 'spread':
       return `<path d="M-3.5,3.8 L0,-3.5 L3.5,3.8 M-1.5,3.8 L0,0.8 L1.5,3.8" ${ms} />`;
     case 'pct':
@@ -237,17 +242,17 @@ function modMarkup(mod, color, bg) {
     case 'zig':
       return `<path d="M-4,1.5 L-2,-3 L0,1.5 L2,-3 L4,1.5" ${ms} />`;
     case 'pierce':
-      return `<g><path d="M-3.8,-3.5 V3.5" ${ms} stroke-width="1.8" /><path d="M-4.5,0 H3 M1,-2.2 L3.4,0 L1,2.2" ${ms} /></g>`;
+      return `<g><path d="M-3.8,-3.5 V3.5" ${strokeAttrs(color, 1.8)} /><path d="M-4.5,0 H3 M1,-2.2 L3.4,0 L1,2.2" ${ms} /></g>`;
     case 'range':
       return `<path d="M-4.2,0 H4.2 M-2.2,-2.2 L-4.4,0 L-2.2,2.2 M2.2,-2.2 L4.4,0 L2.2,2.2" ${ms} />`;
     case 'push':
-      return `<g><path d="M-4.2,-3.5 V3.5" ${ms} stroke-width="1.8" /><path d="M-2.5,0 H4 M1.8,-2.2 L4.2,0 L1.8,2.2" ${ms} /></g>`;
+      return `<g><path d="M-4.2,-3.5 V3.5" ${strokeAttrs(color, 1.8)} /><path d="M-2.5,0 H4 M1.8,-2.2 L4.2,0 L1.8,2.2" ${ms} /></g>`;
     case 'hourglass':
       return `<path d="M-3,-4 H3 L-3,4 H3 Z" ${ms} />`;
     case 'ring':
       return `<g><circle r="3.6" ${ms} /><circle r="1.2" fill="${c}" /></g>`;
     case 'shieldmod':
-      return `<path d="M0,-4 L3.6,-2.8 V0 C3.6,2.2 2,3.6 0,4.2 C-2,3.6 -3.6,2.2 -3.6,0 V-2.8 Z" ${ms} fill="${b}" />`;
+      return `<path d="M0,-4 L3.6,-2.8 V0 C3.6,2.2 2,3.6 0,4.2 C-2,3.6 -3.6,2.2 -3.6,0 V-2.8 Z" ${strokeAttrs(color, 1.3, bg)} />`;
     case 'heartmod':
       return `<path d="M0,3.8 C-4.2,1 -4.4,-2.2 -2.3,-3.3 C-1.1,-3.9 0,-3 0,-2.1 C0,-3 1.1,-3.9 2.3,-3.3 C4.4,-2.2 4.2,1 0,3.8 Z" fill="${c}" />`;
     case 'sparkmod':
@@ -282,12 +287,13 @@ function modMarkup(mod, color, bg) {
 function glyphInner(kind, color, bg) {
   if (kind === 'core') return `<circle r="4.5" fill="${esc(color)}" />`;
   if (kind === 'slot_2' || kind === 'slot_3') {
-    const st = strokeAttrs(color, 1.5);
+    // Clear "2+" / "3+" badge — readable at node size without looking like broken glyphs.
+    const st = strokeAttrs(color, 1.55);
     const digit = kind === 'slot_2'
-      ? `<path d="M1.5,-6 H4.5 V-3 H1.5 V0 H4.5" ${st} />`
-      : `<path d="M1.5,-6 H4.5 V0 H1.5 M1.5,-3 H4" ${st} />`;
-    const plus = strokeAttrs(color, 1.6);
-    return `<g><path d="M-6.5,-6 V0 M-6.5,-3 H-3.5 M-3.5,-6 V0" ${st} />${digit}<path d="M-2.5,4.5 H2.5 M0,2 V7" ${plus} /></g>`;
+      ? `<path d="M-3.2,-5.2 H1.2 V-2.2 L-3.2,2.8 H2.6" ${st} />`
+      : `<path d="M-3,-5.2 H1.4 V-1.2 H-1.2 V-1.2 H1.4 V2.8 H-3" ${st} />`;
+    const plus = strokeAttrs(color, 1.7);
+    return `<g>${digit}<path d="M4.2,-1.2 V4.2 M1.6,1.5 H6.8" ${plus} /></g>`;
   }
   const spec = ICON_SPEC[kind] || ['star', ''];
   const base = spec[0];
@@ -303,9 +309,33 @@ function glyphInner(kind, color, bg) {
   return `<g><g transform="translate(${ox} ${oy}) scale(${scale})">${b}</g>${m}</g>`;
 }
 
+/** Design-space half-extent for glyphs + mod badges (±12 clears all art). */
+export const ICON_VIEW = 12;
+
+/**
+ * Resolve the ICON_SPEC / special-case key used for a node.
+ * Exported so tests can assert every node maps to real icon art.
+ */
+export function iconKindFor(nodeOrKind) {
+  return glyphKind(nodeOrKind);
+}
+
+/**
+ * Whether a kind has a dedicated glyph (not the silent star fallback).
+ * Core / slot ids are drawn specially; all other kinds need ICON_SPEC.
+ */
+export function hasIconDefinition(nodeOrKind) {
+  const kind = glyphKind(nodeOrKind);
+  if (kind === 'core' || kind === 'slot_2' || kind === 'slot_3') return true;
+  return Array.isArray(ICON_SPEC[kind]) && ICON_SPEC[kind].length >= 1 && !!ICON_SPEC[kind][0];
+}
+
 /**
  * Render a compound node icon as an SVG markup string.
  * `nodeOrKind` may be a node object, node id/kind, or ICON_SPEC key.
+ *
+ * Display `size` only controls width/height. The viewBox is always a fixed
+ * 24×24 design canvas so base glyphs (±8) and mod badges (~±11) never clip.
  */
 export function renderNodeIconSvg(nodeOrKind, opts = {}) {
   const color = opts.color || '#ffd35a';
@@ -313,16 +343,66 @@ export function renderNodeIconSvg(nodeOrKind, opts = {}) {
   const size = opts.size || 24;
   const kind = glyphKind(nodeOrKind);
   const inner = glyphInner(kind, color, bg);
-  const half = size / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${-half} ${-half} ${size} ${size}" aria-hidden="true">${inner}</svg>`;
+  const v = ICON_VIEW;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${-v} ${-v} ${v * 2} ${v * 2}" overflow="visible" aria-hidden="true">${inner}</svg>`;
+}
+
+/**
+ * Validate icon SVG markup: non-empty, no parser errors, has drawable content.
+ * Used by tests and the live tree audit.
+ */
+export function iconSvgIsValid(markup) {
+  if (typeof markup !== 'string' || markup.length < 40) return false;
+  if (!markup.includes('<svg')) return false;
+  if (/parsererror/i.test(markup)) return false;
+  // Must contain at least one real drawing primitive (not an empty svg).
+  if (!/<(?:path|circle|rect|g|line|polygon)\b/i.test(markup)) return false;
+  // Reject empty path data.
+  if (/d=""/.test(markup) || /d=''/.test(markup)) return false;
+  return true;
+}
+
+/**
+ * Detect duplicate XML attributes in a tag (DOMParser rejects these as not well-formed).
+ * Used by tests to catch glyph markup regressions before they blank out live icons.
+ */
+export function svgMarkupHasDuplicateAttrs(markup) {
+  const tagRe = /<([a-zA-Z][\w:-]*)\b([^>]*)\/?>/g;
+  let m;
+  while ((m = tagRe.exec(markup))) {
+    const attrs = m[2];
+    const names = [];
+    const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*("[^"]*"|'[^']*')/g;
+    let a;
+    while ((a = attrRe.exec(attrs))) names.push(a[1]);
+    const seen = new Set();
+    for (const name of names) {
+      if (seen.has(name)) return true;
+      seen.add(name);
+    }
+  }
+  return false;
 }
 
 /** DOM helper: parse the SVG markup into an SVGElement (browser only). */
 export function createNodeIconElement(nodeOrKind, opts = {}) {
   const markup = renderNodeIconSvg(nodeOrKind, opts);
+  if (!iconSvgIsValid(markup) || svgMarkupHasDuplicateAttrs(markup)) return null;
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
-    return doc.documentElement;
+    const el = doc.documentElement;
+    if (!el || el.querySelector?.('parsererror') || el.nodeName.toLowerCase() === 'parsererror') {
+      return null;
+    }
+    if (el.nodeName.toLowerCase() !== 'svg') return null;
+    // Adopt into the live document when available so .style / appendChild are reliable.
+    const adopted = (typeof document !== 'undefined' && document.importNode)
+      ? document.importNode(el, true)
+      : el;
+    if (adopted.getAttribute('xmlns') == null) {
+      adopted.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    }
+    return adopted;
   }
   return markup;
 }
