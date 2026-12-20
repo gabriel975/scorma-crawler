@@ -21,6 +21,25 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(-
 canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 #ui { position: absolute; inset: 0; pointer-events: none; font-size: 14px; line-height: 1.35; }
 #ui > * { pointer-events: auto; }
+
+/* Persistent build watermark — outside #ui, never blocks input */
+.version-badge {
+  position: fixed;
+  left: 8px;
+  bottom: 6px;
+  z-index: 9000;
+  margin: 0;
+  padding: 0;
+  color: rgba(205, 212, 222, 0.42);
+  font-family: 'Courier New', Courier, 'Lucida Console', monospace;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55), 0 0 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
 #ui button, #ui input, #ui select { font-family: inherit; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-track { background: var(--panel); }
@@ -301,7 +320,8 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 /* ---------- HUD ---------- */
 .hud { position: absolute; inset: 0; pointer-events: none !important; font-size: 12px; }
 .hud * { pointer-events: none; }
-.hud-bl { position: absolute; left: 14px; bottom: 14px; width: 260px; display: flex; flex-direction: column; gap: 4px; }
+/* Lifted above the fixed version watermark (bottom: 6px, ~14px tall). */
+.hud-bl { position: absolute; left: 14px; bottom: 24px; width: 260px; display: flex; flex-direction: column; gap: 4px; }
 .bar { position: relative; height: 12px; background: #0b0a0e; box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; }
 .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; transition: width 0.08s linear; }
 .bar .txt { position: absolute; left: 6px; top: -1px; font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; letter-spacing: 1px; }
@@ -379,7 +399,7 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .mate .mbar { height: 4px; background: #c22a2a; margin-top: 2px; }
 .mate .msh { height: 3px; background: #3f6fa8; margin-top: 1px; }
 /* Bottom-left above HP bars — stays clear of bottom-right weapon HUD at 1280×800. */
-.hint { position: absolute; left: 14px; bottom: 88px; max-width: 300px; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; line-height: 1.35; }
+.hint { position: absolute; left: 14px; bottom: 98px; max-width: 300px; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; line-height: 1.35; }
 
 /* radial wheel */
 .wheel { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; transform: translate(-50%, -50%); pointer-events: none !important; }

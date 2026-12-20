@@ -8,6 +8,9 @@ import { app } from './app.js';
 import { save } from './systems/save.js';
 import { closeTopOverlay, hasOverlay } from './ui/dom.js';
 import { eventMatchesBind } from './systems/keybinds.js';
+import { mountVersionBadge } from './ui/versionBadge.js';
+
+mountVersionBadge();
 
 const config = {
   type: Phaser.AUTO,
