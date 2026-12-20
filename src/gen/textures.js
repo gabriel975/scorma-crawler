@@ -216,6 +216,81 @@ export function bakeAllTextures(scene) {
   bakeSheet(scene, 'e_golem', [gn, walkFrame(gn)], gn[0].length, gn.length);
   const sn = normalize(S.SWARM);
   bakeSheet(scene, 'e_swarm', [sn, sn.slice(1).concat(['.'.repeat(12)])], 12, 12);
+
+  // Bespoke biome elites (2-frame walk sheets matching existing enemy sprites)
+  const eliteSprites = {
+    foreman_mech: [
+      '......0000000000......',
+      '.....0tttttttttt0.....',
+      '....0ttmmmmmmmmtt0....',
+      '....0tm0mmmmmm0mt0....',
+      '....0tmmkkkkkkmmt0....',
+      '....0ttvvvvvvvvtt0....',
+      '..0000vvvvvvvvvv0000..',
+      '.0uuu0vv0mmmm0vv0ttt0.',
+      '.0u0u0vvmllllmvv0t0t0.',
+      '.0uuu0vv0mmmm0vv0ttt0.',
+      '.0vvv0vvvvvvvvvv0vvv0.',
+      '.0vuv0vvvuuuuuvv0vuv0.',
+      '.0vvv0vvvvvvvvvv0vvv0.',
+      '..000.0vvvvvvvv0.000..',
+      '......0vvv00vvv0......',
+      '......0svv0.0vvs0.....',
+      '.....0ssvv0.0vvss0....',
+      '.....0ssvv0.0vvss0....',
+      '.....0tttt0.0tttt0....',
+      '.....000000.000000....',
+      '......................',
+      '......................',
+    ],
+    sporeweaver: [
+      '.....00000000.....',
+      '...00oooooooo00...',
+      '..0oopppoopppoo0..',
+      '.0oopiipoopiipoo0.',
+      '.0ooopppoopppooo0.',
+      '.0oooooooooooooo0.',
+      '..00gggggggggg00..',
+      '...0gghhhhhhgg0...',
+      '..00gh0iiii0hg00..',
+      '.0gg0ghhhhhhg0gg0.',
+      '.0gh0gghiiigg0hg0.',
+      '.00g.0gghhgg0.g00.',
+      '..0..0g0gg0g0..0..',
+      '.....0g0000g0.....',
+      '....0gg0..0gg0....',
+      '....0h0....0h0....',
+      '....00......00....',
+      '..................',
+    ],
+    dread_knight: [
+      '...00..........00...',
+      '..0ww0.000000.0ww0..',
+      '...0w00vvvvvv00w0...',
+      '....00vv1111vv00....',
+      '....0vv1zzzz1vv0....',
+      '....0vv1z00z1vv0....',
+      '.....0vvvvvvvv0.....',
+      '..0000vvv00vvv0000..',
+      '.0vvv0vvoooovv0vvv0.',
+      '.0vuv0vvopppvv0vuv0.',
+      '.0vvv0vvoooovv0vvv0.',
+      '.0w0v0vvvvvvvv0v0w0.',
+      '.0w0..0vvvvvv0..00..',
+      '.0w0..0vv00vv0......',
+      '.0w0..0vv0.0vv0.....',
+      '.0w0..0uu0.0uu0.....',
+      '.00...0vv0.0vv0.....',
+      '......0000.0000.....',
+      '....................',
+      '....................',
+    ],
+  };
+  for (const [k, rows] of Object.entries(eliteSprites)) {
+    const en = normalize(rows);
+    bakeSheet(scene, `e_${k}`, [en, walkFrame(en)], en[0].length, en.length);
+  }
+
   bakeSprite(scene, 'e_drill_colossus', S.DRILL_COLOSSUS);
   bakeSprite(scene, 'e_rootmother', S.ROOTMOTHER);
   bakeSprite(scene, 'e_tomb_lich', S.TOMB_LICH);

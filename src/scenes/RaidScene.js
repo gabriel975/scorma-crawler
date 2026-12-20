@@ -33,7 +33,8 @@ import { TEAM_COLORS } from '../ui/lobby.js';
 import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
 import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../systems/raidCombatGate.js';
 import { app } from '../app.js';
-import { findPath } from '../systems/pathfind.js';
+import { findPath, resetPathBudget } from '../systems/pathfind.js';
+import { updateSquads } from '../systems/squadAI.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../systems/keybinds.js';
 import { ensureGameplayStats, scanReveals } from '../systems/abilities.js';
 import {
@@ -466,7 +467,7 @@ export default class RaidScene extends Phaser.Scene {
       if (!nest && nestRooms.length) {
         nest = nestRooms.some((r) => e.x >= r.x && e.x < r.x + r.w && e.y >= r.y && e.y < r.y + r.h);
       }
-      this.addEnemy({ id: e.id, type: e.type, x: e.x * TILE + 8, y: e.y * TILE + 8, nest });
+      this.addEnemy({ id: e.id, type: e.type, x: e.x * TILE + 8, y: e.y * TILE + 8, nest, isElite: !!(e.elite || e.isElite) });
     }
     this.physics.add.collider(this.enemyGroup, this.ground);
     this.physics.add.collider(this.enemyGroup, this.propGroup);
@@ -483,12 +484,13 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   // Authority spawn with broadcast.
-  spawnEnemy(type, x, y) {
+  spawnEnemy(type, x, y, opts = {}) {
     if (!this.isAuthority) return null;
     const id = 'h' + this.spawnCounter++;
-    const e = this.addEnemy({ id, type, x, y });
+    const isElite = !!(opts?.isElite || opts?.elite);
+    const e = this.addEnemy({ id, type, x, y, isElite });
     this.fx.particles(x, y, { count: 6, color: 0x6b6a78, speed: 30, life: 300 });
-    this.net?.broadcast({ t: 'ev', k: 'spawn', id, type, x, y });
+    this.net?.broadcast({ t: 'ev', k: 'spawn', id, type, x, y, isElite: !!e.isElite });
     return e;
   }
 
@@ -828,7 +830,11 @@ export default class RaidScene extends Phaser.Scene {
       if (this.isAuthority) return;
       for (const s of m.e) {
         const e = this.enemies.get(s[0]);
-        if (e && !e.dead) e.netApply(s[1], s[2], s[3], s[4], s[5] ? 'attack' : 'idle', s[6], s[7], s[8]);
+        if (e && !e.dead) {
+          const flags = s[5] | 0;
+          e.netApply(s[1], s[2], s[3], s[4], (flags & 1) ? 'attack' : 'idle', s[6], s[7], s[8]);
+          e.applyNetFlags?.(flags);
+        }
       }
       this.time_ = m.time;
     });
@@ -863,7 +869,7 @@ export default class RaidScene extends Phaser.Scene {
 
   onEvent(m) {
     switch (m.k) {
-      case 'spawn': if (!this.enemies.has(m.id)) this.addEnemy({ id: m.id, type: m.type, x: m.x, y: m.y }); break;
+      case 'spawn': if (!this.enemies.has(m.id)) this.addEnemy({ id: m.id, type: m.type, x: m.x, y: m.y, isElite: !!(m.isElite || m.elite) }); break;
       case 'eproj': {
         const target = m.o.targetId === this.myId ? this.me : this.remote.get(m.o.targetId);
         this.spawnProjectile({ ...m.o, enemyOwned: true, owner: 'enemy', isBullet: true, targetPlayer: target, netId: m.id });
@@ -897,7 +903,20 @@ export default class RaidScene extends Phaser.Scene {
       case 'trap': this.addTrap(m.x, m.y, m.owner, true); break;
       case 'trapGone': { const t = this.traps.find((x) => x.id === m.id); if (t) { t.sprite.destroy(); this.traps.splice(this.traps.indexOf(t), 1); } break; }
       case 'light': this.addLight(m.x, m.y, m.r, m.ttl, true); break;
-      case 'telegraph': if (m.line) this.telegraphLine(m.x, m.y, m.a, m.len, m.t, true); else this.telegraphCircle(m.x, m.y, m.r, m.t, true); break;
+      case 'telegraph': {
+        const k = m.kind || (m.line ? 'line' : 'circle');
+        if (k === 'line') this.telegraphLine(m.x, m.y, m.a, m.len, m.t, true);
+        else if (k === 'cone') this.telegraphCone(m.x, m.y, m.a, m.sp, m.r, m.t, true);
+        else if (k === 'ring') this.telegraphRing(m.x, m.y, m.ir, m.or, m.t, true);
+        else this.telegraphCircle(m.x, m.y, m.r, m.t, true);
+        break;
+      }
+      case 'bossPhase': {
+        const b = (m.id && this.enemies.get(m.id)) || this.boss;
+        if (b) b.bossPhase = m.phase;
+        this.onBossPhaseChange(b || { def: { name: m.name || 'Boss' } }, m.phase, true);
+        break;
+      }
       case 'explode': this.explode(m.x, m.y, m.r, m.dmg, m.from, m.el, true); break;
       case 'lightning': this.fx.lightning(m.pts); break;
       case 'log': this.hud.log(m.text); break;
@@ -1192,7 +1211,7 @@ export default class RaidScene extends Phaser.Scene {
     if (e.dead) return;
     if (!this.isAuthority) {
       // Predict visuals locally; the host resolves the hit.
-      const mult = damageMultiplier(e.type, info.element, info.isBullet);
+      const mult = damageMultiplier(e.type, info.element, info.isBullet) * (e.coreExposed ? 1.5 : 1);
       this.enemyHitVisual(e, Math.round(info.amount * mult), mult, info.crit, info.angle, info.element, mult === 0);
       if (info.from === this.myId && !info.status && mult > 0 && (info.amount || 0) > 0) this.crosshair?.pulseHit?.();
       this.net.send({ t: 'hit', id: e.id, amount: info.amount, element: info.element, isBullet: !!info.isBullet, ap: info.ap || 0, knock: info.knock || 0, angle: info.angle || 0, crit: !!info.crit, burn: info.burn || 0, slow: info.slow || 0, stun: info.stun || 0 });
@@ -1206,6 +1225,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0);
     if (info.status) amount = info.amount * mult;
+    if (e.coreExposed) amount *= 1.5;
     const attackerP = info.from === this.myId ? this.me : this.remote.get(info.from);
     if (attackerP?.local) amount *= keystoneDamageMul(attackerP, e);
     let shatter = false;
@@ -1306,8 +1326,9 @@ export default class RaidScene extends Phaser.Scene {
     this.ev('die', { id: e.id, from, el: element });
     const def = e.def;
     if (!this.training) {
-      if (from === this.myId) this.creditKill(e.type, def.xp);
-      else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp: def.xp });
+      const xp = e.isBoss ? 600 : (e.xp ?? def.xp);
+      if (from === this.myId) this.creditKill(e.type, xp);
+      else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp });
     }
     // drops
     if (this.training) {
@@ -1327,7 +1348,14 @@ export default class RaidScene extends Phaser.Scene {
       save.data.stats.bossKills++;
       this.boss = null;
     } else {
-      const drop = rollEnemyDrop(this.hostRng, e.type, { luck, biome: this.biome, materialsMul: killer?.stats?.materialsMul || 1 });
+      const drop = rollEnemyDrop(this.hostRng, e.type, {
+        luck,
+        biome: this.biome,
+        materialsMul: killer?.stats?.materialsMul || 1,
+        isElite: !!e.isElite,
+        unlockedBlueprints: save.data?.unlockedBlueprints,
+        isTraining: !!this.training,
+      });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
       if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
       // Overgrown Roots nest enemies drop Heart Seeds on every raid, not only the Roots quest.
@@ -1846,7 +1874,7 @@ export default class RaidScene extends Phaser.Scene {
     g.lineStyle(14, 0xff4040, 0.25);
     g.lineBetween(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len);
     this.tweens.add({ targets: g, alpha: 0, duration: t * 1000, onComplete: () => g.destroy() });
-    if (!fromNet && this.isAuthority) this.ev('telegraph', { line: 1, x, y, a, len, t });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'line', line: 1, x, y, a, len, t });
   }
 
   telegraphCircle(x, y, r, t, fromNet = false) {
@@ -1856,7 +1884,60 @@ export default class RaidScene extends Phaser.Scene {
     g.lineStyle(1, 0xff6060, 0.8);
     g.strokeCircle(x, y, r);
     this.tweens.add({ targets: g, alpha: 0.2, duration: t * 1000, onComplete: () => g.destroy() });
-    if (!fromNet && this.isAuthority) this.ev('telegraph', { line: 0, x, y, r, t });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'circle', line: 0, x, y, r, t });
+  }
+
+  telegraphCone(x, y, angle, spread, range, dur, fromNet = false) {
+    const g = this.add.graphics().setDepth(1);
+    const half = (spread || 0.7) / 2;
+    const startA = angle - half;
+    const endA = angle + half;
+    g.fillStyle(0xff4040, 0.24);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, range, startA, endA, false);
+    g.closePath();
+    g.fillPath();
+    g.lineStyle(1.5, 0xff6b52, 0.85);
+    g.lineBetween(x, y, x + Math.cos(startA) * range, y + Math.sin(startA) * range);
+    g.lineBetween(x, y, x + Math.cos(endA) * range, y + Math.sin(endA) * range);
+    g.beginPath();
+    g.arc(x, y, range, startA, endA, false);
+    g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0.15, duration: Math.max(80, (dur || 0.5) * 1000), onComplete: () => g.destroy() });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'cone', x, y, a: angle, sp: spread, r: range, t: dur });
+  }
+
+  telegraphRing(x, y, innerR, outerR, dur, fromNet = false) {
+    const g = this.add.graphics().setDepth(1);
+    const ir = Math.max(0, innerR || 0);
+    const or = Math.max(ir + 2, outerR || 40);
+    const midR = (ir + or) / 2;
+    const thickness = Math.max(2, or - ir);
+    g.lineStyle(thickness, 0xff4848, 0.24);
+    g.strokeCircle(x, y, midR);
+    g.lineStyle(1.5, 0xff7058, 0.85);
+    g.strokeCircle(x, y, or);
+    if (ir > 2) g.strokeCircle(x, y, ir);
+    this.tweens.add({
+      targets: g,
+      alpha: { from: 0.95, to: 0.25 },
+      duration: Math.max(80, (dur || 0.5) * 1000),
+      onComplete: () => g.destroy(),
+    });
+    if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'ring', x, y, ir, or, t: dur });
+  }
+
+  onBossPhaseChange(boss, phase, fromNet = false) {
+    const name = boss?.def?.name || boss?.name || 'Boss';
+    const p = Math.max(1, Math.min(3, phase | 0));
+    this.hud?.message?.(`${name} enters Phase ${p}!`, 'big red');
+    this.hud?.log?.(`${name} enters Phase ${p}!`);
+    if (save.data?.settings?.shake) this.fx.shake(0.012, 260);
+    sfx.play('roar', { vol: 0.75 });
+    if (!fromNet && this.isAuthority) {
+      this.ev('bossPhase', { id: boss?.id || null, name, phase: p });
+    }
   }
 
   // ================================================================ loot & pickups
@@ -3175,6 +3256,10 @@ export default class RaidScene extends Phaser.Scene {
       this.decoys = this.decoys.filter((d) => d && !d.dead);
     }
     for (const r of this.remote.values()) r.update(dt);
+    if (this.isAuthority) {
+      resetPathBudget(3);
+      if (!this.editor?.pauseAi) updateSquads(dt, this);
+    }
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
       if (this.isAuthority && this.editor?.pauseAi) {

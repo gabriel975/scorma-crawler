@@ -18,6 +18,9 @@ export function buildWorldSnapshot(scene) {
       shield: Math.round(e.shield || 0),
       state: e.state || 'idle',
       facing: +(Number(e.facing || 0).toFixed(2)),
+      isElite: !!e.isElite,
+      bossPhase: e.bossPhase || 0,
+      coreExposed: !!e.coreExposed,
     });
   }
   const containers = [];
@@ -103,7 +106,15 @@ export function buildWorldSnapshot(scene) {
     extracts,
     roster,
     boss: scene.boss && !scene.boss.dead
-      ? { id: scene.boss.id, type: scene.boss.type, x: scene.boss.x, y: scene.boss.y, hp: scene.boss.hp }
+      ? {
+          id: scene.boss.id,
+          type: scene.boss.type,
+          x: scene.boss.x,
+          y: scene.boss.y,
+          hp: scene.boss.hp,
+          bossPhase: scene.boss.bossPhase || 1,
+          coreExposed: !!scene.boss.coreExposed,
+        }
       : null,
   };
 }
@@ -170,16 +181,24 @@ export function applyWorldSnapshot(scene, snap) {
       const tx = Math.floor(e.x / 16);
       const ty = Math.floor(e.y / 16);
       try {
-        scene.addEnemy?.({ id: e.id, type: e.type, x: tx, y: ty });
+        scene.addEnemy?.({ id: e.id, type: e.type, x: tx, y: ty, isElite: !!e.isElite });
       } catch (_) { /* ignore */ }
       local = scene.enemies?.get?.(e.id);
     }
     if (local) {
       local.hp = e.hp;
       local.shield = e.shield || 0;
+      if (e.isElite != null) local.isElite = !!e.isElite;
+      if (e.bossPhase != null) local.bossPhase = e.bossPhase;
+      if (e.coreExposed != null) local.coreExposed = !!e.coreExposed;
+      const flags = (e.state === 'attack' ? 1 : 0)
+        | (e.isElite ? 2 : 0)
+        | (((e.bossPhase || 0) & 3) << 2)
+        | (e.coreExposed ? 16 : 0);
       try {
         local.sprite?.setPosition?.(e.x, e.y);
-        local.netApply?.(e.x, e.y, e.hp, e.shield || 0, e.state === 'attack' ? 1 : 0, e.facing || 0, 0, 0);
+        local.applyNetFlags?.(flags);
+        local.netApply?.(e.x, e.y, e.hp, e.shield || 0, e.state === 'attack' ? 'attack' : 'idle', e.facing || 0, 0, 0);
       } catch (_) { /* ignore */ }
     }
   }

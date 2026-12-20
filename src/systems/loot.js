@@ -381,10 +381,35 @@ function isElite(type) {
   return type === 'golem' || type === 'wraith' || type === 'turret' || type === 'cult_caster';
 }
 
-export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) {
+const ELITE_GEAR_CURVE = [0, 55, 32, 11, 2, 0];
+const ELITE_REWARD_TYPES = new Set(['gun', 'magic', 'mod', 'rune', 'kit', 'shield', 'material']);
+
+function eliteUncommonPlusDrop(rng, biome, luck, materialsMul) {
+  if (rng.chance(0.5)) {
+    const g = gearItem(rng, { curve: ELITE_GEAR_CURVE, biome, luck });
+    if (g && (TIER_INDEX[ITEMS[g.id]?.tier] ?? 0) >= 1) return g;
+  }
+  const matPool = [...MAT_UNCOMMON, ...MAT_RARE].filter(
+    (id) => itemExists(id) && ITEMS[id].type === 'material' && (TIER_INDEX[ITEMS[id].tier] ?? 0) >= 1,
+  );
+  if (matPool.length) {
+    return safeMake(rng.pick(matPool), Math.max(1, Math.round(rng.int(1, 2) * materialsMul)));
+  }
+  return gearItem(rng, { curve: ELITE_GEAR_CURVE, biome, luck });
+}
+
+export function rollEnemyDrop(rng, type, {
+  luck = 0,
+  biome,
+  materialsMul = 1,
+  isElite: eliteOpt = false,
+  unlockedBlueprints = null,
+  isTraining = false,
+} = {}) {
   const d = enemyDef(type);
   const out = { items: [], credits: 0 };
   if (!d) return out;
+  const elite = !!(eliteOpt || d.elite || isElite(type));
   if (rng.chance(0.4)) out.credits = Math.round(d.xp * rng.float(0.8, 2.2));
   if (rng.chance(0.5 + luck * 0.5)) {
     const id = rng.pick(d.drops || ['mat_bone']);
@@ -406,9 +431,20 @@ export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) 
   }
   maybeKey(rng, out.items, 0.01, 'key_supply');
   maybeKey(rng, out.items, 0.0025, 'key_hatch');
-  if (isElite(type)) {
-    maybeKey(rng, out.items, 0.025, 'key_armory');
-    maybeKey(rng, out.items, 0.025, 'key_arcane');
+  if (elite) {
+    const hasUncommonPlus = out.items.some((it) => {
+      const def = it && ITEMS[it.id];
+      return !!(def && ELITE_REWARD_TYPES.has(def.type) && (TIER_INDEX[def.tier] ?? 0) >= 1);
+    });
+    if (!hasUncommonPlus) {
+      const bonus = eliteUncommonPlusDrop(rng, biome, luck, materialsMul);
+      if (bonus) out.items.push(bonus);
+    }
+    maybeKey(rng, out.items, 0.04, 'key_armory');
+    maybeKey(rng, out.items, 0.04, 'key_arcane');
+    if (!isTraining) {
+      maybeBlueprint(rng, out.items, 0.04, 'epic', unlockedBlueprints);
+    }
   }
   out.items = out.items.filter(Boolean);
   return out;

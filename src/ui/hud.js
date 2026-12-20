@@ -59,8 +59,50 @@ export class Hud {
     this.timerEl = h('div.timer', '10:00');
     this.bossWrap = h('div.boss-under-timer', { style: { display: 'none' } });
     this.bossName = h('div.bossname', '');
+    this.bossPhaseBadge = h('span.boss-phase', {
+      style: {
+        fontSize: '10px', fontWeight: 'bold', letterSpacing: '1px',
+        padding: '1px 6px', background: 'rgba(11,10,14,0.9)',
+        border: '1px solid #ffd35a', color: '#ffd35a',
+        textShadow: '1px 1px 0 #000',
+      },
+    }, 'PHASE 1');
+    this.bossCoreTag = h('span.boss-core', {
+      style: {
+        display: 'none', fontSize: '10px', fontWeight: 'bold', letterSpacing: '1px',
+        padding: '1px 6px', background: 'rgba(255,190,40,0.2)',
+        border: '1px solid #ffe066', color: '#ffe066',
+        textShadow: '1px 1px 0 #000',
+      },
+    }, 'CORE EXPOSED!');
+    this.bossHeader = h('div.boss-header', {
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' },
+    }, this.bossName, this.bossPhaseBadge, this.bossCoreTag);
+    this.bossShieldFill = h('div.fill', {
+      style: { position: 'absolute', inset: '0', background: 'linear-gradient(#7fd0ff, #2a6e9e)', transition: 'width 0.1s linear' },
+    });
+    this.bossShieldBar = h('div.boss-shieldbar', {
+      style: {
+        display: 'none', width: '360px', height: '5px', background: '#0b0a0e',
+        boxShadow: '0 0 0 1px #000, 0 0 0 2px #3b7ea1', position: 'relative', margin: '3px auto 0',
+      },
+    }, this.bossShieldFill);
     this.bossFill = h('div.fill');
-    this.bossWrap.append(this.bossName, h('div.bossbar', this.bossFill));
+    const notch65 = h('div.boss-notch', {
+      style: {
+        position: 'absolute', left: '65%', top: '0', bottom: '0', width: '2px',
+        background: 'rgba(11,10,14,0.9)', boxShadow: '0 0 0 1px rgba(255,211,90,0.6)',
+        pointerEvents: 'none', zIndex: '2',
+      },
+    });
+    const notch30 = h('div.boss-notch', {
+      style: {
+        position: 'absolute', left: '30%', top: '0', bottom: '0', width: '2px',
+        background: 'rgba(11,10,14,0.9)', boxShadow: '0 0 0 1px rgba(255,100,80,0.75)',
+        pointerEvents: 'none', zIndex: '2',
+      },
+    });
+    this.bossWrap.append(this.bossHeader, this.bossShieldBar, h('div.bossbar', this.bossFill, notch65, notch30));
     this.hudTop = h('div.hud-top', this.timerEl, this.bossWrap);
     root.appendChild(this.hudTop);
 
@@ -183,11 +225,7 @@ export class Hud {
     this.hazardEl.textContent = raid.hazardText || '';
     this.objEl.textContent = raid.objectiveText || '';
 
-    if (raid.boss && raid.bossVisible) {
-      this.bossWrap.style.display = '';
-      this.bossName.textContent = raid.boss.def.name;
-      this.bossFill.style.width = `${Math.max(0, (raid.boss.hp / raid.boss.maxHp) * 100)}%`;
-    } else this.bossWrap.style.display = 'none';
+    this.updateBoss(raid.boss, raid.bossVisible);
 
     if (raid.time_ - this.lastMini > 0.25) this.updateMaps(raid, p);
     clear(this.squad);
@@ -197,6 +235,30 @@ export class Hud {
         h('span', o.name), h('span.muted', o.team === p.team ? '' : ' (rival)'), o.downed ? h('span.red', ' DOWNED') : o.dead ? h('span.muted', ' dead') : o.extracted ? h('span.green', ' extracted') : '',
         h('div.mbar', { style: { width: `${Math.max(0, o.hp / Math.max(1, o.hpMax || 100)) * 100}%` } }),
         h('div.msh', { style: { width: `${o.shieldMax ? (o.shield / o.shieldMax) * 100 : 0}%` } })));
+    }
+  }
+
+  updateBoss(boss, visible) {
+    if (!boss || !visible) {
+      this.bossWrap.style.display = 'none';
+      return;
+    }
+    this.bossWrap.style.display = '';
+    this.bossName.textContent = boss.def?.name || boss.type || 'BOSS';
+    const phase = Math.max(1, Math.min(3, boss.bossPhase || 1));
+    const phaseCol = phase >= 3 ? '#ff4d4d' : phase === 2 ? '#ff9248' : '#ffd35a';
+    this.bossPhaseBadge.textContent = `PHASE ${phase}`;
+    this.bossPhaseBadge.style.color = phaseCol;
+    this.bossPhaseBadge.style.borderColor = phaseCol;
+    this.bossCoreTag.style.display = boss.coreExposed ? '' : 'none';
+    const maxHp = Math.max(1, boss.maxHp || 1);
+    this.bossFill.style.width = `${Math.max(0, Math.min(100, (boss.hp / maxHp) * 100))}%`;
+    const maxShield = boss.maxShield || 0;
+    if (maxShield > 0) {
+      this.bossShieldBar.style.display = '';
+      this.bossShieldFill.style.width = `${Math.max(0, Math.min(100, ((boss.shield || 0) / maxShield) * 100))}%`;
+    } else {
+      this.bossShieldBar.style.display = 'none';
     }
   }
 

@@ -39,6 +39,18 @@ class Heap {
   }
 }
 
+let _pathBudget = 3;
+
+export function resetPathBudget(maxCalls = 3) {
+  _pathBudget = Math.max(0, maxCalls | 0);
+}
+
+export function canSpendPathBudget() {
+  if (_pathBudget <= 0) return false;
+  _pathBudget -= 1;
+  return true;
+}
+
 export function findPath(w, h, passable, sx, sy, tx, ty, budget = 2500) {
   if (sx === tx && sy === ty) return [];
   if (!passable(tx, ty)) {
