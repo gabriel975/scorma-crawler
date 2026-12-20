@@ -45,12 +45,21 @@ export const RULES_DEFAULTS = {
     enemySpeedScale: 1,
   },
   xp: {
-    curveBase: 90,
-    curveExponent: 1.35,
-    extractFlat: 40,
-    extractPerSecond: 0.1,
-    deathFlat: 10,
+    // Flattened curve so the 284-node Skill Tree stays rewarding (not a brick wall).
+    // Lvl 1→2 = 85, 5→6 = 568, 10→11 = 1,287, 20→21 = 2,915.
+    curveBase: 85,
+    curveExponent: 1.18,
+    extractFlat: 75,
+    extractPerSecond: 0.2,
+    deathFlat: 20,
     attrResetPerNode: 120,
+    // One-time XP when first opening a container in a non-training raid.
+    lootAmmo: 4,
+    lootSmall: 6,
+    lootBig: 14,
+    lootWeapon: 18,
+    lootBreach: 22,
+    lootVault: 35,
   },
   economy: {
     startingCredits: 300,
@@ -193,6 +202,44 @@ export const RULES_DEFAULTS = {
 };
 
 import { deepMerge } from './genParams.js';
+
+/** Base container-loot XP for every known container kind (0 if unknown). */
+export function containerLootXp(kind) {
+  const xp = RULES.xp || {};
+  switch (kind) {
+    case 'ammo':
+      return xp.lootAmmo ?? 4;
+    case 'main_small':
+    case 'crate':
+      return xp.lootSmall ?? 6;
+    case 'main_big':
+    case 'chest':
+    case 'chest_locked':
+    case 'supply':
+      return xp.lootBig ?? 14;
+    case 'weapon':
+    case 'armory':
+      return xp.lootWeapon ?? 18;
+    case 'breach':
+      return xp.lootBreach ?? 22;
+    case 'vault':
+    case 'arcane':
+      return xp.lootVault ?? 35;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Claim one-time container loot XP. Sets `c.xpAwarded` so re-opens never double-pay.
+ * Returns the unscaled base XP (caller applies xpMul), or 0 in Training Ground / already awarded.
+ */
+export function takeContainerLootXp(c, { training = false } = {}) {
+  if (!c || c.xpAwarded) return 0;
+  c.xpAwarded = true;
+  if (training) return 0;
+  return containerLootXp(c.kind) || 0;
+}
 
 let _live = structuredClone(RULES_DEFAULTS);
 
