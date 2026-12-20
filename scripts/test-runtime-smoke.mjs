@@ -165,9 +165,12 @@ async function deployRaid(page, tag) {
   await clickBtn(page, /^Ready Up$/i, 'Ready Up lobby');
   await page.waitForTimeout(500);
   await shot(page, `${tag}-preraid`);
-  const free = await clickBtn(page, /Ready Up with Free Loadout/i, 'Free Loadout ready');
-  if (!free) await clickBtn(page, /^Ready Up$/i, 'Ready Up preraid');
+  const free = await clickBtn(page, /^Free Loadout$/i, 'Free Loadout select');
+  if (!free) await clickBtn(page, /Ready Up with Free Loadout/i, 'Free Loadout ready (legacy)');
   await clickBtn(page, /Take Free Loadout|Take it|Deploy anyway/i, 'confirm');
+  if (!(await clickBtn(page, /^Ready Up$/i, 'Ready Up preraid'))) {
+    await clickBtn(page, /^Ready Up$/i, 'Ready Up retry');
+  }
   const ok = await waitRaid(page, tag);
   await shot(page, `${tag}-raid`);
   if (!ok) throw new Error(`Failed to enter raid (${tag})`);
@@ -226,8 +229,9 @@ async function main() {
     await clickBtn(page, /^Back$/i, 'map Back');
     await page.waitForTimeout(400);
     await clickBtn(page, /^Ready Up$/i, 'Ready Up');
-    await clickBtn(page, /Ready Up with Free Loadout/i, 'Free ready');
+    await clickBtn(page, /^Free Loadout$/i, 'Free select');
     await clickBtn(page, /Take it|Take Free Loadout|Deploy anyway/i, 'confirm');
+    await clickBtn(page, /^Ready Up$/i, 'Ready deploy');
     const ok = await waitRaid(page, 'roots');
     await shot(page, '02-roots-raid');
     if (!ok) console.warn('roots raid not entered — map select may differ');
@@ -253,8 +257,9 @@ async function main() {
     await clickBtn(page, /^Back$/i, 'map Back');
     await page.waitForTimeout(400);
     await clickBtn(page, /^Ready Up$/i, 'Ready Up');
-    await clickBtn(page, /Ready Up with Free Loadout/i, 'Free ready');
+    await clickBtn(page, /^Free Loadout$/i, 'Free select');
     await clickBtn(page, /Take it|Take Free Loadout|Deploy anyway/i, 'confirm');
+    await clickBtn(page, /^Ready Up$/i, 'Ready deploy');
     const ok = await waitRaid(page, 'tombs');
     await shot(page, '03-tombs-raid');
     if (!ok) console.warn('tombs raid not entered — map select may differ');

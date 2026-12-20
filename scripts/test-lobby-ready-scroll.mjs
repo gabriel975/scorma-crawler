@@ -15,11 +15,13 @@ assert.ok(stash.includes("h('div.deploy-play.pre-raid')"), 'pre-raid root uses d
 assert.ok(!stash.includes("slim-top pre-raid"), 'no space-separated class in h() tag');
 assert.ok(stash.includes('pre-raid-lobby-btn'), 'Lobby back button on bottom row');
 assert.ok(!/deploy-top\.slim[\s\S]*← Lobby/.test(stash), 'Lobby button not in top bar');
-assert.ok(stash.includes('Ready Up with Free Loadout'), 'pre-raid Free Loadout ready button');
-assert.ok(stash.includes('onPreRaidReadyWithFreeKit'), 'Free Loadout ready wires into Ready Up');
+assert.ok(stash.includes('onPreRaidSelectFreeKit'), 'pre-raid Free Loadout select handler');
+assert.ok(stash.includes("btn('Free Loadout', () => this.onPreRaidSelectFreeKit()"), 'pre-raid Free Loadout select button');
+assert.ok(stash.includes('Use Custom Loadout'), 'can clear Free Loadout before launch');
+assert.ok(stash.includes('Free Kit Selected'), 'Free Kit overlay copy');
 assert.ok(!stash.includes("btn('Free Loadout', () => this.takeFreeKit(), 'big')") || stash.includes("renderDeployBottom"), 'standalone Free Loadout stays on deploy bottom only');
-const preRaidFn = stash.slice(stash.indexOf('renderPreRaid('), stash.indexOf('onPreRaidReadyWithFreeKit'));
-assert.ok(!preRaidFn.includes("btn('Free Loadout'"), 'Free Loadout removed from pre-raid detail col');
+const preRaidFn = stash.slice(stash.indexOf('renderPreRaid('), stash.indexOf('onPreRaidSelectFreeKit'));
+assert.ok(!/detail[\s\S]*btn\('Free Loadout'/.test(preRaidFn) || preRaidFn.includes('pre-raid-free-ready'), 'Free Loadout is on ready row');
 assert.ok(stash.includes('captureScroll'), 'stash scroll capture');
 assert.ok(stash.includes('restoreScroll'), 'stash scroll restore');
 assert.ok(stash.includes("'data-scroll': 'craft'"), 'crafting scroll key');

@@ -8,7 +8,7 @@ import { Effects } from '../systems/effects.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
-import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS } from '../systems/inventory.js';
+import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
 import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
@@ -400,8 +400,12 @@ export default class RaidScene extends Phaser.Scene {
   buildPlayers() {
     const d = save.data;
     const me = this.roster.find((r) => r.id === this.myId) || this.roster[0];
+    const usedFree = isFreeLoadoutPending(d);
+    this.usedFreeLoadout = usedFree;
     const stats0 = computeStats(d, null);
-    const inv = new Inventory(d.loadout, { slots: stats0.slots, weight: stats0.weight });
+    // Free Kit: keep custom save loadout untouched; issue loaners only for this raid instance.
+    const inv = new Inventory(usedFree ? { bag: [] } : d.loadout, { slots: stats0.slots, weight: stats0.weight });
+    if (usedFree) equipFreeLoadoutLoaners(inv);
     // Between-rounds: drones always start at full HP (incl. Reinforced Hull)
     for (const it of inv.allItems()) {
       if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
@@ -414,7 +418,7 @@ export default class RaidScene extends Phaser.Scene {
     // Free Loadout / loaner gear disables Safe Pocket; naked (no loadout) keeps 1 slot via inv.safeSlotCount().
     this.me = new Player(this, {
       id: me.id, name: me.name, team: me.team, x, y, inv, stats,
-      noSafePocket: inv.hasLoaner?.() ?? inv.allItems().some((i) => i.loaner),
+      noSafePocket: usedFree || (inv.hasLoaner?.() ?? inv.allItems().some((i) => i.loaner)),
       color: TEAM_COLORS[me.team - 1],
     });
     this.physics.add.collider(this.me.sprite, this.ground);
@@ -2487,10 +2491,16 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   restoreTrainingLoadout() {
-    if (!this.trainingSnapshot) return;
     try {
-      const snap = JSON.parse(this.trainingSnapshot);
-      const inv = new Inventory(snap, { slots: this.me.stats.slots, weight: this.me.stats.weight });
+      let inv;
+      if (this.usedFreeLoadout) {
+        inv = new Inventory({ bag: [] }, { slots: this.me.stats.slots, weight: this.me.stats.weight });
+        equipFreeLoadoutLoaners(inv);
+      } else {
+        if (!this.trainingSnapshot) return;
+        const snap = JSON.parse(this.trainingSnapshot);
+        inv = new Inventory(snap, { slots: this.me.stats.slots, weight: this.me.stats.weight });
+      }
       this.me.inv = inv;
       this.me.onEquipChanged?.();
       if (this.raidInv?.open) this.raidInv.render();
@@ -3686,16 +3696,21 @@ export default class RaidScene extends Phaser.Scene {
     const d = save.data;
     const inv = me.inv;
     const keptItems = [];
-    const loadout = { bag: [] };
-    for (const s of EQUIP_SLOTS) loadout[s] = null;
-    for (const s of SAFE_SLOTS) {
-      const it = inv.eq[s];
-      if (it && !it.loaner) {
-        loadout[s] = { ...it };
-        keptItems.push(loadout[s]);
+    const usedFree = this.usedFreeLoadout || isFreeLoadoutPending(d);
+    if (usedFree) {
+      // Custom hub loadout was never risked — leave d.loadout alone.
+    } else {
+      const loadout = { bag: [] };
+      for (const s of EQUIP_SLOTS) loadout[s] = null;
+      for (const s of SAFE_SLOTS) {
+        const it = inv.eq[s];
+        if (it && !it.loaner) {
+          loadout[s] = { ...it };
+          keptItems.push(loadout[s]);
+        }
       }
+      d.loadout = loadout;
     }
-    d.loadout = loadout;
     d.stats.deaths++;
     d.freeKit = false;
     d.freeLoadout = false;
@@ -3797,6 +3812,7 @@ export default class RaidScene extends Phaser.Scene {
       levels = this._deathResult.levelsGained || 0;
       lostItems = this._deathResult.lostItems || lostItems;
     } else if (win) {
+      const usedFree = this.usedFreeLoadout || isFreeLoadoutPending(d);
       const bagToStash = inv.bag.filter((i) => i && !i.loaner);
       d.stash.push(...bagToStash);
       keptItems.push(...bagToStash);
@@ -3804,13 +3820,22 @@ export default class RaidScene extends Phaser.Scene {
       inv.ensureBagSlots();
       for (const s of Object.keys(inv.eq)) {
         if (inv.eq[s]?.loaner) inv.eq[s] = null;
-        else if (inv.eq[s]) keptItems.push(inv.eq[s]);
+        else if (inv.eq[s]) {
+          if (usedFree) {
+            // Found gear from a Free Kit raid goes to stash; hub loadout stays intact.
+            d.stash.push(inv.eq[s]);
+            keptItems.push(inv.eq[s]);
+            inv.eq[s] = null;
+          } else {
+            keptItems.push(inv.eq[s]);
+          }
+        }
       }
       // Drones always regenerate to 100% HP (incl. Reinforced Hull) between rounds
       for (const it of inv.allItems()) {
         if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
       }
-      d.loadout = inv.serialize();
+      if (!usedFree) d.loadout = inv.serialize();
       d.credits += me.credits;
       d.stats.creditsEarned += me.credits;
       d.stats.extractions++;

@@ -31,6 +31,18 @@ function emptyLoadout() {
   return loadout;
 }
 
+/** Drop loaner Free Kit items from hub save (they are only issued in-raid). */
+function stripLoanersFromSaveData(data) {
+  if (!data) return;
+  if (Array.isArray(data.stash)) data.stash = data.stash.filter((i) => i && !i.loaner);
+  const lo = data.loadout;
+  if (!lo || typeof lo !== 'object') return;
+  for (const s of EQUIP_SLOTS) {
+    if (lo[s]?.loaner) lo[s] = null;
+  }
+  if (Array.isArray(lo.bag)) lo.bag = lo.bag.map((i) => (i?.loaner ? null : i));
+}
+
 function defaults() {
   return {
     version: SAVE_VERSION,
@@ -254,6 +266,10 @@ class Save {
         migrateSave(this.data);
         this.data.loadout = { ...emptyLoadout(), ...(this.data.loadout || {}) };
         if (this.data.freeLoadout) this.data.freeKit = true;
+        // Free Kit is issued at raid load-in only — never keep loaners in the hub save.
+        if (this.data.freeLoadout || this.data.freeKit) {
+          stripLoanersFromSaveData(this.data);
+        }
       }
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);
