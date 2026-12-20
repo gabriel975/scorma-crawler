@@ -406,8 +406,9 @@ export class Inventory {
   }
 
   /**
-   * Raid loot routing: weapons → first empty weapon slot; quick-use items → stack into
-   * matching quick slot, then first empty quick slot; otherwise fall back to bag `add`.
+   * Raid loot routing: weapons → first empty weapon slot; shields → empty shield slot
+   * when the loadout allows; quick-use items → stack into matching quick slot, then
+   * first empty quick slot; otherwise fall back to bag `add`.
    * Returns leftover quantity (0 = fully taken), same contract as `add`.
    */
   addLoot(item) {
@@ -428,6 +429,14 @@ export class Inventory {
         return left;
       }
       return this.add({ ...item, qty: left });
+    }
+
+    if (d.type === 'shield') {
+      if (!this.eq.shield && slotAccepts('shield', item, this.kitDef()) && shieldFitsLoadout(item, this.kitDef())) {
+        this.eq.shield = { ...item, qty: Math.min(1, left) };
+        return 0;
+      }
+      return this.add(item);
     }
 
     if (isQuickUseItem(item)) {
@@ -478,6 +487,13 @@ export class Inventory {
     if (isWeaponItem(item)) {
       for (const slot of WEAPON_SLOTS) {
         if (!this.eq[slot] && slotAccepts(slot, item, this.kitDef())) return true;
+      }
+      return this.canFit(item);
+    }
+
+    if (d.type === 'shield') {
+      if (!this.eq.shield && slotAccepts('shield', item, this.kitDef()) && shieldFitsLoadout(item, this.kitDef())) {
+        return true;
       }
       return this.canFit(item);
     }

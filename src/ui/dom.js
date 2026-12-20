@@ -71,7 +71,17 @@ export function tierColor(def) {
 // Item cell used in grids. opts: { selected, onClick, size, label, dragPayload, onDropPayload }
 export function itemSlot(item, opts = {}) {
   const d = itemDef(item);
-  const el = h('div.slot', { cls: (opts.big ? 'big ' : '') + (opts.selected ? 'selected ' : '') + (item ? '' : 'empty ') + (opts.locked ? 'locked' : ''), onClick: opts.onClick });
+  const el = h('div.slot', {
+    cls: (opts.big ? 'big ' : '') + (opts.selected ? 'selected ' : '') + (item ? '' : 'empty ') + (opts.locked ? 'locked' : ''),
+    onClick: opts.onClick ? (e) => {
+      // Shift-click is handled by callers as quick-transfer; never let it bubble into other UI.
+      if (e?.shiftKey) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+      }
+      opts.onClick(e);
+    } : undefined,
+  });
   if (item && d) {
     el.appendChild(h('div.tier', { style: { background: tierColor(d) } }));
     const img = h('img', { src: iconUrl(d.icon, 3), alt: d.name, draggable: false });
@@ -85,6 +95,13 @@ export function itemSlot(item, opts = {}) {
   if (opts.dragPayload && item && !opts.locked) {
     el.draggable = true;
     el.addEventListener('dragstart', (e) => {
+      // Shift+click must not start a drag (avoids glitchy DnD + missed quick-transfer).
+      if (e.shiftKey) {
+        e.preventDefault();
+        try { el.draggable = false; } catch (_) { /* ignore */ }
+        requestAnimationFrame(() => { try { el.draggable = true; } catch (_) { /* ignore */ } });
+        return;
+      }
       e.dataTransfer.setData('application/x-scorma-item', JSON.stringify(opts.dragPayload));
       e.dataTransfer.effectAllowed = 'move';
       killTooltip();

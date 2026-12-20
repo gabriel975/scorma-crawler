@@ -39,6 +39,9 @@ app.init(game);
 if (DEBUG || EDITOR) {
   window.__scorma = { game, app, save };
   import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });
+  import('./ui/stash.js').then((m) => {
+    window.__scorma.getStashScreen = m.getStashScreen;
+  });
 }
 if (EDITOR) {
   import('./editor/index.js').then((m) => m.mountEditor()).catch((e) => console.error('Editor failed to load', e));

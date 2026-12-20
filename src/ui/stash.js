@@ -46,6 +46,11 @@ import {
   STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
   matchesStashFilter, traderSection, craftCategoryForRecipe,
 } from '../data/categories.js';
+import {
+  sumDisplayedItemValues,
+  transferStashToLoadout,
+  transferLoadoutToStash,
+} from '../systems/quickTransfer.js';
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'material', 'lore'];
 const TRADER_STOCK_VER = 4;
@@ -812,12 +817,50 @@ class StashScreen {
       selected: !freeLock && sel && sel.where === slot,
       dragPayload: (!freeLock && inv.eq[slot]) ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
       onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
-      onClick: () => {
+      onClick: (e) => {
         if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
         if (locked) { toast('No Safe Pocket with loaner gear'); return; }
-        if (inv.eq[slot]) { this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render(); }
+        if (!inv.eq[slot]) return;
+        if (e?.shiftKey) {
+          this.shiftClickItem({ uid: inv.eq[slot].uid, where: 'loadout' });
+          return;
+        }
+        this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render();
       },
     });
+  }
+
+  /** Shift-click quick-transfer between stash and loadout/bag. */
+  shiftClickItem({ uid, where }) {
+    if (this.isFreeLoadoutSelected()) {
+      toast('Free Kit selected — gear is issued at raid load-in');
+      return;
+    }
+    if (where === 'stash') {
+      const item = this.d.stash.find((i) => i.uid === uid);
+      if (!item) return;
+      const res = transferStashToLoadout(this.d.stash, this.inv, item);
+      if (!res.ok) {
+        sfx.play('deny');
+        toast(res.reason === 'full' ? 'No free slot in your Inventory' : 'Cannot move item');
+        return;
+      }
+      sfx.play('item', { vol: 0.55 });
+      this.selected = null;
+      this.normalize();
+      this.render();
+      return;
+    }
+    const res = transferLoadoutToStash(this.d.stash, this.inv, uid);
+    if (!res.ok) {
+      sfx.play('deny');
+      toast('Cannot move item');
+      return;
+    }
+    sfx.play('item', { vol: 0.55 });
+    this.selected = res.item ? { uid: res.item.uid, where: 'stash' } : null;
+    this.normalize();
+    this.render();
   }
 
   freeKitOverlay() {
@@ -874,6 +917,17 @@ class StashScreen {
     return wrap;
   }
 
+  unpackAllToStash() {
+    const inv = this.inv;
+    for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
+    for (const it of inv.bag) if (it) this.d.stash.push(it);
+    inv.bag = [];
+    inv.ensureBagSlots();
+    this.selected = null;
+    this.persist();
+    this.render();
+  }
+
   renderLoadout(body) {
     const inv = this.inv;
     body.classList.add('loadout-body');
@@ -885,34 +939,30 @@ class StashScreen {
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     const sel = this.findSelected();
+    const freeLock = this.isFreeLoadoutSelected();
 
-    loadoutPane.appendChild(h('h2', 'Loadout'));
-    if (this.isFreeLoadoutSelected()) {
+    const invTitle = h('div.pane-title');
+    invTitle.appendChild(h('h2', 'Inventory'));
+    if (!freeLock) {
+      invTitle.appendChild(h('span.grow'));
+      invTitle.appendChild(btn('Unpack all', () => this.unpackAllToStash(), 'small ghost'));
+    }
+    loadoutPane.appendChild(invTitle);
+    if (freeLock) {
       loadoutPane.appendChild(h('div.row', { style: { marginBottom: '8px', gap: '8px' } },
         btn('Use Custom Loadout', () => this.clearFreeKit(), 'small primary'),
       ));
     }
     loadoutPane.appendChild(h('div.bars',
-      h('span', 'Loadout: ', h('b', this.isFreeLoadoutSelected() ? 'Free Kit' : (inv.eq.kit ? inv.kitDef().name : 'None'))),
+      h('span', 'Loadout: ', h('b', freeLock ? 'Free Kit' : (inv.eq.kit ? inv.kitDef().name : 'None'))),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
-    const freeLock = this.isFreeLoadoutSelected();
     const loadoutInner = h('div');
     loadoutInner.appendChild(this.renderLoadoutSections(inv, sel));
     loadoutInner.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
       h('span', 'Bag'),
-      h('span.grow'),
-      freeLock ? null : btn('Unpack all', () => {
-        for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
-        for (const it of inv.bag) if (it) this.d.stash.push(it);
-        inv.bag = [];
-        inv.ensureBagSlots();
-        this.selected = null;
-        this.persist();
-        this.render();
-      }, 'small ghost'),
     ));
     const bag = h('div.grid');
     inv.ensureBagSlots();
@@ -923,9 +973,14 @@ class StashScreen {
         selected: !freeLock && sel && it && sel.item.uid === it.uid,
         dragPayload: (!freeLock && it) ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
-        onClick: () => {
+        onClick: (e) => {
           if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
-          if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); }
+          if (!it) return;
+          if (e?.shiftKey) {
+            this.shiftClickItem({ uid: it.uid, where: 'loadout' });
+            return;
+          }
+          this.selected = { uid: it.uid, where: 'loadout' }; this.render();
         },
       }));
     }
@@ -934,7 +989,11 @@ class StashScreen {
     if (this.hasLoaner() && !freeLock) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
     const filtered = this.sortedStash(this.stashFilter);
-    stashPane.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
+    const stashValue = sumDisplayedItemValues(filtered);
+    const stashTitle = h('div.pane-title');
+    stashTitle.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
+    stashTitle.appendChild(h('span.stash-value', credits(stashValue)));
+    stashPane.appendChild(stashTitle);
     stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     stashPane.appendChild(this.filterRow(
       [{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }],
@@ -947,7 +1006,13 @@ class StashScreen {
         selected: sel && sel.item.uid === it.uid,
         dragPayload: { uid: it.uid, from: 'stash' },
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash', ontoUid: it.uid }),
-        onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
+        onClick: (e) => {
+          if (e?.shiftKey) {
+            this.shiftClickItem({ uid: it.uid, where: 'stash' });
+            return;
+          }
+          this.selected = { uid: it.uid, where: 'stash' }; this.render();
+        },
       }));
     }
     stashPane.appendChild(grid);
@@ -1619,9 +1684,16 @@ class StashScreen {
         this.render();
       },
     });
+    // State key shares the search/filter toolbar row (no dedicated full-width row).
+    const stateLegend = h('div.tree-state-legend', { 'aria-label': 'Node state legend' },
+      h('span.tree-state', h('span.tree-state-swatch.unlocked'), 'Unlocked'),
+      h('span.tree-state', h('span.tree-state-swatch.available'), 'Available'),
+      h('span.tree-state', h('span.tree-state-swatch.locked'), 'Locked'),
+    );
     toolbar.append(
       search,
       btn('Fit All', () => { this.treeCam = fitCam(); this.render(); }, 'small'),
+      stateLegend,
     );
     const legend = h('div.tree-legend');
     legend.appendChild(h('button.tree-legend-item', {
@@ -1640,14 +1712,9 @@ class StashScreen {
         },
       }, h('span.tree-swatch', { style: { background: info.color } }), info.name));
     }
-    toolbar.appendChild(legend);
-    // State key: branch color = unlocked; outline = available; muted = locked.
-    const stateLegend = h('div.tree-state-legend', { 'aria-label': 'Node state legend' },
-      h('span.tree-state', h('span.tree-state-swatch.unlocked'), 'Unlocked'),
-      h('span.tree-state', h('span.tree-state-swatch.available'), 'Available'),
-      h('span.tree-state', h('span.tree-state-swatch.locked'), 'Locked'),
-    );
-    toolbar.appendChild(stateLegend);
+    const toolbarRight = h('div.tree-toolbar-right');
+    toolbarRight.appendChild(legend);
+    toolbar.appendChild(toolbarRight);
     main.appendChild(toolbar);
 
     const svg = svgEl('svg', {
