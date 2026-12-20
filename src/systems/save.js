@@ -6,7 +6,7 @@ import * as ItemAPI from '../data/items.js';
 import { resolveDeployMapId } from '../data/biomes.js';
 import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isQuickUseItem } from './inventory.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 const REMOVED_IDS = new Set([
   'tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope',
@@ -62,6 +62,8 @@ function defaults() {
     freeLoadout: false,
     stashOrder: 'auto',
     lore: [],
+    /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
+    unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
     settings: { sound: true, shake: true },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
@@ -247,6 +249,16 @@ export function migrateSave(data) {
   } else {
     migrateItemsInSave(data);
   }
+
+  // Phase 4: unlockedBlueprints — legacy saves migrate to [] without touching gear/credits/XP.
+  if (!Array.isArray(data.unlockedBlueprints)) {
+    data.unlockedBlueprints = [];
+  } else {
+    data.unlockedBlueprints = [...new Set(
+      data.unlockedBlueprints.filter((id) => typeof id === 'string' && id.length > 0),
+    )];
+  }
+
   data.selectedMap = resolveDeployMapId(data.selectedMap);
   data.version = SAVE_VERSION;
   return data;

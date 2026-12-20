@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import './ui/style.css';
+// Register recipes + Blueprint items before BootScene bakes textures / loot rolls.
+import './data/recipes.js';
 import { GAME_WIDTH, GAME_HEIGHT, DEBUG, EDITOR } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import RaidScene from './scenes/RaidScene.js';

@@ -2,6 +2,7 @@ import { TIER_COLORS, TIER_NAMES } from '../config.js';
 import { iconUrl } from '../gen/textures.js';
 import { itemDef, itemName, gunStats, magicStats, ITEMS, itemWeight, itemValue } from '../data/items.js';
 import { sfx } from '../systems/sfx.js';
+import { save } from '../systems/save.js';
 
 export const ui = () => document.getElementById('ui');
 
@@ -88,6 +89,11 @@ export function itemSlot(item, opts = {}) {
     el.appendChild(img);
     if (item.qty > 1) el.appendChild(h('span.qty', String(item.qty)));
     if (item.loaner) el.appendChild(h('span.qty', { style: { left: '3px', right: 'auto', color: '#8d899c' } }, 'L'));
+    if (d.type === 'blueprint') {
+      const known = Array.isArray(save.data?.unlockedBlueprints)
+        && save.data.unlockedBlueprints.includes(d.recipeId);
+      el.appendChild(h('span.bp-badge', { cls: known ? 'known' : 'new' }, known ? 'Known' : 'New'));
+    }
     attachTooltip(el, item);
   }
   if (opts.label) el.appendChild(h('span.label', opts.label));
@@ -183,6 +189,13 @@ export function statRow(label, value, valueCls = '') {
  * Fill a fixed Item-info / detail body: name, type, optional desc, then aligned stats.
  * opts: { tierPrefix, loaner, desc, maxStats, empty }
  */
+function blueprintStatusLabel(d) {
+  if (!d || d.type !== 'blueprint') return null;
+  const known = Array.isArray(save.data?.unlockedBlueprints)
+    && save.data.unlockedBlueprints.includes(d.recipeId);
+  return known ? 'Already Learned' : 'New Blueprint';
+}
+
 export function fillItemBody(el, item, opts = {}) {
   clear(el);
   if (!item) {
@@ -194,6 +207,14 @@ export function fillItemBody(el, item, opts = {}) {
   const loaner = opts.loaner && item.loaner ? ' · loaner' : '';
   el.appendChild(h('div.name', { style: { color: tierColor(d) } }, itemName(item)));
   el.appendChild(h('div.type', `${tier}${typeName(d)}${loaner}`.trim()));
+  if (d.type === 'blueprint') {
+    const out = ITEMS[d.unlocks];
+    if (out) el.appendChild(h('div.small', { style: { color: tierColor(out) } }, `Unlocks: ${out.name}`));
+    const status = blueprintStatusLabel(d);
+    if (status) {
+      el.appendChild(h('div.bp-status', { cls: status.startsWith('Already') ? 'known' : 'new' }, status));
+    }
+  }
   if (opts.desc && d.desc) el.appendChild(h('div.desc', d.desc));
   const stats = h('div.item-stats');
   let lines = statLines(item);
@@ -205,6 +226,12 @@ export function fillItemBody(el, item, opts = {}) {
 export function itemSummary(item) {
   const d = itemDef(item);
   const lines = [h('div.name', { style: { color: tierColor(d) } }, itemName(item)), h('div.type', `${TIER_NAMES[d.tier] || ''} ${typeName(d)}`)];
+  if (d.type === 'blueprint') {
+    const out = ITEMS[d.unlocks];
+    if (out) lines.push(h('div.small', { style: { color: tierColor(out) } }, `Unlocks: ${out.name}`));
+    const status = blueprintStatusLabel(d);
+    if (status) lines.push(h('div.bp-status', { cls: status.startsWith('Already') ? 'known' : 'new' }, status));
+  }
   for (const s of statLines(item)) lines.push(statRow(s[0], s[1]));
   if (d.desc) lines.push(h('div.muted.small', { style: { marginTop: '4px' } }, d.desc));
   return lines;
@@ -214,6 +241,7 @@ export function typeName(d) {
   return {
     gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout',
     shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key',
+    blueprint: 'blueprint',
     mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone',
     drone_module: 'drone module', drone_mod: 'drone module',
     drone_attach: 'drone attachment', drone_att: 'drone attachment',

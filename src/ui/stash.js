@@ -14,7 +14,10 @@ import {
   packUnitPrice, totalCost, maxBuyQty, clampBuyQty, canBuy, executeTraderBuy,
 } from '../systems/traderBuy.js';
 import { computeStats } from '../systems/stats.js';
-import { RECIPES } from '../data/recipes.js';
+import {
+  RECIPES, recipeIsUnlocked, recipeRequiresBlueprint,
+  BLUEPRINT_TOTAL, countUnlockedBlueprints, blueprintDropHint,
+} from '../data/recipes.js';
 import {
   NODES, EDGES, BRANCHES, describeStats, nodeStatLabel, sumStats, xpForLevel, resetCost, treeBounds,
   spentPoints, canUnlock, SLOT_NODES,
@@ -55,8 +58,8 @@ import {
   transferLoadoutToStash,
 } from '../systems/quickTransfer.js';
 
-const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'material', 'lore'];
-const TRADER_STOCK_VER = 4;
+const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'blueprint', 'material', 'lore'];
+const TRADER_STOCK_VER = 5;
 const NAV_TABS = [
   ['lobby', 'Lobby'],
   ['loadout', 'Stash'],
@@ -123,6 +126,8 @@ class StashScreen {
     this.peerMenu = null; // { id, x, y } host context menu on teammate
     this.stashFilter = 'all';
     this.sellFilter = 'all';
+    this.craftCatFilter = 'all';
+    this.craftUnlockFilter = 'all'; // all | unlocked | locked
     this.traderBuyIndex = null; // selected stock row index in traderStock()
     this.buyQty = 1;
     this.trainingMonsters = false;
@@ -1154,8 +1159,42 @@ class StashScreen {
         if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
       }
     }
+    // Learn Blueprints only in Stash (lobby) — never mid-raid.
+    if (d.type === 'blueprint' && context === 'loadout' && where === 'stash') {
+      const known = Array.isArray(this.d.unlockedBlueprints)
+        && this.d.unlockedBlueprints.includes(d.recipeId);
+      if (known) {
+        actions.appendChild(h('div.small.muted', 'Already Learned — sell to Trader'));
+      } else {
+        actions.appendChild(btn('Learn', () => this.learnBlueprint(item), 'small primary'));
+      }
+    }
     el.appendChild(actions);
     return el;
+  }
+
+  learnBlueprint(item) {
+    const d = ITEMS[item?.id];
+    if (!d || d.type !== 'blueprint' || !d.recipeId) return;
+    if (!Array.isArray(this.d.unlockedBlueprints)) this.d.unlockedBlueprints = [];
+    if (this.d.unlockedBlueprints.includes(d.recipeId)) {
+      toast('Already Learned — sell to Trader');
+      sfx.play('deny');
+      return;
+    }
+    // Consume exactly 1 Blueprint from stash.
+    const stack = this.d.stash.find((i) => i.uid === item.uid);
+    if (!stack) return;
+    if (stack.qty > 1) stack.qty -= 1;
+    else this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
+    this.d.unlockedBlueprints.push(d.recipeId);
+    this.d.unlockedBlueprints = [...new Set(this.d.unlockedBlueprints)];
+    const out = ITEMS[d.unlocks];
+    toast(`Learned blueprint: ${out?.name || d.name}`);
+    sfx.play('craft');
+    this.selected = null;
+    save.commit();
+    this.render();
   }
 
   equipFromStash(item, slot) {
@@ -1450,9 +1489,9 @@ class StashScreen {
       for (const f of fixed) {
         const [id, q] = f.split(':');
         if (!ITEMS[id] || id === 'c_heartbloom') continue;
-        // Never sell keys, drones, or Rare+ materials
+        // Never sell keys, drones, Blueprints, or Rare+ materials
         const def = ITEMS[id];
-        if (def.type === 'key' || def.type === 'drone') continue;
+        if (def.type === 'key' || def.type === 'drone' || def.type === 'blueprint') continue;
         if (def.type === 'material' && TIER_INDEX[def.tier] >= 2) continue;
         stock.push({ id, qty: +q, infinite: true });
       }
@@ -1463,7 +1502,8 @@ class StashScreen {
         allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('tool'),
       ).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier
         && x.id !== 'kit_basic' && x.id !== 'c_heartbloom' && x.id !== CROWBAR_ID
-        && x.type !== 'key' && x.type !== 'drone' && x.tier !== 'legendary' && x.tier !== 'special');
+        && x.type !== 'key' && x.type !== 'drone' && x.type !== 'blueprint'
+        && x.tier !== 'legendary' && x.tier !== 'special');
       rng.shuffle(gear);
       for (const g of gear.slice(0, 7)) stock.push({ id: g.id, qty: 1, infinite: false, left: 1 });
       this.d.traderDay = day;
@@ -1711,8 +1751,26 @@ class StashScreen {
     const main = h('div.stash-main', { 'data-scroll': 'craft' });
     const side = h('div.stash-side', { 'data-scroll': 'craft-side' });
     body.append(main, side);
+    const unlockedBp = countUnlockedBlueprints(this.d.unlockedBlueprints);
     main.appendChild(h('h2', 'Workbench'));
-    main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Materials come from enemies and containers.'));
+    main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Epic/Legendary recipes need Blueprints found in raids.'));
+    main.appendChild(h('div.bp-progress', `Blueprints: ${unlockedBp} / ${BLUEPRINT_TOTAL}`));
+
+    const catFilters = [{ id: 'all', label: 'All' }, ...CRAFT_CATS.map((c) => ({ id: c, label: c }))];
+    main.appendChild(this.filterRow(catFilters, this.craftCatFilter, (id) => {
+      this.craftCatFilter = id;
+      this.render();
+    }));
+    main.appendChild(this.filterRow(
+      [
+        { id: 'all', label: 'All' },
+        { id: 'unlocked', label: 'Unlocked' },
+        { id: 'locked', label: 'Locked' },
+      ],
+      this.craftUnlockFilter,
+      (id) => { this.craftUnlockFilter = id; this.render(); },
+    ));
+
     const byCat = Object.fromEntries(CRAFT_CATS.map((c) => [c, []]));
     for (const r of RECIPES) {
       const out = ITEMS[r.out.id];
@@ -1720,46 +1778,104 @@ class StashScreen {
       if (!byCat[cat]) byCat[cat] = [];
       byCat[cat].push(r);
     }
-    for (const cat of CRAFT_CATS) {
-      const recipes = byCat[cat] || [];
+    const catsToShow = this.craftCatFilter === 'all'
+      ? CRAFT_CATS
+      : CRAFT_CATS.filter((c) => c === this.craftCatFilter);
+
+    for (const cat of catsToShow) {
+      let recipes = byCat[cat] || [];
+      recipes = recipes.filter((r) => {
+        const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
+        if (this.craftUnlockFilter === 'unlocked') return unlocked;
+        if (this.craftUnlockFilter === 'locked') return !unlocked;
+        return true;
+      });
       if (!recipes.length) continue;
       main.appendChild(h('h3.mt', cat));
       const list = h('div.list');
       for (const r of recipes) {
-        const can = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
         const out = ITEMS[r.out.id];
-        list.appendChild(h('div.list-item', { cls: (this.selectedRecipe === r.id ? 'active ' : '') + (can ? '' : 'disabled'), onClick: () => { this.selectedRecipe = r.id; this.render(); } },
+        const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
+        const gated = recipeRequiresBlueprint(r);
+        const canMats = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
+        const can = unlocked && canMats;
+        const cls = [
+          this.selectedRecipe === r.id ? 'active' : '',
+          !unlocked ? 'bp-locked' : '',
+          unlocked && !canMats ? 'disabled' : '',
+        ].filter(Boolean).join(' ');
+        const meta = !unlocked
+          ? h('div.tiny.muted', blueprintDropHint(r))
+          : h('div.tiny.muted', Object.entries(r.in).map(([id, q]) => `${ITEMS[id]?.name || id} ${this.countInStash(id)}/${q}`).join(' · '));
+        const badges = h('span.p');
+        if (!unlocked && gated) badges.appendChild(h('span.bp-req', 'Blueprint Required'));
+        else if (can) badges.appendChild(document.createTextNode('✓'));
+        list.appendChild(h('div.list-item', {
+          cls,
+          onClick: () => { this.selectedRecipe = r.id; this.render(); },
+        },
           h('img', { src: iconUrl(out.icon, 2) }),
-          h('span.n', h('span', { style: { color: tierColor(out) } }, r.name), h('div.tiny.muted', Object.entries(r.in).map(([id, q]) => `${ITEMS[id].name} ${this.countInStash(id)}/${q}`).join(' · '))),
-          h('span.p', can ? '✓' : '')));
+          h('span.n', h('span', { style: { color: tierColor(out) } }, r.name), meta),
+          badges));
       }
       main.appendChild(list);
     }
     side.appendChild(h('h2', 'Materials'));
     const mats = h('div.grid');
-    for (const it of this.sortedStash('materials')) mats.appendChild(itemSlot(it));
+    for (const it of this.sortedStash('materials')) {
+      mats.appendChild(itemSlot(it, {
+        selected: this.selected?.where === 'stash' && this.selected?.uid === it.uid,
+        onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
+      }));
+    }
     if (!mats.children.length) mats.appendChild(h('div.muted.small', 'No materials yet.'));
     side.appendChild(mats);
+
+    // Blueprint detail when a stash blueprint is selected from the materials grid
+    if (this.selected?.where === 'stash') {
+      const bpItem = this.d.stash.find((i) => i.uid === this.selected.uid);
+      if (bpItem && ITEMS[bpItem.id]?.type === 'blueprint') {
+        side.appendChild(this.renderDetail({ item: bpItem, where: 'stash' }, 'loadout'));
+      }
+    }
+
     const r = RECIPES.find((x) => x.id === this.selectedRecipe);
     if (r) {
       const out = ITEMS[r.out.id];
-      const can = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
+      const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
+      const canMats = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
+      const can = unlocked && canMats;
       const det = h('div.detail.mt');
       det.appendChild(h('div.name', { style: { color: tierColor(out) } }, `${out.name} x${r.out.qty}`));
       det.appendChild(h('div.type', typeName(out)));
-      det.appendChild(h('div.desc', out.desc || ''));
+      if (!unlocked) {
+        det.appendChild(h('div.bp-req-badge', 'Blueprint Required'));
+        det.appendChild(h('div.desc', blueprintDropHint(r)));
+      } else {
+        det.appendChild(h('div.desc', out.desc || ''));
+      }
       for (const [id, q] of Object.entries(r.in)) {
         det.appendChild(statRow(ITEMS[id].name, `${this.countInStash(id)} / ${q}`, this.countInStash(id) >= q ? 'green' : 'red'));
       }
-      det.appendChild(h('div.actions', btn('Craft', () => {
-        if (!can) { sfx.play('deny'); return; }
+      const craftBtn = btn('Craft', () => {
+        if (!recipeIsUnlocked(r, this.d.unlockedBlueprints)) {
+          sfx.play('deny');
+          toast('Blueprint Required');
+          return;
+        }
+        if (!Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q)) {
+          sfx.play('deny');
+          return;
+        }
         for (const [id, q] of Object.entries(r.in)) this.removeFromStash(id, q);
         this.d.stash.push(makeItem(r.out.id, r.out.qty));
         sfx.play('craft');
         toast(`Crafted ${out.name}`);
         save.commit();
         this.render();
-      }, can ? 'primary' : '')));
+      }, can ? 'primary' : '');
+      if (!can) craftBtn.disabled = true;
+      det.appendChild(h('div.actions', craftBtn));
       side.appendChild(det);
     }
   }

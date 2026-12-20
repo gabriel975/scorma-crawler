@@ -8,6 +8,7 @@
 import './stub-location.mjs';
 import assert from 'node:assert/strict';
 import { ITEMS } from '../src/data/items.js';
+import '../src/data/recipes.js'; // registers Blueprint items before icon audit
 import { HELD, ICONS } from '../src/gen/sprites.js';
 import { heldTextureFor } from '../src/entities/Avatar.js';
 
