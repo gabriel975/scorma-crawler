@@ -103,7 +103,7 @@ class StashScreen {
 
   makeInventory() {
     const stats = computeStats(this.d, null);
-    const inv = new Inventory(this.d.loadout, { slots: stats.slots, weight: stats.weight });
+    const inv = new Inventory(this.d.loadout, { slots: stats.slots, weight: stats.weight, ammoWeight: stats.ammoWeight });
     // bonus slots depend on attributes only
     return inv;
   }
@@ -815,7 +815,7 @@ class StashScreen {
       if (item.id === CROWBAR_ID || d.fixed) {
         actions.appendChild(h('div.small.muted', 'Not sellable'));
       } else {
-        const price = Math.floor(value * 0.5);
+        const price = Math.floor(value * this.sellRate());
         actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
         if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
       }
@@ -1193,10 +1193,15 @@ class StashScreen {
     side.appendChild(this.renderDetail(sel && sel.where === 'stash' ? sel : null, 'trader'));
   }
 
+  sellRate() {
+    const st = computeStats(this.d, this.inv);
+    return st.sellPriceBonus != null ? st.sellPriceBonus : 0.5;
+  }
+
   sell(item, qty) {
     if (item.id === CROWBAR_ID || ITEMS[item.id]?.fixed) { toast('Cannot sell'); return; }
     const unit = itemValue({ ...item, qty: 1 });
-    const total = Math.floor(unit * 0.5 * qty);
+    const total = Math.floor(unit * this.sellRate() * qty);
     if (item.qty <= qty) this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     else item.qty -= qty;
     this.d.credits += total;
