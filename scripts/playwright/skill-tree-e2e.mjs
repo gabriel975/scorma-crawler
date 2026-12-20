@@ -271,11 +271,56 @@ try {
   const labeled = await page.locator('svg.tree-svg text').count();
   if (labeled !== 0) throw new Error(`skill tree should be icon-only, found ${labeled} text labels`);
   const icons = await page.locator('svg.tree-svg .node-icon').count();
-  if (icons < 200) throw new Error(`expected compound icons on nodes, got ${icons}`);
+  if (icons !== 284) throw new Error(`expected 284 compound icons on nodes, got ${icons}`);
+  const iconAudit = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('svg.tree-svg .node')];
+    const bad = [];
+    for (const g of nodes) {
+      const id = g.getAttribute('data-node');
+      const icon = g.querySelector('.node-icon');
+      if (!icon) { bad.push(`${id}: missing icon`); continue; }
+      const vb = icon.getAttribute('viewBox') || '';
+      if (!/^-?\d+(\.\d+)?\s+-?\d+(\.\d+)?\s+\d+(\.\d+)?\s+\d+(\.\d+)?$/.test(vb.trim())) {
+        bad.push(`${id}: bad viewBox ${vb}`);
+      }
+      const kids = icon.querySelectorAll('path, circle, rect, g, polygon, line');
+      if (!kids.length) bad.push(`${id}: empty icon`);
+      const bb = icon.getBBox?.();
+      if (bb && (bb.width < 0.5 || bb.height < 0.5)) bad.push(`${id}: 0x0 bbox`);
+    }
+    return { total: nodes.length, bad };
+  });
+  if (iconAudit.bad.length) {
+    throw new Error(`broken live icons (${iconAudit.bad.length}): ${iconAudit.bad.slice(0, 20).join('; ')}`);
+  }
 
   await page.getByRole('button', { name: 'Fit All' }).click();
   await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(OUT, 'skill-tree-ui.png') });
+  const stateLegend = await page.locator('.tree-state-legend').count();
+  if (!stateLegend) throw new Error('missing Unlocked/Available/Locked state legend');
+  await page.screenshot({ path: path.join(OUT, 'skill-tree-ui.png'), fullPage: false });
+  await page.locator('.tree-stage').screenshot({ path: path.join(OUT, 'skill-tree-full.png') });
+
+  // Zoomed branch closeups: pan to a core-adjacent hub, wheel-zoom in, screenshot.
+  const branchHubs = {
+    combat: 'combat_weapon_damage_1',
+    arcane: 'arcane_spell_damage_1',
+    surv: 'surv_shield_capacity_1',
+    mobility: 'mobility_max_stamina_1',
+    tech: 'tech_carry_weight_1',
+  };
+  for (const [branch, hubId] of Object.entries(branchHubs)) {
+    const pt = await bringNodeOnScreen(page, hubId);
+    await page.mouse.move(pt.x, pt.y);
+    for (let z = 0; z < 6; z++) {
+      await page.mouse.wheel(0, -180);
+      await page.waitForTimeout(40);
+    }
+    await page.waitForTimeout(100);
+    await page.locator('.tree-stage').screenshot({ path: path.join(OUT, `skill-tree-branch-${branch}.png`) });
+    await page.getByRole('button', { name: 'Fit All' }).click();
+    await page.waitForTimeout(80);
+  }
 
   const hoverId = await page.evaluate(() => {
     const avail = document.querySelector('[data-node].available');

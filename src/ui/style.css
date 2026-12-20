@@ -273,9 +273,23 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 }
 .tree-legend-item.on { color: #fff; box-shadow: 0 0 0 1px var(--gold); }
 .tree-swatch { width: 8px; height: 8px; display: inline-block; }
+.tree-state-legend {
+  display: flex; flex-wrap: wrap; gap: 8px; width: 100%;
+  background: rgba(22,20,28,0.88); box-shadow: 0 0 0 1px var(--line);
+  padding: 4px 8px; font-size: 11px; color: var(--muted);
+}
+.tree-state { display: inline-flex; align-items: center; gap: 5px; }
+.tree-state-swatch {
+  width: 10px; height: 10px; border-radius: 50%;
+  box-shadow: 0 0 0 1px #0b0a0e;
+}
+.tree-state-swatch.unlocked { background: #ff8b5a; box-shadow: 0 0 0 1px #fff; }
+.tree-state-swatch.available { background: #241f30; box-shadow: 0 0 0 2px #ff8b5a; }
+.tree-state-swatch.locked { background: #121018; box-shadow: 0 0 0 1px #2e2a38; }
 .node { cursor: pointer; }
 .node-hit { pointer-events: all; }
-.node-icon { pointer-events: none; }
+.node-icon { pointer-events: none; overflow: visible; }
+.tree-edges { pointer-events: none; }
 .node.search-miss, .node.filtered { opacity: 0.18; }
 .node.search-hit .node-shape { stroke: #fff; }
 .node.keystone-off { opacity: 0.38; }
@@ -290,9 +304,11 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .tree-tip-name { color: var(--gold); font-weight: bold; }
 .tree-tip-meta { color: var(--muted); font-size: 11px; margin: 2px 0; }
 .tree-tip-effect { color: #e8e5f0; }
-.node.locked .node-shape { fill: #15131b; stroke: #3a3546; }
-.node.available .node-shape { fill: #2a2634; }
-.edge { stroke: #3a3546; stroke-width: 1.5; }
+/* State colors — unlocked fill comes from inline branch color; available/locked via CSS. */
+.node.locked .node-shape { fill: #121018; stroke: #2e2a38; }
+.node.available .node-shape { fill: #241f30; }
+.node.active .node-shape { stroke: #fff; }
+.edge { stroke: #3a3546; stroke-width: 1.5; stroke-linecap: round; }
 .edge.lit { stroke: #ffd35a; }
 .edge.dim { opacity: 0.18; }
 .tree-panel .tree-prereq { margin: 4px 0 0 16px; padding: 0; }

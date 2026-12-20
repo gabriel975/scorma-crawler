@@ -7,7 +7,11 @@ import {
   nodeStatLabel, describeStats, spentPoints, nodeCost, resetCost,
   activeAbilitySlots, isKeystoneEnabled, nodeIconKey, sumAllEffects,
 } from '../src/data/attributes.js';
-import { ICON_SPEC, renderNodeIconSvg } from '../src/data/skillTreeIcons.js';
+import {
+  ICON_SPEC, ICON_VIEW, renderNodeIconSvg, hasIconDefinition, iconKindFor, iconSvgIsValid,
+  svgMarkupHasDuplicateAttrs,
+} from '../src/data/skillTreeIcons.js';
+import { nodeDrawRadius } from '../src/ui/skillTreeLogic.js';
 import { computeStats } from '../src/systems/stats.js';
 
 const ids = allNodeIds();
@@ -187,6 +191,52 @@ assert.strictEqual(nodeIconKey(NODES.combat_weapon_damage_1), 'Weapon damage');
 assert.ok(ICON_SPEC[nodeIconKey(NODES.combat_weapon_damage_1)]);
 const svg = renderNodeIconSvg(NODES.combat_weapon_damage_1, { color: '#ff8b5a', bg: '#111', size: 28 });
 assert.ok(svg.includes('<svg') && svg.includes('path'));
+assert.ok(iconSvgIsValid(svg));
+assert.ok(svg.includes(`viewBox="-${ICON_VIEW} -${ICON_VIEW} ${ICON_VIEW * 2} ${ICON_VIEW * 2}"`), 'icons use fixed design viewBox');
+
+// Every node must resolve to a real, non-empty, non-broken icon definition.
+const brokenIcons = [];
+for (const id of ids) {
+  const n = NODES[id];
+  const kind = iconKindFor(n);
+  if (!hasIconDefinition(n)) {
+    brokenIcons.push(`${id} missing ICON_SPEC for kind=${kind}`);
+    continue;
+  }
+  for (const size of [13, 15, 18, 24, 28]) {
+    const markup = renderNodeIconSvg(n, { color: '#ffd35a', bg: '#1a1622', size });
+    if (!iconSvgIsValid(markup)) brokenIcons.push(`${id} invalid svg at size ${size}`);
+    if (svgMarkupHasDuplicateAttrs(markup)) brokenIcons.push(`${id} duplicate XML attrs at size ${size}`);
+    if (!markup.includes(`viewBox="-${ICON_VIEW}`)) brokenIcons.push(`${id} clipped viewBox at size ${size}`);
+  }
+}
+assert.strictEqual(brokenIcons.length, 0, `broken icons:\n${brokenIcons.slice(0, 40).join('\n')}`);
+
+// Edge clearance: no edge mid-segment may pass through an unrelated node.
+function distPointToSeg(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return { d: Math.hypot(px - x1, py - y1), t: 0 };
+  let t = ((px - x1) * dx + (py - y1) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return { d: Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)), t };
+}
+const CLEARANCE = 6;
+const throughHits = [];
+for (const [a, b] of EDGES) {
+  const na = NODES[a];
+  const nb = NODES[b];
+  for (const wid of ids) {
+    if (wid === a || wid === b) continue;
+    const nw = NODES[wid];
+    const { d, t } = distPointToSeg(nw.x, nw.y, na.x, na.y, nb.x, nb.y);
+    if (t < 0.08 || t > 0.92) continue;
+    const need = nodeDrawRadius(nw) + CLEARANCE;
+    if (d < need) throughHits.push(`${a}–${b} through ${wid} (d=${d.toFixed(1)}, need=${need})`);
+  }
+}
+assert.strictEqual(throughHits.length, 0, `edges through nodes:\n${throughHits.join('\n')}`);
 
 const effects = sumAllEffects(['core', cheap[0], 'combat_active_point_blank_blast']);
 assert.ok(effects.abilities.includes('combat_active_point_blank_blast'));
