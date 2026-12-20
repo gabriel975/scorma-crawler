@@ -30,6 +30,7 @@ import { RaidInventory } from '../ui/raidInventory.js';
 import { RaidCrosshair } from '../ui/raidCrosshair.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
 import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
+import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../systems/raidCombatGate.js';
 import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../systems/keybinds.js';
@@ -654,7 +655,11 @@ export default class RaidScene extends Phaser.Scene {
       if (now - (this.lastTabMs || 0) > 150) {
         this.lastTabMs = now;
         if (this.paused) this.togglePause();
+        const wasOpen = !!this.raidInv?.open;
         this.raidInv?.toggle();
+        // Opening OR closing inventory must not latch a shot from the current mouse state.
+        this.blockCombatInput();
+        if (!wasOpen && this.raidInv?.open) this.blockCombatInput();
       }
       return;
     }
@@ -1915,7 +1920,7 @@ export default class RaidScene extends Phaser.Scene {
 
   tryTake(pk) {
     if (pk.taken || this.pendingTake.has(pk.id)) return;
-    if (pk.item && !this.me.inv.canFit(pk.item)) {
+    if (pk.item && !this.me.inv.canFitLoot(pk.item)) {
       if (!this.fullMsgT || this.time_ - this.fullMsgT > 2) {
         this.fullMsgT = this.time_;
         this.hud.message('Bag full', 'red');
@@ -1953,12 +1958,13 @@ export default class RaidScene extends Phaser.Scene {
         sfx.play('coin');
         this.fx.number(pk.x, pk.y, `${n}`, '#ffd35a');
       } else {
-        const left = me.inv.add(pk.item);
+        const left = me.inv.addLoot(pk.item);
         if (left > 0) {
           // couldn't fit after all: put it back
           pk.taken = false;
           this.spawnPickup({ x: pk.x, y: pk.y, item: { ...pk.item, qty: left } });
         }
+        me.onEquipChanged?.();
         const d = ITEMS[pk.item.id];
         sfx.play(d.type === 'gun' || d.type === 'magic' || d.type === 'key' ? 'item' : 'pickup', { vol: 0.7 });
         this.hud.log(`+ ${itemName(pk.item)}${pk.item.qty > 1 ? ' x' + pk.item.qty : ''}`);
@@ -1970,12 +1976,33 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   dropItem(item, qty) {
-    const it = this.me.inv.removeUid(item.uid, qty);
-    if (!it) return;
+    if (!item) return;
+    const want = qty == null ? item.qty : qty;
+    // Items already in inventory (normal drop) vs overflow from mid-raid detach (raw makeItem).
+    let it = this.me.inv.find(item.uid) ? this.me.inv.removeUid(item.uid, want) : null;
+    if (!it) it = { ...item, qty: want };
+    if (!it || !(it.qty > 0)) return;
     this.me.onEquipChanged();
     const a = this.me.aim;
     this.spawnPickup({ x: this.me.x + Math.cos(a) * 14, y: this.me.y + Math.sin(a) * 14, item: it });
     sfx.play('door', { vol: 0.4 });
+  }
+
+  /** Block weapon fire / melee while raid UI overlays are up; clear latch on open. */
+  blockCombatInput() {
+    this.suppressUseClick = true;
+    this.prevLeft = true;
+    this.prevRight = true;
+  }
+
+  isRaidUiBlocking() {
+    return !!(
+      this.paused
+      || this.raidInv?.open
+      || this.wheel?.open
+      || hasOverlay()
+      || this.hud?.bigMap
+    );
   }
 
   readLore(item) {
@@ -2407,12 +2434,35 @@ export default class RaidScene extends Phaser.Scene {
     const p = this.input.activePointer;
     const cam = this.cameras.main;
     const world = p.positionToCamera(cam);
-    // Suppress attack/use until mouse-up after selecting from the Q wheel (or other UI).
-    if (this.suppressUseClick) {
-      if (!p.leftButtonDown()) this.suppressUseClick = false;
-    }
-    const left = p.leftButtonDown() && !this.wheel.open && !this.suppressUseClick;
-    const right = p.rightButtonDown();
+    const uiBlocking = this.isRaidUiBlocking();
+    // Pointer over interactive raid overlays (not the always-on HUD) must never fire.
+    let pointerOverUi = false;
+    try {
+      if (typeof document !== 'undefined' && p) {
+        const canvas = this.game?.canvas;
+        const bounds = canvas?.getBoundingClientRect?.();
+        let cx = p.event?.clientX;
+        let cy = p.event?.clientY;
+        if ((cx == null || cy == null) && bounds) {
+          cx = bounds.left + (p.x / Math.max(1, this.scale.width)) * bounds.width;
+          cy = bounds.top + (p.y / Math.max(1, this.scale.height)) * bounds.height;
+        }
+        if (cx != null && cy != null) {
+          const el = document.elementFromPoint(cx, cy);
+          pointerOverUi = !!(el?.closest?.(RAID_UI_OVERLAY_SELECTOR));
+        }
+      }
+    } catch (_) { /* ignore */ }
+    const gated = resolveCombatPointer({
+      uiBlocking,
+      pointerOverUi,
+      suppressUseClick: this.suppressUseClick,
+      leftDown: !!p.leftButtonDown(),
+      rightDown: !!p.rightButtonDown(),
+    });
+    this.suppressUseClick = gated.suppressUseClick;
+    const left = gated.fire;
+    const right = gated.meleePointer;
     const input = {
       mx: (down('right') ? 1 : 0) - (down('left') ? 1 : 0),
       my: (down('down') ? 1 : 0) - (down('up') ? 1 : 0),
@@ -2420,8 +2470,8 @@ export default class RaidScene extends Phaser.Scene {
       aimY: world.y,
       fire: left,
       fireJust: left && !this.prevLeft,
-      melee: right || down('melee'),
-      meleeJust: (right && !this.prevRight) || just('melee'),
+      melee: right || (!gated.uiBlock && down('melee')),
+      meleeJust: (right && !this.prevRight) || (!gated.uiBlock && just('melee')),
       sprint: down('sprint'),
       dodgeJust: just('dodge'),
       ability1: just('ability1'),
@@ -2436,7 +2486,7 @@ export default class RaidScene extends Phaser.Scene {
       swapJust: false,
       interact: down('interact'),
       interactJust: just('interact'),
-      uiBlock: this.paused || !!this.raidInv?.open,
+      uiBlock: gated.uiBlock,
     };
     for (let i = 0; i < 6; i++) {
       if (just(`quick${i + 1}`)) { input.quickSlotJust = i; break; }
@@ -2529,14 +2579,17 @@ export default class RaidScene extends Phaser.Scene {
   handleEsc() {
     if (hasOverlay()) {
       closeTopOverlay();
+      this.blockCombatInput();
       return;
     }
     if (this.raidInv?.open) {
       this.raidInv.hide();
+      this.blockCombatInput();
       return;
     }
     if (this.hud?.bigMap) {
       this.hud.toggleBigMap();
+      this.blockCombatInput();
       return;
     }
     this.togglePause();
@@ -2548,10 +2601,12 @@ export default class RaidScene extends Phaser.Scene {
       this.pauseEl?.remove();
       this.pauseEl = null;
       if (this.solo) this.physics.world.resume();
+      this.blockCombatInput();
       return;
     }
     if (this.spectating || this.finished) return;
     this.paused = true;
+    this.blockCombatInput();
     if (this.solo) this.physics.world.pause();
     const kids = [
       h('h1.title', { style: { fontSize: '28px' } }, this.solo ? 'PAUSED' : 'MENU'),
