@@ -41,6 +41,8 @@ function defaults() {
     attrPoints: 0,
     attrNodes: ['core'],
     skillTreeVer: SKILL_TREE_VER,
+    abilityLoadout: [null, null, null],
+    keystoneToggles: {},
     stash: [],
     loadout: emptyLoadout(),
     freeKit: false,
@@ -250,7 +252,13 @@ class Save {
         this.data.settings = { ...defaults().settings, ...(parsed.settings || {}) };
         delete this.data.codex;
         if (!Array.isArray(this.data.attrNodes) || !this.data.attrNodes.includes('core')) this.data.attrNodes = ['core'];
-        migrateSkillTree(this.data);
+        const refunded = migrateSkillTree(this.data);
+        if (!Array.isArray(this.data.abilityLoadout) || this.data.abilityLoadout.length < 3) {
+          this.data.abilityLoadout = [null, null, null];
+        }
+        this.data.abilityLoadout = this.data.abilityLoadout.slice(0, 3).map((id) => (typeof id === 'string' ? id : null));
+        if (!this.data.keystoneToggles || typeof this.data.keystoneToggles !== 'object') this.data.keystoneToggles = {};
+        if (refunded) this.data.abilityLoadout = [null, null, null];
         migrateSave(this.data);
         this.data.loadout = { ...emptyLoadout(), ...(this.data.loadout || {}) };
         if (this.data.freeLoadout) this.data.freeKit = true;

@@ -32,6 +32,11 @@ import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from 
 import { app } from '../app.js';
 import { findPath } from '../systems/pathfind.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../systems/keybinds.js';
+import { ensureGameplayStats, scanReveals } from '../systems/abilities.js';
+import {
+  keystoneOnKill, keystoneDamageMul, keystoneOnSpellHit, keystoneBreachMul,
+  keystoneContainerNoiseMul, keystoneCarefulBonus, keystoneScavengerEye,
+} from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 
 const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
@@ -156,6 +161,11 @@ export default class RaidScene extends Phaser.Scene {
     this.altarUsed = false;
     this.chronoZones = [];
     this.spellWalls = [];
+    this.decoys = [];
+    this.scanUntil = 0;
+    this.scanX = 0;
+    this.scanY = 0;
+    this.scanR = 260;
     this.quest = createQuestState(this.level, this.biome);
     this.nextSpawn = RULES.raid.firstSpawnAt;
     this.nextCavein = 0;
@@ -400,13 +410,13 @@ export default class RaidScene extends Phaser.Scene {
   buildPlayers() {
     const d = save.data;
     const me = this.roster.find((r) => r.id === this.myId) || this.roster[0];
-    const stats0 = computeStats(d, null);
-    const inv = new Inventory(d.loadout, { slots: stats0.slots, weight: stats0.weight });
+    const stats0 = ensureGameplayStats(computeStats(d, null));
+    const inv = new Inventory(d.loadout, { slots: stats0.slots, weight: stats0.weight, ammoWeight: stats0.ammoWeight });
     // Between-rounds: drones always start at full HP (incl. Reinforced Hull)
     for (const it of inv.allItems()) {
       if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
     }
-    const stats = computeStats(d, inv);
+    const stats = ensureGameplayStats(computeStats(d, inv));
     const sp = this.spawnFor(me.index, me.team);
     const jitter = this.roster.filter((r) => r.team === me.team).indexOf(me);
     const x = sp[0] * TILE + 8 + (jitter % 2) * 14 - 7;
@@ -1058,6 +1068,7 @@ export default class RaidScene extends Phaser.Scene {
     const out = [];
     if (!this.me.dead && !this.me.extracted && !this.me.downed) out.push(this.me);
     for (const r of this.remote.values()) if (!r.dead && !r.extracted && !r.downed && !r.lostConn) out.push(r);
+    for (const d of this.decoys || []) if (d && !d.dead) out.push(d);
     return out;
   }
   remotePlayers() {
@@ -1177,6 +1188,8 @@ export default class RaidScene extends Phaser.Scene {
     }
     let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0);
     if (info.status) amount = info.amount * mult;
+    const attackerP = info.from === this.myId ? this.me : this.remote.get(info.from);
+    if (attackerP?.local) amount *= keystoneDamageMul(attackerP, e);
     let shatter = false;
     if (e.frozen > 0 && amount >= 8 && !info.status) {
       amount += (magicStatsShatter(e) || 45);
@@ -1228,6 +1241,9 @@ export default class RaidScene extends Phaser.Scene {
     // Wake up
     const attacker = info.from === this.myId ? this.me : this.remote.get(info.from);
     if (attacker && !e.target && !attacker.dead) e.alertTo(attacker);
+    const spellHit = !!(info.spell || (!info.isBullet && info.element && info.element !== 'physical'));
+    if (attackerP?.local) attackerP.lastHitWasSpell = spellHit && amount > 0;
+    if (attackerP?.local && spellHit && !info.status && amount > 0) keystoneOnSpellHit(attackerP);
     this.enemyHitVisual(e, Math.round(amount), mult, info.crit, info.angle, info.element, false, shatter, info.status);
     if (!info.status || Math.random() < 0.3) this.ev('ehit', { id: e.id, amount: Math.round(amount), mult, crit: !!info.crit, angle: info.angle, el: info.element, imm: false });
     if (e.hp <= 0) this.killEnemy(e, info.from, info.element);
@@ -1295,8 +1311,8 @@ export default class RaidScene extends Phaser.Scene {
       const drop = rollEnemyDrop(this.hostRng, e.type, { luck, biome: this.biome, materialsMul: killer?.stats?.materialsMul || 1 });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
       if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
-      // Nest enemies can drop Heart Seeds (Roots quest).
-      if (e.nest && this.quest?.id === 'roots_heart') {
+      // Nest enemies can drop Heart Seeds even outside the Roots quest (Heartbloom crafts).
+      if (e.nest) {
         const chance = RULES.quests?.nestSeedDropChance ?? 0.35;
         if (this.hostRng.chance(chance)) {
           this.spawnPickup({ x: e.x, y: e.y - 8, item: makeItem('quest_heart_seed') });
@@ -1326,10 +1342,15 @@ export default class RaidScene extends Phaser.Scene {
     const d = save.data;
     d.stats.kills++;
     save.commit();
+    keystoneOnKill(me, { type }, { spell: !!me.lastHitWasSpell, manaCost: me.lastSpellMana || 0 });
+    me.lastSpellWasSpell = false;
+    me.lastHitWasSpell = false;
   }
 
   hurtPlayer(p, amount, opts = {}) {
     if (!this.isAuthority) return;
+    if (!p) return;
+    if (p.decoy) { p.takeDamage?.(amount, opts); return; }
     if (p.local) p.takeDamage(amount, opts);
     else this.net.sendTo(p.id, { t: 'dmg', amount, element: opts.element || 'physical', kx: opts.kx || 0, ky: opts.ky || 0, source: opts.source || 'enemy', root: opts.root || 0 });
   }
@@ -1812,6 +1833,8 @@ export default class RaidScene extends Phaser.Scene {
       }));
       if (c.bonusItems?.length) items.push(...c.bonusItems.map((it) => (typeof it === 'string' ? makeItem(it) : { ...it })));
     }
+    if (by === this.myId) keystoneCarefulBonus(this.me, c, items);
+    this.noise(c.wx, c.wy, 48 * (this.me?.stats?.noiseMul || 1) * keystoneContainerNoiseMul(this.me), true);
     items.forEach((it, i) => {
       const a = (i / Math.max(1, items.length)) * Math.PI * 2;
       this.spawnPickup({ x: c.wx + Math.cos(a) * 10, y: c.wy + 10 + Math.sin(a) * 6, item: it });
@@ -2070,18 +2093,23 @@ export default class RaidScene extends Phaser.Scene {
     const Ex = RULES.extract;
     e.active = true;
     e.used = false;
-    e.timer = e.type === 'waypoint' ? (this.solo ? Ex.waypointSolo : Ex.waypointMp) : (Ex.hatchOpen ?? 30);
+    const st = this.me?.stats || {};
+    if (e.type === 'waypoint') {
+      e.timer = (this.solo ? Ex.waypointSolo : Ex.waypointMp) * (st.extractTimerMul || 1);
+    } else {
+      e.timer = (Ex.hatchOpen ?? 30) + (st.hatchTimeBonus || 0);
+    }
     e.waveT = 0;
     if (e.type === 'hatch' || e.type === 'exit_small') this.hatchOpenUntil = this.time_ + e.timer;
     this.applyExtractState({ id, active: true, timer: e.timer });
     this.ev('extract', { id, active: true, timer: e.timer });
     if (e.type === 'waypoint') {
-      this.noise(e.x, e.y, Ex.activateNoise?.waypoint ?? 520);
+      this.noise(e.x, e.y, (Ex.activateNoise?.waypoint ?? 520) * (this.me?.stats?.extractNoiseMul || 1));
       const c = this.randomFloorFarFromPlayers(10, 22);
       if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 3);
       for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 400) en.hear(e.x, e.y, 999);
     } else {
-      this.noise(e.x, e.y, Ex.activateNoise?.hatch ?? 180);
+      this.noise(e.x, e.y, (Ex.activateNoise?.hatch ?? 180) * (this.me?.stats?.extractNoiseMul || 1));
       void by;
     }
   }
@@ -2349,6 +2377,9 @@ export default class RaidScene extends Phaser.Scene {
       meleeJust: (right && !this.prevRight) || just('melee'),
       sprint: down('sprint'),
       dodgeJust: just('dodge'),
+      ability1: just('ability1'),
+      ability2: just('ability2'),
+      ability3: just('ability3'),
       reloadJust: just('reload'),
       selectWeapon1: just('weapon1'),
       selectWeapon2: just('weapon2'),
@@ -2490,7 +2521,7 @@ export default class RaidScene extends Phaser.Scene {
     if (!this.trainingSnapshot) return;
     try {
       const snap = JSON.parse(this.trainingSnapshot);
-      const inv = new Inventory(snap, { slots: this.me.stats.slots, weight: this.me.stats.weight });
+      const inv = new Inventory(snap, { slots: this.me.stats.slots, weight: this.me.stats.weight, ammoWeight: this.me.stats.ammoWeight });
       this.me.inv = inv;
       this.me.onEquipChanged?.();
       if (this.raidInv?.open) this.raidInv.render();
@@ -2583,7 +2614,7 @@ export default class RaidScene extends Phaser.Scene {
         break;
       }
       if (c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' || c.kind === 'supply') {
-        holdTime = Ix.chestHold ?? 0.7;
+        holdTime = (Ix.chestHold ?? 0.7) * (me.stats.containerTimeMul || 1);
         prompt = `Hold <b>${E}</b> to open ${c.kind === 'vault' ? 'vault cache' : c.kind + ' cache'}`;
         action = () => this.requestOpen(c);
       } else if (QUICK_CONT.has(c.kind)) {
@@ -2591,7 +2622,7 @@ export default class RaidScene extends Phaser.Scene {
         prompt = c.kind === 'ammo' ? `Press <b>${E}</b> to open ammo cache` : `Press <b>${E}</b> to open container`;
         action = () => this.requestOpen(c);
       } else {
-        holdTime = Ix.chestHold ?? 0.7;
+        holdTime = (Ix.chestHold ?? 0.7) * (me.stats.containerTimeMul || 1);
         prompt = `Hold <b>${E}</b> to open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`;
         action = () => this.requestOpen(c);
       }
@@ -2640,7 +2671,7 @@ export default class RaidScene extends Phaser.Scene {
     if (!action && !this.solo) for (const o of this.remote.values()) {
       if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
       prompt = `Hold <b>${E}</b> to revive ${o.name}`;
-      holdTime = Ix.reviveHold ?? 4;
+      holdTime = (Ix.reviveHold ?? 4) * (me.stats.reviveSpeedMul || 1);
       action = () => {
         // Clear locally so the hold UI does not restart while waiting for the revived player's next ps.
         o.downed = false;
@@ -2678,7 +2709,7 @@ export default class RaidScene extends Phaser.Scene {
       const melee = crowbarItem();
       const b = this.breachTarget.b;
       const breachStat = ITEMS[melee?.id]?.stats?.breach ?? 1;
-      const rate = (breachStat * (me.stats.breachMul || 1)) / (Ix.breachDurationDivisor ?? 4.5);
+      const rate = (breachStat * (me.stats.breachMul || 1) * keystoneBreachMul(me)) / (Ix.breachDurationDivisor ?? 4.5);
       const amt = rate * dt;
       this.breaching = true;
       me.avatar.swing = Math.max(me.avatar.swing, 0.4);
@@ -2696,7 +2727,7 @@ export default class RaidScene extends Phaser.Scene {
         b.lastNoise = this.time_;
         this.breachFeedback(this.breachTarget.cx, this.breachTarget.cy);
         this.fx.shake(0.005, 100);
-        this.noise(me.x, me.y, (Ix.jammedDoorNoise ?? Ix.breachNoise ?? 380) * me.stats.noiseMul);
+        this.noise(me.x, me.y, (Ix.jammedDoorNoise ?? Ix.breachNoise ?? 380) * me.stats.noiseMul * (me.stats.breachNoiseMul || 1));
       }
       this.hud.prompt(`<b>FORCING DOOR</b> ${Math.round(b.progress * 100)}%`, b.progress);
       return;
@@ -2909,7 +2940,7 @@ export default class RaidScene extends Phaser.Scene {
             this.hud.message('That item is gone', 'red');
             return;
           }
-          const sellValue = offeringSellValue(live);
+          const sellValue = Math.round(offeringSellValue(live) * (me.stats.offeringMul || 1));
           const q = Math.max(1, live.qty | 0);
           me.inv.removeUid(live.uid, q);
           if (this.raidInv.open) this.raidInv.render();
@@ -2958,7 +2989,7 @@ export default class RaidScene extends Phaser.Scene {
     const Ix = RULES.interact || {};
     me.downed = false;
     me.bleed = 0;
-    me.hp = Math.max(1, Math.round(me.stats.hp * (Ix.reviveHpFrac ?? 0.4)));
+    me.hp = Math.max(1, Math.round(me.stats.hp * (me.stats.reviveHpBonus ?? Ix.reviveHpFrac ?? 0.4)));
     me.invuln = Ix.reviveInvuln ?? 1.5;
     sfx.play('revive');
     this.hud.message('Revived!', 'codex');
@@ -2975,6 +3006,10 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     this.projectiles = this.projectiles.filter((p) => !p.dead);
+    if (this.decoys?.length) {
+      for (const d of this.decoys) d.update?.(dt);
+      this.decoys = this.decoys.filter((d) => d && !d.dead);
+    }
     for (const r of this.remote.values()) r.update(dt);
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
@@ -3015,8 +3050,15 @@ export default class RaidScene extends Phaser.Scene {
             if (e.dead || Math.hypot(e.x - z.x, e.y - z.y) > z.r) continue;
             e.root = Math.max(e.root, z.root);
             if (z.slow) {
-              e.slow = Math.max(e.slow, 0.6);
+              e.slow = Math.max(e.slow, z.t);
               e.slowMul = 1 - z.slow;
+            }
+            if (z.pull) {
+              const a = Math.atan2(z.y - e.y, z.x - e.x);
+              e.knockVx = Math.cos(a) * z.pull;
+              e.knockVy = Math.sin(a) * z.pull;
+              e.sprite.body.velocity.x += e.knockVx;
+              e.sprite.body.velocity.y += e.knockVy;
             }
             if (z.dmg) this.damageEnemy(e, { amount: z.dmg * 0.25, element: z.poison ? 'nature' : 'nature', isBullet: false, from: z.owner, status: true });
           }
@@ -3476,7 +3518,7 @@ export default class RaidScene extends Phaser.Scene {
     const me = this.me;
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
-      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE)));
+      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE))) || scanReveals(this, e.x, e.y);
       e.visible = vis;
       e.sprite.setVisible(vis);
       if (vis) e.seenOnce = true;
@@ -3488,11 +3530,31 @@ export default class RaidScene extends Phaser.Scene {
     for (const pk of this.pickups.values()) {
       if (pk.taken) continue;
       if (!pk.seen && v.canSee(pk.x, pk.y, 6)) pk.seen = true;
-      pk.sprite.setVisible(pk.seen);
+      const eye = keystoneScavengerEye(me) && Math.hypot(pk.x - me.x, pk.y - me.y) <= 90;
+      const scanned = scanReveals(this, pk.x, pk.y);
+      pk.sprite.setVisible(pk.seen || eye || scanned);
+      if (eye || scanned) pk.sprite.setTint(0xffe08a);
+      else pk.sprite.clearTint();
     }
     for (const p of this.projectiles) {
       if (p.dead) continue;
       p.sprite.setVisible(p.enemyOwned ? v.isExplored(Math.floor(p.x / TILE), Math.floor(p.y / TILE)) : true);
+    }
+    for (const c of this.containers.values()) {
+      if (c.opened || !c.sprite) continue;
+      const eye = keystoneScavengerEye(me) && Math.hypot(c.wx - me.x, c.wy - me.y) <= 90;
+      const scanned = scanReveals(this, c.wx, c.wy);
+      if (eye || scanned) {
+        c.sprite.setVisible(true);
+        c.sprite.setTint(0xffe08a);
+      }
+    }
+    for (const t of this.traps) {
+      if (!t.sprite) continue;
+      if (scanReveals(this, t.x, t.y)) {
+        t.sprite.setVisible(true);
+        t.sprite.setTint(0xff6a6a);
+      }
     }
   }
 
@@ -3525,8 +3587,9 @@ export default class RaidScene extends Phaser.Scene {
   drawReloadRing(g) {
     const me = this.me;
     if (!me || me.dead || me.downed || me.extracted || this.spectating) return;
-    const progress = me.reloadProgress?.() ?? 0;
-    if (!(me.reloading > 0) || progress <= 0) return;
+    const using = me.usingItem > 0;
+    const progress = using ? (me.useProgress?.() ?? 0) : (me.reloadProgress?.() ?? 0);
+    if ((!using && !(me.reloading > 0)) || progress <= 0) return;
 
     const x = me.x;
     const y = me.y + 1;
@@ -3614,7 +3677,7 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     me.downed = true;
-    me.bleed = 30;
+    me.bleed = 30 + (me.stats.bleedOutBonus || 0);
     me.casting = 0;
     me.reloading = 0;
     me.reloadTotal = 0;
