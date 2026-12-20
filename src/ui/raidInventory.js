@@ -1,15 +1,21 @@
-import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui } from './dom.js';
+import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui, modal, toast } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
-import { gunSlotList, setAttached, attachedAt, ensureWeaponArrays } from '../systems/modUi.js';
-import { EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot } from '../systems/inventory.js';
+import {
+  attachedAt, ensureWeaponArrays, weaponAttachSlots, canAttachMod as modUiCanAttach,
+} from '../systems/modUi.js';
+import {
+  attachModInRaid, detachModInRaid, findAttachSlot, syncWeaponMag,
+} from '../systems/raidMods.js';
+import { SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isWeaponItem, isQuickUseItem } from '../systems/inventory.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
+import { sfx } from '../systems/sfx.js';
 
 // Tab inventory during a raid. The game keeps running underneath.
 export class RaidInventory {
   constructor(player, callbacks) {
     this.p = player;
-    this.cb = callbacks; // { drop(item), use(item), changed() }
+    this.cb = callbacks; // { drop(item, qty?), use(item), changed() }
     this.el = null;
     this.selected = null;
   }
@@ -37,6 +43,22 @@ export class RaidInventory {
     this.el = null;
   }
 
+  notifyChanged() {
+    this.p.onEquipChanged?.();
+    this.cb.changed?.();
+  }
+
+  /** Drop overflow attachments that could not fit in the bag. */
+  dropOverflow(overflow) {
+    if (!overflow) return;
+    const extras = overflow._extra || [];
+    const main = { ...overflow };
+    delete main._extra;
+    this.cb.drop?.(main, main.qty);
+    toast('Bag full — attachment dropped');
+    for (const extra of extras) this.cb.drop?.(extra, extra.qty);
+  }
+
   handleDragDrop(payload, target) {
     if (!payload?.uid) return;
     const inv = this.p.inv;
@@ -52,16 +74,35 @@ export class RaidInventory {
     }
     if (target.type === 'equip') {
       const slot = target.slot;
+      // Dragging a mod/rune onto a weapon in that slot → attach.
+      const equipped = inv.eq[slot];
+      if (equipped && (itemDef(item)?.type === 'mod' || itemDef(item)?.type === 'rune' || itemDef(item)?.type?.startsWith('drone_'))) {
+        if (canAttachMod(equipped, item) || modUiCanAttach(equipped, item)) {
+          const idx = findAttachSlot(equipped, item, { preferEmpty: true });
+          if (idx >= 0) {
+            this.applyAttach(equipped, idx, item);
+            return;
+          }
+        }
+      }
       if (!slotAccepts(slot, item) || slot === 'kit') return;
       if (isSafeSlot(slot) && this.p.noSafePocket) return;
       if (!inv.visibleEquipSlots().includes(slot)) return;
       if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
-      if (where === 'bag') {
+      if (where === 'bag' || (where !== slot && (isWeaponItem(item) || isQuickUseItem(item) || isSafeSlot(slot) || slot === 'shield'))) {
+        if (where !== 'bag' && where !== slot) {
+          // Move between equip slots via temporary bag park if needed.
+          const free = inv.firstFreeBagSlot();
+          if (free < 0 && !inv.eq[slot]) return;
+        }
         inv.equip(item.uid, slot);
-        this.p.onEquipChanged();
+        this.notifyChanged();
         this.render();
-        this.cb.changed?.();
       }
+      return;
+    }
+    if (target.type === 'attach') {
+      this.applyAttach(target.weapon, target.slotIndex, item, target.meta);
       return;
     }
     if (target.type === 'bag') {
@@ -74,10 +115,73 @@ export class RaidInventory {
       if (where !== 'bag' && where !== 'kit') {
         if (inv.firstFreeBagSlot() < 0) return;
         inv.unequip(where);
-        this.p.onEquipChanged();
+        this.notifyChanged();
         this.render();
-        this.cb.changed?.();
       }
+    }
+  }
+
+  applyAttach(weapon, slotIndex, modItem, meta = null) {
+    const inv = this.p.inv;
+    const slots = weaponAttachSlots(weapon);
+    const slotMeta = meta || slots[slotIndex] || null;
+    const result = attachModInRaid(inv, weapon, slotIndex, modItem, slotMeta);
+    if (!result.ok) {
+      sfx.play('deny');
+      toast(result.reason === 'incompatible' || result.reason === 'wrong_slot' ? 'Incompatible attachment' : 'Cannot attach');
+      return;
+    }
+    sfx.play('craft');
+    this.dropOverflow(result.overflow);
+    this.selected = weapon.uid;
+    this.notifyChanged();
+    this.render();
+  }
+
+  applyDetach(weapon, slotIndex, meta = null) {
+    const inv = this.p.inv;
+    const result = detachModInRaid(inv, weapon, slotIndex, meta);
+    if (!result.ok) return;
+    sfx.play('item', { vol: 0.5 });
+    this.dropOverflow(result.overflow);
+    this.notifyChanged();
+    this.render();
+  }
+
+  pickModFromBag(weapon, slotIndex, slotMeta = null) {
+    const inv = this.p.inv;
+    const label = slotMeta?.label || slotMeta?.slot || 'slot';
+    const cands = inv.allItems().filter((i) => {
+      if (!i) return false;
+      if (!modUiCanAttach(weapon, i, slotMeta) && !canAttachMod(weapon, i)) return false;
+      if (!modUiCanAttach(weapon, i, slotMeta)) return false;
+      const md = ITEMS[i.id];
+      if (ITEMS[weapon.id]?.type === 'gun' && md?.modType) {
+        const want = String(slotMeta?.slot || label).replace(/_l$|_r$/i, '');
+        return md.modType === want || md.modType === slotMeta?.slot;
+      }
+      return true;
+    });
+    // Prefer bag items (not already attached elsewhere as unique gear — allItems includes equipped).
+    const bagFirst = [
+      ...cands.filter((c) => inv.find(c.uid)?.where === 'bag'),
+      ...cands.filter((c) => inv.find(c.uid)?.where !== 'bag'),
+    ];
+    // Dedupe by uid
+    const seen = new Set();
+    const unique = bagFirst.filter((c) => {
+      if (seen.has(c.uid)) return false;
+      seen.add(c.uid);
+      return true;
+    });
+    if (!unique.length) { toast(`No compatible ${label} in inventory`); return; }
+    const list = h('div.list');
+    const root = modal(`Fit ${label}`, [list], [['Cancel']]);
+    for (const c of unique) {
+      list.appendChild(h('div.list-item', { onClick: () => {
+        root.remove();
+        this.applyAttach(weapon, slotIndex, c, slotMeta);
+      } }, h('img', { src: iconUrl(ITEMS[c.id].icon, 2) }), h('span.n', ITEMS[c.id].name), h('span.small.muted', ITEMS[c.id].desc || '')));
     }
   }
 
@@ -95,6 +199,42 @@ export class RaidInventory {
       }));
     }
     parent.appendChild(lo);
+  }
+
+  renderModSlots(parent, item) {
+    const d = itemDef(item);
+    if (!d || !(d.type === 'gun' || d.type === 'magic' || d.type === 'tool' || d.type === 'drone' || d.type === 'drone_module')) return;
+    ensureWeaponArrays(item);
+    const slots = weaponAttachSlots(item);
+    if (!slots.length) return;
+    parent.appendChild(h('div.small.muted', 'Upgrade slots (click to fit / remove)'));
+    const row = h('div.modslots');
+    slots.forEach((meta, i) => {
+      const mid = attachedAt(item, i);
+      const label = meta.label || meta.slot || 'slot';
+      const cell = h('div.modslot', { title: mid ? ITEMS[mid]?.name : label });
+      if (mid && ITEMS[mid]) {
+        cell.appendChild(h('img', { src: iconUrl(ITEMS[mid].icon, 2) }));
+        cell.onclick = () => this.applyDetach(item, i, meta);
+      } else {
+        cell.textContent = String(label).slice(0, 6);
+        cell.onclick = () => this.pickModFromBag(item, i, meta);
+      }
+      // Allow dropping a compatible mod onto the slot.
+      cell.addEventListener('dragover', (e) => { e.preventDefault(); cell.classList.add('drag-over'); });
+      cell.addEventListener('dragleave', () => cell.classList.remove('drag-over'));
+      cell.addEventListener('drop', (e) => {
+        e.preventDefault();
+        cell.classList.remove('drag-over');
+        try {
+          const raw = e.dataTransfer?.getData('text/plain');
+          const payload = raw ? JSON.parse(raw) : null;
+          if (payload?.uid) this.handleDragDrop(payload, { type: 'attach', weapon: item, slotIndex: i, meta });
+        } catch (_) { /* ignore */ }
+      });
+      row.appendChild(cell);
+    });
+    parent.appendChild(row);
   }
 
   captureScroll() {
@@ -188,6 +328,10 @@ export class RaidInventory {
     const body = h('div.item-info-body');
     fillItemBody(body, item, { tierPrefix: true, desc: true });
     det.appendChild(body);
+
+    // Always show upgrade slots for attachable gear (equipped or in bag).
+    this.renderModSlots(det, item);
+
     const actions = h('div.actions');
     if (where === 'bag') {
       for (const slot of inv.visibleEquipSlots()) {
@@ -195,52 +339,44 @@ export class RaidInventory {
         if (isSafeSlot(slot) && this.p.noSafePocket) continue;
         if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) continue;
         if (slot === 'kit') continue;
-        actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small primary'));
+        actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.notifyChanged(); this.render(); }, 'small primary'));
       }
       if (d.type === 'consumable' || (d.type === 'tool' && d.toolType === 'trap')) {
         actions.appendChild(btn('Use', () => { this.cb.use(item); this.render(); }, 'small primary'));
       }
       if (d.type === 'lore') actions.appendChild(btn('Read', () => { this.cb.use(item); this.render(); }, 'small primary'));
-      if (d.type === 'mod' || d.type === 'rune') {
+      if (d.type === 'mod' || d.type === 'rune' || d.type === 'drone_attach' || d.type === 'drone_module' || d.type === 'drone_mod_attach') {
         const targets = [...WEAPON_SLOTS, ...QUICK_SLOTS];
         for (const slot of targets) {
           const w = inv.eq[slot];
-          if (!w || !canAttachMod(w, item)) continue;
-          ensureWeaponArrays(w);
-          const wd = ITEMS[w.id];
-          const slots = wd.type === 'gun' ? gunSlotList(wd) : wd.type === 'magic'
-            ? Array.from({ length: wd.runeSlots || 2 }, (_, i) => ({ slot: 'rune', label: `Rune ${i + 1}` }))
-            : [{ slot: 'toolmod', label: 'tool' }];
-          const free = slots.findIndex((meta, i) => {
-            if (attachedAt(w, i)) return false;
-            if (wd.type !== 'gun') return true;
-            return meta.slot === d.modType;
-          });
-          if (free < 0) continue;
-          const label = slots[free]?.label || d.modType;
-          actions.appendChild(btn(`Fit ${label} → ${itemName(w)}`, () => {
-            inv.removeUid(item.uid, 1);
-            setAttached(w, free, item.id);
-            this.p.onEquipChanged();
-            this.selected = null;
-            this.render();
+          if (!w) continue;
+          const idx = findAttachSlot(w, item, { preferEmpty: true });
+          if (idx < 0) continue;
+          const slots = weaponAttachSlots(w);
+          const label = slots[idx]?.label || d.modType || 'slot';
+          const occupied = !!attachedAt(w, idx);
+          actions.appendChild(btn(`${occupied ? 'Swap' : 'Fit'} ${label} → ${itemName(w)}`, () => {
+            this.applyAttach(w, idx, item, slots[idx]);
           }, 'small'));
         }
       }
     } else {
-      if (where !== 'kit') actions.appendChild(btn('Unequip', () => { if (inv.firstFreeBagSlot() < 0) return; inv.unequip(where); this.p.onEquipChanged(); this.render(); this.cb.changed?.(); }, 'small'));
-      if (d.type === 'gun' || d.type === 'magic') {
+      if (where !== 'kit') {
+        actions.appendChild(btn('Unequip', () => {
+          if (inv.firstFreeBagSlot() < 0) { toast('Bag full'); return; }
+          inv.unequip(where);
+          this.notifyChanged();
+          this.render();
+        }, 'small'));
+      }
+      if (d.type === 'gun' || d.type === 'magic' || d.type === 'drone' || d.type === 'tool') {
         ensureWeaponArrays(item);
-        const slots = d.type === 'gun' ? gunSlotList(d) : Array.from({ length: (item.runes || []).length }, (_, i) => ({ label: `Rune ${i + 1}` }));
-        slots.forEach((meta, i) => {
+        syncWeaponMag(item);
+        weaponAttachSlots(item).forEach((meta, i) => {
           const mid = attachedAt(item, i);
           if (!mid) return;
           actions.appendChild(btn(`Remove ${ITEMS[mid]?.name || mid}`, () => {
-            if (inv.firstFreeBagSlot() < 0) return;
-            setAttached(item, i, null);
-            inv.add(makeItem(mid));
-            this.p.onEquipChanged();
-            this.render();
+            this.applyDetach(item, i, meta);
           }, 'small ghost'));
         });
       }

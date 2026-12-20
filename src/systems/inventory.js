@@ -405,6 +405,109 @@ export class Inventory {
     return left;
   }
 
+  /**
+   * Raid loot routing: weapons → first empty weapon slot; quick-use items → stack into
+   * matching quick slot, then first empty quick slot; otherwise fall back to bag `add`.
+   * Returns leftover quantity (0 = fully taken), same contract as `add`.
+   */
+  addLoot(item) {
+    if (!item) return 0;
+    this.ensureBagSlots();
+    const d = itemDef(item);
+    if (!d) return item.qty;
+    let left = item.qty;
+
+    if (isWeaponItem(item)) {
+      for (const slot of WEAPON_SLOTS) {
+        if (this.eq[slot]) continue;
+        if (!slotAccepts(slot, item, this.kitDef())) continue;
+        const take = Math.min(1, left);
+        const copy = { ...item, qty: take };
+        this.eq[slot] = copy;
+        left -= take;
+        return left;
+      }
+      return this.add({ ...item, qty: left });
+    }
+
+    if (isQuickUseItem(item)) {
+      const max = d.stack || 1;
+      // 1) Stack into existing matching quick-use slots with room.
+      if (max > 1) {
+        for (const slot of this.activeQuickSlots()) {
+          const cur = this.eq[slot];
+          if (!cur || cur.id !== item.id || cur.qty >= max) continue;
+          if (d.type === 'key' && cur.map !== item.map) continue;
+          if (d.type === 'drone') continue; // drones never stack
+          const take = Math.min(max - cur.qty, left);
+          cur.qty += take;
+          left -= take;
+          if (!left) return 0;
+        }
+      }
+      // 2) First empty quick-use slot (one drone max).
+      for (const slot of this.activeQuickSlots()) {
+        if (left <= 0) break;
+        if (this.eq[slot]) continue;
+        if (!slotAccepts(slot, item, this.kitDef())) continue;
+        if (d.type === 'drone' && this.equippedDrone()) continue;
+        const take = Math.min(max, left);
+        const copy = { ...item, qty: take };
+        if (left !== item.qty) {
+          try { copy.uid = makeItem(item.id).uid; } catch (_) { copy.uid = item.uid + '_' + Math.random().toString(36).slice(2, 6); }
+        }
+        this.eq[slot] = copy;
+        left -= take;
+        if (!left) return 0;
+        // Remaining qty continues to next empty quick / bag.
+      }
+      if (left <= 0) return 0;
+      return this.add({ ...item, qty: left });
+    }
+
+    return this.add(item);
+  }
+
+  /** True if addLoot would accept the full stack (weapon/quick routing + bag). */
+  canFitLoot(item) {
+    if (!item) return false;
+    this.ensureBagSlots();
+    const d = itemDef(item);
+    if (!d) return false;
+
+    if (isWeaponItem(item)) {
+      for (const slot of WEAPON_SLOTS) {
+        if (!this.eq[slot] && slotAccepts(slot, item, this.kitDef())) return true;
+      }
+      return this.canFit(item);
+    }
+
+    if (isQuickUseItem(item)) {
+      const max = d.stack || 1;
+      let need = item.qty;
+      if (max > 1) {
+        for (const slot of this.activeQuickSlots()) {
+          const cur = this.eq[slot];
+          if (!cur || cur.id !== item.id) continue;
+          if (d.type === 'drone') continue;
+          need -= Math.max(0, max - cur.qty);
+          if (need <= 0) return true;
+        }
+      }
+      for (const slot of this.activeQuickSlots()) {
+        if (this.eq[slot]) continue;
+        if (!slotAccepts(slot, item, this.kitDef())) continue;
+        if (d.type === 'drone' && this.equippedDrone()) continue;
+        need -= max;
+        if (need <= 0) return true;
+      }
+      if (need <= 0) return true;
+      return this.canFit({ ...item, qty: need });
+    }
+
+    return this.canFit(item);
+  }
+
   canFit(item) {
     this.ensureBagSlots();
     const d = itemDef(item);
