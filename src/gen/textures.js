@@ -1,8 +1,10 @@
 import { PALETTE } from './palette.js';
-import { TILE } from '../config.js';
+import { TILE, DEBUG } from '../config.js';
 import * as S from './sprites.js';
 import { Rng } from '../systems/rng.js';
 import { BIOME_LIST } from '../data/biomes.js';
+import { ITEMS } from '../data/items.js';
+import { heldTextureFor } from '../entities/Avatar.js';
 
 function normalize(rows, w, h) {
   const width = w || Math.max(...rows.map((r) => r.length));
@@ -253,7 +255,21 @@ export function bakeAllTextures(scene) {
   // Icons as a sheet for in-world pickups
   const iconKeys = Object.keys(S.ICONS);
   bakeSheet(scene, 'icons', iconKeys.map((k) => S.ICONS[k]), 12, 12);
-  scene.registry.set('iconIndex', Object.fromEntries(iconKeys.map((k, i) => [k, i])));
+  const iconIndex = Object.fromEntries(iconKeys.map((k, i) => [k, i]));
+  scene.registry.set('iconIndex', iconIndex);
+
+  // Guard: every ITEMS icon / held sprite must resolve to a baked texture (never Phaser __MISSING).
+  const missing = [];
+  for (const d of Object.values(ITEMS)) {
+    if (d.icon && iconIndex[d.icon] == null) missing.push(`icon:${d.id}->${d.icon}`);
+    const held = heldTextureFor({ id: d.id }, ITEMS);
+    if (held && !scene.textures.exists(held)) missing.push(`held:${d.id}->${held}`);
+  }
+  if (missing.length) {
+    const msg = `[textures] missing art for ${missing.length} item key(s): ${missing.slice(0, 12).join(', ')}${missing.length > 12 ? '…' : ''}`;
+    console.error(msg);
+    if (DEBUG) throw new Error(msg);
+  }
 
   // Utility textures
   solid(scene, 'px', 1, 1, '#ffffff');
@@ -286,6 +302,7 @@ const iconCache = new Map();
 export function iconUrl(key, scale = 3) {
   const ck = key + ':' + scale;
   if (iconCache.has(ck)) return iconCache.get(ck);
+  if (!S.ICONS[key]) console.warn(`[textures] missing icon key "${key}", falling back to mt_scrap`);
   const rows = S.ICONS[key] || S.ICONS.mt_scrap;
   const n = normalize(rows);
   const c = document.createElement('canvas');

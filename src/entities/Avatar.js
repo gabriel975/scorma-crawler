@@ -94,7 +94,8 @@ export function heldTextureFor(item, ITEMS) {
   const d = ITEMS[item.id];
   if (!d) return null;
   if (d.type === 'gun') return `held_${d.gunType}`;
-  if (d.type === 'magic') return `held_${d.school}`;
+  // Prefer element so spell families share a wand tip color; fall back to school/spell id.
+  if (d.type === 'magic') return `held_${d.element || d.school || 'arcane'}`;
   if (d.type === 'melee') return 'held_melee';
   return null;
 }
