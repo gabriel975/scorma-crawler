@@ -3,7 +3,7 @@ import { TILE, DEBUG } from '../config.js';
 import * as S from './sprites.js';
 import { Rng } from '../systems/rng.js';
 import { BIOME_LIST } from '../data/biomes.js';
-import { ITEMS } from '../data/items.js';
+import { ITEMS, throwableDefs, throwFlightTexture } from '../data/items.js';
 import { heldTextureFor } from '../entities/Avatar.js';
 
 function normalize(rows, w, h) {
@@ -231,6 +231,14 @@ export function bakeAllTextures(scene) {
   bakeSprite(scene, 'grenade', S.GRENADE);
   bakeSheet(scene, 'burn', S.BURN, 4, 4);
 
+  // Throwable flight sprites: standalone textures keyed by item icon (same art as inventory/loot).
+  // Required so RaidScene.throwItem can `add.image(..., 'c_stun')` without hitting Phaser __MISSING
+  // (icon frames live in the 'icons' sheet and are not valid standalone texture keys).
+  for (const d of throwableDefs()) {
+    const key = throwFlightTexture(d.use.throw);
+    if (key && S.ICONS[key]) bakeSprite(scene, key, S.ICONS[key]);
+  }
+
   // Props
   const props = {
     crate: S.CRATE, barrel: S.BARREL, bones: S.BONES, mushroom: S.MUSHROOM, glowshroom: S.GLOWSHROOM, urn: S.URN, pillar: S.PILLAR,
@@ -258,12 +266,18 @@ export function bakeAllTextures(scene) {
   const iconIndex = Object.fromEntries(iconKeys.map((k, i) => [k, i]));
   scene.registry.set('iconIndex', iconIndex);
 
-  // Guard: every ITEMS icon / held sprite must resolve to a baked texture (never Phaser __MISSING).
+  // Guard: every ITEMS icon / held sprite / throwable flight texture must resolve
+  // to a baked texture (never Phaser __MISSING).
   const missing = [];
   for (const d of Object.values(ITEMS)) {
     if (d.icon && iconIndex[d.icon] == null) missing.push(`icon:${d.id}->${d.icon}`);
     const held = heldTextureFor({ id: d.id }, ITEMS);
     if (held && !scene.textures.exists(held)) missing.push(`held:${d.id}->${held}`);
+  }
+  for (const d of throwableDefs()) {
+    const flight = throwFlightTexture(d.use.throw);
+    if (!flight) missing.push(`throw:${d.id}->(no flight key)`);
+    else if (!scene.textures.exists(flight)) missing.push(`throw:${d.id}->${flight}`);
   }
   if (missing.length) {
     const msg = `[textures] missing art for ${missing.length} item key(s): ${missing.slice(0, 12).join(', ')}${missing.length > 12 ? '…' : ''}`;

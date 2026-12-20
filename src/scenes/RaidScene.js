@@ -11,7 +11,7 @@ import { sfx } from '../systems/sfx.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
-import { ITEMS, itemName, makeItem, magicStats, itemDef, gunStats } from '../data/items.js';
+import { ITEMS, itemName, makeItem, magicStats, itemDef, gunStats, throwFlightTexture } from '../data/items.js';
 import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../systems/keys.js';
 import { restoreDroneHpFull } from '../systems/modUi.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
@@ -1765,15 +1765,27 @@ export default class RaidScene extends Phaser.Scene {
     const dist = Math.min(120, Math.hypot(p.aimPointX - p.x, p.aimPointY - p.y) || 80);
     const tx = p.x + Math.cos(p.aim) * dist;
     const ty = p.y + Math.sin(p.aim) * dist;
-    const tex = kind === 'frag' ? 'grenade' : kind === 'flare' ? 'flare' : 'c_smoke';
-    const img = this.add.image(p.x, p.y, kind === 'smoke' ? 'grenade' : tex).setDepth(3000);
-    if (kind === 'smoke') img.setTint(0xa4a3ae);
+    // Use the item's inventory/loot icon as a baked standalone texture (never icons-sheet frame names alone).
+    const tex = throwFlightTexture(kind);
+    if (!tex || !this.textures.exists(tex) || this.textures.get(tex)?.key === '__MISSING') {
+      console.error(`[throw] missing flight texture for kind="${kind}" key="${tex}"`);
+      return;
+    }
+    const img = this.add.image(p.x, p.y, tex).setDepth(3000).setScale(0.9);
+    const shadow = this.add.image(p.x, p.y + 5, 'shadow').setDepth(2999).setAlpha(0.45).setScale(0.7, 0.35);
     sfx.play('launcher', { vol: 0.4 });
     this.tweens.add({
-      targets: img, x: tx, y: ty, duration: 450, ease: 'Quad.easeOut',
-      onUpdate: (tw) => { img.setScale(1 + Math.sin(tw.progress * Math.PI) * 0.8); },
+      targets: img, x: tx, y: ty, angle: 360, duration: 450, ease: 'Quad.easeOut',
+      onUpdate: (tw) => {
+        const s = 0.9 + Math.sin(tw.progress * Math.PI) * 0.7;
+        img.setScale(s);
+        shadow.setPosition(img.x, img.y + 5);
+        shadow.setScale(s * 0.75, s * 0.35);
+        shadow.setAlpha(0.5 * (1 - tw.progress * 0.35));
+      },
       onComplete: () => {
         img.destroy();
+        shadow.destroy();
         if (kind === 'frag') this.explode(tx, ty, 46, 90, p.id, 'physical');
         else if (kind === 'flare') {
           const fl = this.add.image(tx, ty, 'flare').setDepth(ty);
@@ -1782,6 +1794,23 @@ export default class RaidScene extends Phaser.Scene {
           this.noise(tx, ty, 220);
         } else if (kind === 'smoke') {
           this.req('smoke', { x: tx, y: ty, ttl: 10 }, () => { this.smoke(tx, ty, 10); this.ev('smoke', { x: tx, y: ty, ttl: 10 }); });
+        } else if (kind === 'stun') {
+          this.fx.explosion(tx, ty, 36);
+          sfx.play('explode', { vol: 0.35 });
+          this.lights.push({ x: tx, y: ty, r: 50, until: this.time_ + 0.2 });
+          for (const e of this.enemies.values()) {
+            if (e.dead) continue;
+            if (Math.hypot(e.x - tx, e.y - ty) > 65 + e.def.size / 2) continue;
+            this.damageEnemy(e, { amount: 1, element: 'lightning', isBullet: false, ap: 1, knock: 10, angle: Math.atan2(e.y - ty, e.x - tx), from: p.id, stun: 1.5 });
+          }
+          this.noise(tx, ty, 160);
+        } else if (kind === 'incendiary') {
+          this.fx.explosion(tx, ty, 40);
+          sfx.play('explode', { vol: 0.4 });
+          for (const [ox, oy] of [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18]]) {
+            this.req('burn', { x: tx + ox, y: ty + oy, owner: p.id }, () => this.addBurn(tx + ox, ty + oy, p.id));
+          }
+          this.noise(tx, ty, 200);
         }
       },
     });
