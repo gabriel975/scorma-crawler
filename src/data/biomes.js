@@ -114,3 +114,12 @@ export const DEPLOY_MAPS = [
   ...BIOME_LIST.map((b) => ({ id: b.id, name: b.name, blurb: b.blurb.split('.')[0] + '.' })),
   { id: 'training', name: 'Training Ground', blurb: 'Practice arena. Nothing spent is lost.' },
 ];
+
+const DEPLOY_MAP_IDS = new Set(DEPLOY_MAPS.map((m) => m.id));
+
+/** Resolve a deploy map id; fall back to Collapsing Mines when missing/invalid/unlocked-later. */
+export function resolveDeployMapId(id, { unlockedIds = null } = {}) {
+  if (!id || !DEPLOY_MAP_IDS.has(id)) return 'mines';
+  if (unlockedIds && !unlockedIds.has(id) && !unlockedIds.has('*')) return 'mines';
+  return id;
+}

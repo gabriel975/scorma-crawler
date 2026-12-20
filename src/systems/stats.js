@@ -2,7 +2,7 @@ import { sumStats } from '../data/attributes.js';
 import { ITEMS } from '../data/items.js';
 import { RULES } from '../data/rules.js';
 
-const FREE_LOADOUT = { id: 'kit_basic', bonus: {}, maxShieldTier: 0 };
+const FREE_LOADOUT = { id: 'kit_basic', bonus: {}, maxShieldTier: 1 };
 
 function kitHealUse(kb) {
   if (kb.healUse != null) return kb.healUse;

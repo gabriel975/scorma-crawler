@@ -19,7 +19,7 @@ const SPECIAL_MULT = 1.5;
 export const GUN_TYPES = {};
 export const MAGIC_SCHOOLS = {};
 export const KIT_TYPES = {
-  basic: { name: 'Free Loadout', desc: 'Default free starter loadout.' },
+  basic: { name: 'Free Loadout', desc: 'Default free starter loadout with a Common shield.' },
   shadow: { name: 'Shadow Loadout', desc: 'Quieter footsteps and casts.' },
   heavy: { name: 'Heavy Loadout', desc: 'More space. Slower and louder.' },
   arcane: { name: 'Arcane Loadout', desc: 'More mana and faster mana regen.' },
@@ -422,9 +422,9 @@ const ARCHETYPES = {
 
 def({
   id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Free Loadout', tier: 'common',
-  icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 0, bonus: {},
+  icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 1, bonus: {},
   quickUse: 3, quickUseBonus: 0, safeSlots: 0,
-  desc: 'Default free starter loadout. 6 bag slots, 3 quick-use, no shield.',
+  desc: 'Default free starter loadout. 6 bag slots, 3 quick-use, Common shield.',
 });
 
 for (const [kitType, arch] of Object.entries(ARCHETYPES)) {

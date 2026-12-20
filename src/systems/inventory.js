@@ -34,7 +34,7 @@ const FREE_LOADOUT = {
   name: 'Free Loadout',
   slots: 6,
   weightCap: 12,
-  maxShieldTier: 0,
+  maxShieldTier: 1,
   quickUse: 3,
   quickUseBonus: 0,
   safeSlots: 0,
@@ -76,7 +76,7 @@ export function maxShieldTierOf(kit) {
   if (!kit) return FREE_LOADOUT.maxShieldTier;
   if (kit.maxShieldTier != null) return kit.maxShieldTier;
   if (kit.maxShieldTiers != null) return kit.maxShieldTiers;
-  if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 0;
+  if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 1;
   if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 6;
   return (Number(kit.kitTierIndex) || 0) + 1;
 }
@@ -87,6 +87,26 @@ export function shieldFitsLoadout(shieldItem, kit) {
   const max = maxShieldTierOf(kit);
   const tier = d.shieldTier != null ? d.shieldTier : 1;
   return tier <= max;
+}
+
+/** Free Loadout loaner gear issued at raid load-in (not while in the hub). */
+export function equipFreeLoadoutLoaners(inv) {
+  for (const s of EQUIP_SLOTS) inv.eq[s] = null;
+  inv.bag = [];
+  inv.eq.weapon1 = makeItem('gun_scrap_smg', 1, { loaner: true });
+  inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
+  const freeShield = makeItem('shield_core_0', 1, { loaner: true });
+  freeShield.charge = ITEMS.shield_core_0.capacity;
+  inv.eq.shield = freeShield;
+  inv.ensureBagSlots();
+  inv.add(makeItem('ammo_light', 36, { loaner: true }));
+  inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
+  inv.add(makeItem('c_flare', 1, { loaner: true }));
+  return inv;
+}
+
+export function isFreeLoadoutPending(data) {
+  return !!(data?.freeLoadout || data?.freeKit);
 }
 
 export function slotAccepts(slot, item, kit = null) {
