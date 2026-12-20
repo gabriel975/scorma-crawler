@@ -10,6 +10,9 @@ import {
   attachedAt, setAttached, droneModuleMattSlots, droneMattAt, setDroneMatt,
   droneTurretAmmoCap, droneMaxHp,
 } from '../systems/modUi.js';
+import {
+  packUnitPrice, totalCost, maxBuyQty, clampBuyQty, canBuy, executeTraderBuy,
+} from '../systems/traderBuy.js';
 import { computeStats } from '../systems/stats.js';
 import { RECIPES } from '../data/recipes.js';
 import {
@@ -120,6 +123,8 @@ class StashScreen {
     this.peerMenu = null; // { id, x, y } host context menu on teammate
     this.stashFilter = 'all';
     this.sellFilter = 'all';
+    this.traderBuyIndex = null; // selected stock row index in traderStock()
+    this.buyQty = 1;
     this.trainingMonsters = false;
     this.trainingFriendlyFire = false;
     this.partyStatus = '';
@@ -1473,46 +1478,175 @@ class StashScreen {
     return traderBuyPrice(def, qty);
   }
 
-  renderTraderBuyRow(s) {
+  selectTraderStock(index) {
+    const stock = this.traderStock();
+    const s = stock[index];
+    if (!s || (!s.infinite && (s.left | 0) <= 0)) return;
+    if (this.traderBuyIndex !== index) {
+      this.traderBuyIndex = index;
+      this.buyQty = 1;
+    }
+    this.render();
+  }
+
+  setBuyQty(next) {
+    const stock = this.traderStock()[this.traderBuyIndex];
+    if (!stock) return;
+    const def = ITEMS[stock.id];
+    if (!def) return;
+    const unitPrice = packUnitPrice(def, stock.qty);
+    this.buyQty = clampBuyQty(next, { credits: this.d.credits, unitPrice, stock });
+    this.render();
+  }
+
+  purchaseSelected() {
+    const stock = this.traderStock()[this.traderBuyIndex];
+    if (!stock) return;
+    const def = ITEMS[stock.id];
+    if (!def) return;
+    const unitPrice = packUnitPrice(def, stock.qty);
+    const qty = clampBuyQty(this.buyQty, { credits: this.d.credits, unitPrice, stock });
+    const check = canBuy(this.d.credits, unitPrice, qty, stock);
+    if (!check.ok) {
+      sfx.play('deny');
+      if (check.reason === 'credits') toast('Not enough credits');
+      else if (check.reason === 'stock') toast('Sold out');
+      else toast('Cannot purchase');
+      return;
+    }
+    const res = executeTraderBuy(this.d, stock, qty);
+    if (!res.ok) {
+      sfx.play('deny');
+      toast(res.reason === 'credits' ? 'Not enough credits' : 'Cannot purchase');
+      return;
+    }
+    sfx.play('buy');
+    this.buyQty = 1;
+    if (!stock.infinite && (stock.left | 0) <= 0) this.traderBuyIndex = null;
+    save.commit();
+    this.render();
+  }
+
+  renderTraderBuyRow(s, index) {
     const def = ITEMS[s.id];
     if (!def) return null;
     const price = this.buyPrice(def, s.qty);
     const soldOut = !s.infinite && s.left <= 0;
     const daily = !s.infinite;
-    return h('div.list-item', { cls: soldOut ? 'disabled' : '', onClick: () => {
-      if (soldOut) return;
-      if (this.d.credits < price) { sfx.play('deny'); toast('Not enough credits'); return; }
-      this.d.credits -= price;
-      if (!s.infinite) s.left--;
-      this.d.stash.push(makeItem(s.id, s.qty));
-      sfx.play('buy');
-      save.commit();
-      this.render();
-    } },
+    const selected = this.traderBuyIndex === index;
+    return h('div.list-item', {
+      cls: (soldOut ? 'disabled ' : '') + (selected ? 'active' : ''),
+      'data-trader-id': s.id,
+      'data-stock-idx': String(index),
+      onClick: () => {
+        if (soldOut) return;
+        this.selectTraderStock(index);
+      },
+    },
     h('img', { src: iconUrl(def.icon, 2) }),
     h('span.n',
       h('span', { style: { color: tierColor(def) } }, def.name),
       s.qty > 1 ? h('span.muted', ` x${s.qty}`) : '',
       daily ? h('span.tiny.gold', ' daily') : '',
       h('div.tiny.muted', def.desc || '')),
-    h('span.p', soldOut ? 'SOLD' : String(price)));
+    h('span.p', soldOut ? 'SOLD' : credits(price)));
+  }
+
+  renderTraderPurchasePanel(stock) {
+    const pane = h('div.trader-buy-pane', { 'data-scroll': 'trader-buy', 'data-trader-purchase': '1' });
+    pane.appendChild(h('h2', 'Purchase'));
+    if (!stock) {
+      pane.appendChild(h('div.trader-buy-placeholder', 'Select an item to purchase'));
+      return pane;
+    }
+    const def = ITEMS[stock.id];
+    if (!def) {
+      pane.appendChild(h('div.trader-buy-placeholder', 'Select an item to purchase'));
+      return pane;
+    }
+    const unitPrice = packUnitPrice(def, stock.qty);
+    const limits = { credits: this.d.credits, unitPrice, stock };
+    const maxQ = maxBuyQty(limits);
+    const qty = clampBuyQty(this.buyQty, limits);
+    this.buyQty = qty;
+    const cost = totalCost(unitPrice, qty);
+    const check = canBuy(this.d.credits, unitPrice, qty, stock);
+    const canPlus = maxQ > 0 && qty < maxQ;
+    const canMinus = qty > 1;
+    const canPurchase = check.ok;
+
+    const head = h('div.trader-buy-item');
+    head.appendChild(h('img', { src: iconUrl(def.icon, 3), alt: def.name }));
+    const meta = h('div.trader-buy-meta');
+    meta.appendChild(h('div.name', { style: { color: tierColor(def) } }, def.name));
+    meta.appendChild(h('div.type', typeName(def)));
+    if (def.desc) meta.appendChild(h('div.desc', def.desc));
+    meta.appendChild(h('div.trader-unit-price', h('span.muted', 'Unit '), credits(unitPrice)));
+    head.appendChild(meta);
+    pane.appendChild(head);
+
+    const qtyRow = h('div.trader-qty', { 'data-trader-qty': '1' });
+    const minus = h('button.btn.small', {
+      type: 'button',
+      'data-qty-minus': '1',
+      disabled: !canMinus,
+      onClick: () => { if (canMinus) this.setBuyQty(qty - 1); },
+    }, '−');
+    const plus = h('button.btn.small', {
+      type: 'button',
+      'data-qty-plus': '1',
+      disabled: !canPlus,
+      onClick: () => { if (canPlus) this.setBuyQty(qty + 1); },
+    }, '+');
+    qtyRow.append(minus, h('span.qty-val', { 'data-qty-val': '1' }, String(qty)), plus);
+    pane.appendChild(qtyRow);
+
+    const totalRow = h('div.trader-total', h('span.muted', 'Total '), credits(cost));
+    totalRow.setAttribute('data-trader-total', '1');
+    pane.appendChild(totalRow);
+
+    if (!canPurchase) {
+      const why = check.reason === 'credits' ? 'Not enough credits'
+        : check.reason === 'stock' ? 'Not enough stock'
+          : 'Cannot purchase';
+      pane.appendChild(h('div.small.muted.mt', why));
+    }
+
+    const buyBtn = h('button.btn.primary', {
+      type: 'button',
+      'data-trader-buy': '1',
+      disabled: !canPurchase,
+      onClick: () => { if (canPurchase) this.purchaseSelected(); },
+    }, 'Purchase');
+    pane.appendChild(h('div.actions', buyBtn));
+    return pane;
   }
 
   renderTrader(body) {
     const main = h('div.stash-main', { 'data-scroll': 'trader' });
-    const side = h('div.stash-side', { 'data-scroll': 'trader-side' });
+    const side = h('div.stash-side.trader-side');
     body.append(main, side);
     const stock = this.traderStock();
+    if (this.traderBuyIndex != null) {
+      const row = stock[this.traderBuyIndex];
+      if (!row || (!row.infinite && (row.left | 0) <= 0)) this.traderBuyIndex = null;
+    }
+    const buyStock = this.traderBuyIndex != null ? stock[this.traderBuyIndex] : null;
     const sel = this.findSelected();
     main.appendChild(h('h2', 'Trader · Buy'));
-    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day.'));
+    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Select an item to buy.'));
 
     const bySection = Object.fromEntries(TRADER_SECTIONS.map((s) => [s.id, []]));
-    for (const s of stock) {
+    const indexByRow = new Map();
+    for (let i = 0; i < stock.length; i++) {
+      const s = stock[i];
       const def = ITEMS[s.id];
       if (!def || def.id === 'c_heartbloom') continue;
       const sec = traderSection(def);
-      if (sec && bySection[sec]) bySection[sec].push(s);
+      if (sec && bySection[sec]) {
+        bySection[sec].push(s);
+        indexByRow.set(s, i);
+      }
     }
     for (const sec of TRADER_SECTIONS) {
       const rows = bySection[sec.id];
@@ -1520,22 +1654,30 @@ class StashScreen {
       main.appendChild(h('h3.mt', sec.label));
       const list = h('div.list');
       for (const s of rows) {
-        const row = this.renderTraderBuyRow(s);
+        const row = this.renderTraderBuyRow(s, indexByRow.get(s));
         if (row) list.appendChild(row);
       }
       main.appendChild(list);
     }
 
-    side.appendChild(h('h2', 'Sell from stash'));
-    side.appendChild(h('div.small.muted', `Trader pays ${Math.round(this.sellRate() * 100)}% of value. Loaner gear is worthless.`));
-    side.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
+    const sellPane = h('div.trader-sell-pane', { 'data-scroll': 'trader-side' });
+    sellPane.appendChild(h('h2', 'Sell from stash'));
+    sellPane.appendChild(h('div.small.muted', `Trader pays ${Math.round(this.sellRate() * 100)}% of value. Loaner gear is worthless.`));
+    sellPane.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
     const filtered = this.sortedStash(this.sellFilter);
     const grid = h('div.grid.mt');
-    for (const it of filtered) grid.appendChild(itemSlot(it, { selected: sel && sel.item.uid === it.uid, onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); } }));
-    side.appendChild(grid);
-    if (this.d.stash.length && !filtered.length) side.appendChild(h('div.muted.small.mt', 'No items in this category.'));
-    side.appendChild(h('div.mt'));
-    side.appendChild(this.renderDetail(sel && sel.where === 'stash' ? sel : null, 'trader'));
+    for (const it of filtered) {
+      grid.appendChild(itemSlot(it, {
+        selected: sel && sel.item.uid === it.uid,
+        onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
+      }));
+    }
+    sellPane.appendChild(grid);
+    if (this.d.stash.length && !filtered.length) sellPane.appendChild(h('div.muted.small.mt', 'No items in this category.'));
+    sellPane.appendChild(h('div.mt'));
+    sellPane.appendChild(this.renderDetail(sel && sel.where === 'stash' ? sel : null, 'trader'));
+
+    side.append(sellPane, this.renderTraderPurchasePanel(buyStock));
   }
 
   sellRate() {
