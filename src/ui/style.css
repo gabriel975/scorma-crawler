@@ -197,23 +197,53 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 
 /* ---------- attribute / skill tree ---------- */
 .tree-wrap { display: grid; grid-template-columns: 1fr 300px; height: 100%; }
+.stash-body.tree-body { grid-template-columns: 1fr 340px; }
 .tree-stage { position: relative; min-height: 0; overflow: hidden; height: 100%; }
 .tree-svg { width: 100%; height: 100%; background: radial-gradient(circle at center, #1b1826 0, #0b0a0e 75%); cursor: grab; touch-action: none; }
 .tree-svg.panning { cursor: grabbing; }
+.tree-toolbar {
+  position: absolute; z-index: 4; left: 10px; right: 10px; top: 8px;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  pointer-events: none;
+}
+.tree-toolbar > * { pointer-events: auto; }
+input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font-size: 12px; letter-spacing: 0; text-transform: none; }
+.tree-legend { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.tree-legend-item {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: rgba(22,20,28,0.92); color: var(--muted); border: 0;
+  box-shadow: 0 0 0 1px var(--line); padding: 3px 7px; cursor: pointer;
+  font: inherit; font-size: 11px;
+}
+.tree-legend-item.on { color: #fff; box-shadow: 0 0 0 1px var(--gold); }
+.tree-swatch { width: 8px; height: 8px; display: inline-block; }
 .node { cursor: pointer; }
-.node circle { stroke-width: 2; }
+.node-hit { pointer-events: all; }
+.node-icon { pointer-events: none; }
+.node.search-miss, .node.filtered { opacity: 0.18; }
+.node.search-hit .node-shape { stroke: #fff; }
+.node.keystone-off { opacity: 0.38; }
+.node.selected .node-shape { stroke: #fff; }
 .tree-tip {
   position: absolute; z-index: 5; pointer-events: none;
   background: #16141c; color: #e8e5f0; border: 1px solid var(--line);
-  padding: 4px 8px; font-size: 12px; white-space: nowrap;
-  transform: translate(0, 0); max-width: min(240px, 80%);
+  padding: 6px 8px; font-size: 12px; white-space: normal;
+  transform: none; max-width: min(260px, 80%);
+  box-shadow: 0 0 0 1px #0b0a0e;
 }
-.node.locked circle { fill: #15131b; stroke: #3a3546; }
-.node.available circle { fill: #2a2634; }
-.node.active circle { fill: #ffd35a; stroke: #fff; }
-.node.key circle { stroke-width: 3; }
+.tree-tip-name { color: var(--gold); font-weight: bold; }
+.tree-tip-meta { color: var(--muted); font-size: 11px; margin: 2px 0; }
+.tree-tip-effect { color: #e8e5f0; }
+.node.locked .node-shape { fill: #15131b; stroke: #3a3546; }
+.node.available .node-shape { fill: #2a2634; }
 .edge { stroke: #3a3546; stroke-width: 1.5; }
 .edge.lit { stroke: #ffd35a; }
+.edge.dim { opacity: 0.18; }
+.tree-panel .tree-prereq { margin: 4px 0 0 16px; padding: 0; }
+.tree-panel .tree-prereq li { color: var(--muted); }
+.tree-panel .tree-prereq li.ok { color: var(--green); }
+.tree-equip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tree-detail .actions { flex-wrap: wrap; }
 
 /* ---------- journal ---------- */
 .journal { display: grid; grid-template-columns: 240px 1fr; gap: 14px; height: 100%; }
