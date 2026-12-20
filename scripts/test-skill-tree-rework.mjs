@@ -241,6 +241,8 @@ assert.ok(stashSrc.includes('tryUnlock'));
 assert.ok(stashSrc.includes('nodeCost') || stashSrc.includes('costOf'));
 assert.ok(stashSrc.includes('abilityLoadout'));
 assert.ok(stashSrc.includes('keystoneToggles') || stashSrc.includes('toggleKeystone'));
+assert.ok(stashSrc.includes("['attributes', 'Skills']"), 'hub tab label is Skills');
+assert.ok(!stashSrc.includes("['attributes', 'Skill Tree']"), 'old Skill Tree tab label removed');
 assert.ok(stashSrc.includes('Fit All'));
 assert.ok(stashSrc.includes('tree-search'));
 assert.ok(!/Cost: 1 pt/.test(stashSrc), 'unlock cost must not be hardcoded to 1');

@@ -45,7 +45,7 @@ const NAV_TABS = [
   ['loadout', 'Stash'],
   ['trader', 'Trader'],
   ['crafting', 'Crafting'],
-  ['attributes', 'Skill Tree'],
+  ['attributes', 'Skills'],
   ['journal', 'Journal'],
   ['quests', 'Quests'],
 ];
@@ -86,7 +86,7 @@ class StashScreen {
     this.selectedRecipe = null;
     this.selectedNode = 'core';
     this.journalSel = { kind: 'lore', id: LORE[0]?.id || null };
-    this.treeCam = null; // { x, y, z } — set on first Skill Tree render
+    this.treeCam = null; // { x, y, z } — set on first Skills render
     this.treeSearch = '';
     this.treeBranchFilter = null;
     this.treeSearchFocus = false;
@@ -1275,7 +1275,7 @@ class StashScreen {
     }
 
     side.appendChild(h('h2', 'Sell from stash'));
-    side.appendChild(h('div.small.muted', 'Trader pays 50% of value. Loaner gear is worthless.'));
+    side.appendChild(h('div.small.muted', `Trader pays ${Math.round(this.sellRate() * 100)}% of value. Loaner gear is worthless.`));
     side.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
     const filtered = this.sortedStash(this.sellFilter);
     const grid = h('div.grid.mt');

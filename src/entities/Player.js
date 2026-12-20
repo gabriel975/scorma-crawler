@@ -370,7 +370,11 @@ export class Player {
       }
     } else {
       if (this.staminaDelay > 0) this.staminaDelay -= dt;
-      else this.stamina = Math.min(stats.stamina, this.stamina + stats.staminaRegen * (this.inv.overweight() > 0 ? 0.5 : 1) * dt);
+      else {
+        const pack = keystoneOverweightMul(this);
+        const regenMul = this.inv.overweight() > 0 ? (1 - 0.5 * pack) : 1;
+        this.stamina = Math.min(stats.stamina, this.stamina + stats.staminaRegen * regenMul * dt);
+      }
     }
     this.mana = Math.min(stats.mana, this.mana + stats.manaRegen * dt);
 

@@ -1,5 +1,5 @@
 /**
- * Headless Playwright E2E for the skill tree UI.
+ * Headless Playwright E2E for the Skills tree, abilities, keystones, and related raid stats.
  * Starts Vite if SCORMA_URL is not already serving. Screenshots go to /opt/cursor/artifacts.
  *
  * Playwright is not a package.json dependency (same as other repo shot scripts).
@@ -11,7 +11,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { SAVE_KEY } from '../../src/config.js';
-import { SKILL_TREE_VER } from '../../src/data/attributes.js';
+import {
+  SKILL_TREE_VER, NODES, NEIGHBORS, ACTIVES, allNodeIds, canUnlock, spentPoints, nodeCost,
+} from '../../src/data/attributes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = '/opt/cursor/artifacts';
@@ -19,6 +21,9 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const PORT = Number(process.env.SCORMA_PORT || 5173);
 const BASE = process.env.SCORMA_URL || `http://127.0.0.1:${PORT}/scorma-crawler/`;
+const PAGE_URL = `${BASE}${BASE.includes('?') ? '&' : '?'}debug=1`;
+
+const ACTIVE_IDS = Object.keys(ACTIVES);
 
 function isNoise(msg) {
   const s = String(msg || '');
@@ -60,26 +65,28 @@ async function ensureVite() {
   return child;
 }
 
-function cheatSave() {
+function baseSave(extra = {}) {
   return {
     version: 3,
     name: 'TreeTester',
     credits: 99999,
     xp: 0,
     level: 20,
-    attrPoints: 100,
+    attrPoints: 400,
     attrNodes: ['core'],
     skillTreeVer: SKILL_TREE_VER,
     abilityLoadout: [null, null, null],
     keystoneToggles: {},
     stash: [
       { uid: 'w1', id: 'gun_scrap_smg', qty: 1 },
-      { uid: 'a1', id: 'ammo_light', qty: 40 },
+      { uid: 'a1', id: 'ammo_light', qty: 80 },
+      { uid: 'm1', id: 'c_medkit', qty: 3 },
     ],
     loadout: {
       weapon1: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
       weapon2: null, weapon3: null, kit: null, shield: null,
-      quick1: null, quick2: null, quick3: null, quick4: null, quick5: null, quick6: null,
+      quick1: { uid: 'q1', id: 'c_medkit', qty: 2 },
+      quick2: null, quick3: null, quick4: null, quick5: null, quick6: null,
       safe1: null, safe2: null, safe3: null, bag: [],
     },
     freeKit: false,
@@ -90,24 +97,144 @@ function cheatSave() {
     settings: { sound: false, shake: false },
     traderDay: -1,
     traderStock: null,
+    ...extra,
   };
 }
 
+function unlockUntil(minSpent, { skip = [] } = {}) {
+  const skipSet = new Set(skip);
+  const active = ['core'];
+  let guard = 0;
+  while (spentPoints(active) < minSpent && guard++ < 500) {
+    const next = allNodeIds().find((id) => {
+      if (active.includes(id) || skipSet.has(id)) return false;
+      if (NODES[id].type === 'Slot') return false;
+      return canUnlock(id, active);
+    });
+    if (!next) throw new Error(`could not reach ${minSpent} spent points (now ${spentPoints(active)})`);
+    active.push(next);
+  }
+  return active;
+}
+
+function unlockIncluding(ids) {
+  const want = new Set(ids);
+  const active = ['core'];
+  let guard = 0;
+  while ([...want].some((id) => !active.includes(id)) && guard++ < 800) {
+    const next = allNodeIds().find((id) => {
+      if (active.includes(id)) return false;
+      if (!canUnlock(id, active)) return false;
+      if (want.has(id)) return true;
+      // Prefer a neighbor of a still-missing target.
+      return [...want].some((t) => !active.includes(t) && NEIGHBORS[t]?.has(id));
+    }) || allNodeIds().find((id) => !active.includes(id) && canUnlock(id, active) && NODES[id].type !== 'Slot');
+    if (!next) break;
+    active.push(next);
+  }
+  const missing = [...want].filter((id) => !active.includes(id));
+  if (missing.length) throw new Error(`could not unlock ${missing.join(', ')}`);
+  return active;
+}
+
 async function clickNav(page, label) {
-  const tab = page.locator('.top-nav-tab', { hasText: label });
+  const tab = page.locator('.top-nav-tab', { hasText: new RegExp(`^${label}$`) });
   await tab.first().click();
   await page.waitForTimeout(250);
+}
+
+async function openSkills(page) {
+  await clickNav(page, 'Skills');
+  await page.waitForSelector('svg.tree-svg', { timeout: 8000 });
 }
 
 async function nodeScreenPoint(page, nodeId) {
   return page.evaluate((id) => {
     const g = document.querySelector(`[data-node="${id}"]`);
-    const svg = document.querySelector('svg.tree-svg');
-    if (!g || !svg) return null;
+    if (!g) return null;
     const hit = g.querySelector('.node-hit') || g.querySelector('.node-shape') || g;
     const r = hit.getBoundingClientRect();
+    if (!r.width && !r.height) return null;
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, nodeId);
+}
+
+async function bringNodeOnScreen(page, id) {
+  const svg = page.locator('svg.tree-svg');
+  for (let i = 0; i < 10; i++) {
+    const box = await svg.boundingBox();
+    const pt = await nodeScreenPoint(page, id);
+    if (box && pt
+      && pt.x > box.x + 24 && pt.x < box.x + box.width - 24
+      && pt.y > box.y + 24 && pt.y < box.y + box.height - 24) {
+      return pt;
+    }
+    if (!box || !pt) throw new Error(`node ${id} is not on the tree`);
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + (cx - pt.x) * 0.6, cy + (cy - pt.y) * 0.6, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+  }
+  const pt = await nodeScreenPoint(page, id);
+  if (!pt) throw new Error(`could not bring ${id} on screen`);
+  return pt;
+}
+
+async function clickNode(page, id) {
+  const pt = await bringNodeOnScreen(page, id);
+  await page.mouse.move(pt.x, pt.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  return pt;
+}
+
+async function applySave(page, data) {
+  await page.evaluate(({ key, data }) => {
+    localStorage.setItem(key, JSON.stringify(data));
+  }, { key: SAVE_KEY, data });
+  await page.goto(PAGE_URL, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(300);
+  const start = page.getByRole('button', { name: 'Start' });
+  if (await start.count()) {
+    await start.click();
+    await page.waitForTimeout(300);
+  }
+}
+
+async function panelText(page) {
+  return page.locator('.tree-panel, .stash-side').innerText();
+}
+
+async function pressBind(page, key) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(90);
+  await page.keyboard.up(key);
+  await page.waitForTimeout(120);
+}
+
+async function waitRaid(page) {
+  await page.waitForFunction(() => {
+    const sc = window.__scorma;
+    const raid = sc?.game?.scene?.getScene('Raid');
+    return !!(raid && sc.game.scene.isActive('Raid') && raid.me && raid.hud);
+  }, null, { timeout: 25000 });
+  await page.waitForTimeout(400);
+}
+
+async function startRaid(page, biomeId, opts = {}) {
+  await page.evaluate(({ biomeId, opts }) => {
+    window.__scorma.app.soloRaid(biomeId, opts);
+  }, { biomeId, opts });
+  await waitRaid(page);
+}
+
+async function leaveRaid(page) {
+  await page.evaluate(() => window.__scorma.app.stash('lobby'));
+  await page.waitForTimeout(300);
 }
 
 let chromium;
@@ -124,193 +251,436 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 page.on('console', (msg) => {
-  if (msg.type() === 'error' && !isNoise(msg.text())) errors.push(`console: ${msg.text()}`);
+  const text = msg.text();
+  if ((msg.type() === 'error' || /texture|missing/i.test(text)) && !isNoise(text)) {
+    errors.push(`${msg.type()}: ${text}`);
+  }
 });
 
 try {
-  await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.evaluate(({ key, data }) => {
-    localStorage.setItem(key, JSON.stringify(data));
-  }, { key: SAVE_KEY, data: cheatSave() });
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(400);
+  await page.goto(PAGE_URL, { waitUntil: 'networkidle' });
+  await applySave(page, baseSave());
 
-  await page.getByRole('button', { name: 'Start' }).click();
-  await page.waitForTimeout(400);
-  await clickNav(page, 'Skill Tree');
-  await page.waitForSelector('svg.tree-svg', { timeout: 8000 });
+  const navLabels = await page.locator('.top-nav-tab').allTextContents();
+  if (!navLabels.includes('Skills')) throw new Error(`Skills tab missing: ${navLabels.join(', ')}`);
+  if (navLabels.includes('Skill Tree')) throw new Error('old Skill Tree tab label is still present');
 
+  await openSkills(page);
   const nodeCount = await page.locator('[data-node]').count();
-  if (nodeCount < 10) throw new Error(`expected skill tree nodes, got ${nodeCount}`);
-  const blank = await page.evaluate(() => (document.body?.innerText || '').trim().length);
-  if (blank < 20) throw new Error('blank screen');
+  if (nodeCount !== 284) throw new Error(`expected 284 skill tree nodes, got ${nodeCount}`);
+  const labeled = await page.locator('svg.tree-svg text').count();
+  if (labeled !== 0) throw new Error(`skill tree should be icon-only, found ${labeled} text labels`);
+  const icons = await page.locator('svg.tree-svg .node-icon').count();
+  if (icons < 200) throw new Error(`expected compound icons on nodes, got ${icons}`);
 
-  // Zoom toward core so hover/click hit targets are large enough after Fit All.
-  const treeBox = await page.locator('svg.tree-svg').boundingBox();
-  if (!treeBox) throw new Error('tree svg has no box');
-  await page.mouse.move(treeBox.x + treeBox.width / 2, treeBox.y + treeBox.height / 2);
-  for (let i = 0; i < 8; i++) {
-    await page.mouse.wheel(0, -240);
-    await page.waitForTimeout(40);
-  }
-  await page.waitForTimeout(150);
-
+  await page.getByRole('button', { name: 'Fit All' }).click();
+  await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(OUT, 'skill-tree-ui.png') });
 
-  // Hover a core neighbor if possible, else core.
   const hoverId = await page.evaluate(() => {
     const avail = document.querySelector('[data-node].available');
-    const core = document.querySelector('[data-node="core"]');
-    return (avail || core)?.getAttribute('data-node');
+    return (avail || document.querySelector('[data-node="core"]'))?.getAttribute('data-node');
   });
-  const hp = await nodeScreenPoint(page, hoverId);
-  if (!hp) throw new Error('could not locate a node on screen');
+  const hp = await bringNodeOnScreen(page, hoverId);
   await page.mouse.move(hp.x, hp.y);
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(180);
   const tipVisible = await page.locator('.tree-tip').evaluate((el) => !el.hidden && (el.textContent || '').length > 0);
   if (!tipVisible) throw new Error('hover did not show tooltip');
+  await page.screenshot({ path: path.join(OUT, 'skill-tree-hover.png') });
 
-  await page.mouse.click(hp.x, hp.y);
-  await page.waitForTimeout(250);
-  const panel = await page.locator('.tree-panel, .stash-side').innerText();
+  await clickNode(page, hoverId);
+  const panel = await panelText(page);
   if (!/Unlock|Unlocked|Cost:|Prerequisites|Core/i.test(panel)) {
-    throw new Error(`side panel missing details: ${panel.slice(0, 200)}`);
+    throw new Error(`side panel missing details: ${panel.slice(0, 240)}`);
   }
   await page.screenshot({ path: path.join(OUT, 'skill-tree-panel.png') });
 
-  // Unlock a few available nodes via the side panel.
-  for (let i = 0; i < 6; i++) {
-    const target = await page.evaluate(() => {
-      const nodes = [...document.querySelectorAll('[data-node]')];
-      const avail = nodes.find((g) => g.classList.contains('available'));
-      return avail?.getAttribute('data-node') || null;
-    });
-    if (!target) break;
-    const pt = await nodeScreenPoint(page, target);
-    if (!pt) break;
-    await page.mouse.click(pt.x, pt.y);
-    await page.waitForTimeout(200);
-    const unlockBtn = page.getByRole('button', { name: /^Unlock/ });
-    if (await unlockBtn.count()) {
-      await unlockBtn.first().click();
-      await page.waitForTimeout(200);
-    }
-  }
-  const ptsAfter = await page.locator('.stash-side .gold').first().innerText();
-  const ptsNum = Number(String(ptsAfter).replace(/[^\d]/g, ''));
-  if (!(ptsNum < 100)) throw new Error(`expected unlocks to spend points, still ${ptsAfter}`);
-
-  // Spend toward slot_2 if the button is reachable with remaining points.
-  await page.evaluate(() => {
-    const search = document.querySelector('.tree-search');
-    if (search) {
-      search.value = 'Slot';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+  const creditsBeforeUnlock = await page.evaluate(() => window.__scorma.save.data.credits);
+  const unlockTarget = await page.evaluate(() => {
+    const avail = [...document.querySelectorAll('[data-node].available')].find((g) => g.getAttribute('data-kind') === 'stat');
+    return avail?.getAttribute('data-node') || null;
   });
+  if (!unlockTarget) throw new Error('no available stat node to unlock');
+  await clickNode(page, unlockTarget);
+  await page.getByRole('button', { name: /^Unlock/ }).first().click();
+  await page.waitForTimeout(200);
+  const unlocked = await page.evaluate((id) => window.__scorma.save.data.attrNodes.includes(id), unlockTarget);
+  if (!unlocked) throw new Error(`Unlock did not add ${unlockTarget}`);
+
+  await clickNode(page, unlockTarget);
+  const respecBtn = page.getByRole('button', { name: /Respec \(120\)/ });
+  if (!(await respecBtn.count())) throw new Error('respec button missing 120 cr cost');
+  await respecBtn.click();
+  await page.getByRole('button', { name: /^Respec$/ }).click();
   await page.waitForTimeout(250);
-
-  const slot2 = await nodeScreenPoint(page, 'slot_2');
-  if (slot2) {
-    await page.mouse.click(slot2.x, slot2.y);
-    await page.waitForTimeout(200);
+  const afterRespec = await page.evaluate((id) => ({
+    has: window.__scorma.save.data.attrNodes.includes(id),
+    credits: window.__scorma.save.data.credits,
+  }), unlockTarget);
+  if (afterRespec.has) throw new Error('respec did not remove the node');
+  if (afterRespec.credits !== creditsBeforeUnlock - 120) {
+    throw new Error(`respec cost ${creditsBeforeUnlock - afterRespec.credits}, expected 120`);
   }
 
-  // Toggle a keystone if one is unlocked.
-  const keyId = await page.evaluate(() => {
-    const g = [...document.querySelectorAll('[data-node]')].find((el) => el.getAttribute('data-kind') === 'keystone' && el.classList.contains('active'));
-    return g?.getAttribute('data-node') || null;
-  });
-  if (keyId) {
-    const pt = await nodeScreenPoint(page, keyId);
-    if (pt) {
-      await page.mouse.click(pt.x, pt.y);
-      await page.waitForTimeout(200);
-      const tog = page.locator('.tree-keystone-toggle');
-      if (await tog.count()) {
-        await tog.first().click();
-        await page.waitForTimeout(200);
-      }
-    }
+  // Slot II stays locked until 25 points are spent, then unlocks from the side panel.
+  await applySave(page, baseSave({ attrNodes: unlockUntil(24), attrPoints: 200 }));
+  await openSkills(page);
+  await clickNode(page, 'slot_2');
+  let slotPanel = await panelText(page);
+  if (!/Needs 25 points spent|Requires 25 points spent/i.test(slotPanel)) {
+    throw new Error(`slot II should be gated at 24 spent: ${slotPanel.slice(0, 240)}`);
+  }
+  if (await page.getByRole('button', { name: /^Unlock/ }).count()) {
+    throw new Error('slot II unlock button should be hidden before 25 points');
   }
 
-  // Equip an unlocked active if present.
-  const actId = await page.evaluate(() => {
-    const g = [...document.querySelectorAll('[data-node]')].find((el) => el.getAttribute('data-kind') === 'active' && el.classList.contains('active'));
-    return g?.getAttribute('data-node') || null;
-  });
-  if (actId) {
-    const pt = await nodeScreenPoint(page, actId);
-    if (pt) {
-      await page.mouse.click(pt.x, pt.y);
-      await page.waitForTimeout(200);
-      const slotBtn = page.getByRole('button', { name: /Slot 1/ });
-      if (await slotBtn.count()) {
-        await slotBtn.first().click();
-        await page.waitForTimeout(200);
-      }
-    }
+  await applySave(page, baseSave({ attrNodes: unlockUntil(25), attrPoints: 200 }));
+  await openSkills(page);
+  await clickNode(page, 'slot_2');
+  await page.getByRole('button', { name: /^Unlock/ }).first().click();
+  await page.waitForTimeout(200);
+  if (!(await page.evaluate(() => window.__scorma.save.data.attrNodes.includes('slot_2')))) {
+    throw new Error('slot II did not unlock at 25 spent points');
   }
 
-  // Settings: Z/X/C ability binds.
+  await applySave(page, baseSave({ attrNodes: unlockUntil(59, { skip: ['slot_2'] }), attrPoints: 200 }));
+  await openSkills(page);
+  await clickNode(page, 'slot_3');
+  slotPanel = await panelText(page);
+  if (!/Needs 60 points spent|Requires 60 points spent/i.test(slotPanel)) {
+    throw new Error(`slot III should be gated at 59 spent: ${slotPanel.slice(0, 240)}`);
+  }
+
+  await applySave(page, baseSave({ attrNodes: unlockUntil(60, { skip: ['slot_2', 'slot_3'] }), attrPoints: 200 }));
+  await openSkills(page);
+  await clickNode(page, 'slot_3');
+  await page.getByRole('button', { name: /^Unlock/ }).first().click();
+  await page.waitForTimeout(200);
+  if (!(await page.evaluate(() => window.__scorma.save.data.attrNodes.includes('slot_3')))) {
+    throw new Error('slot III did not unlock at 60 spent points');
+  }
+
+  // Keystone On/Off persists and marks the node.
+  const keyId = 'surv_keystone_second_wind';
+  const keyNodes = unlockIncluding([keyId]);
+  await applySave(page, baseSave({ attrNodes: keyNodes, attrPoints: 80, keystoneToggles: { [keyId]: true } }));
+  await openSkills(page);
+  await clickNode(page, keyId);
+  const toggle = page.locator('.tree-keystone-toggle');
+  if (!(await toggle.count())) throw new Error('keystone toggle missing');
+  await toggle.click();
+  await page.waitForTimeout(200);
+  const toggled = await page.evaluate((id) => ({
+    off: window.__scorma.save.data.keystoneToggles[id] === false,
+    marked: document.querySelector(`[data-node="${id}"]`)?.classList.contains('keystone-off'),
+    label: document.querySelector('.tree-keystone-toggle')?.textContent || '',
+  }), keyId);
+  if (!toggled.off || !toggled.marked || !/Off/.test(toggled.label)) {
+    throw new Error(`keystone toggle did not turn off: ${JSON.stringify(toggled)}`);
+  }
+
+  // Equip an unlocked active into slot 1.
+  const activeId = 'combat_active_point_blank_blast';
+  await applySave(page, baseSave({
+    attrNodes: unlockIncluding([activeId]),
+    attrPoints: 80,
+    abilityLoadout: [null, null, null],
+  }));
+  await openSkills(page);
+  await clickNode(page, activeId);
+  await page.getByRole('button', { name: /^Slot 1/ }).click();
+  await page.waitForTimeout(200);
+  const equipped = await page.evaluate(() => window.__scorma.save.data.abilityLoadout[0]);
+  if (equipped !== activeId) throw new Error(`equip failed, slot 1 is ${equipped}`);
+
+  // Search and branch filter still leave the tree mounted.
+  await page.locator('.tree-search').fill('Slot');
+  await page.waitForTimeout(200);
+  const hits = await page.locator('[data-node].search-hit').count();
+  if (hits < 1) throw new Error('search did not highlight slot nodes');
+  await page.locator('.tree-search').fill('');
+  await page.waitForTimeout(150);
+
+  // Default Z/X/C binds, then rebind ability 1.
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.waitForTimeout(300);
   const settingsText = await page.locator('.panel').innerText();
   if (!/\bZ\b/.test(settingsText) || !/\bX\b/.test(settingsText) || !/\bC\b/.test(settingsText)) {
     throw new Error('settings missing Z/X/C ability binds');
   }
-  if (!/Ability/i.test(settingsText)) throw new Error('settings missing Ability bind labels');
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  if (!/Active ability 1/i.test(settingsText)) throw new Error('settings missing Active ability 1');
+  await page.locator('[data-bind="ability1"] .bind-key').click();
+  await page.keyboard.press('v');
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.waitForTimeout(200);
+  const rebound = await page.evaluate(() => JSON.parse(localStorage.getItem('scorma.keybinds') || '{}').ability1);
+  if (rebound !== 'V') throw new Error(`ability 1 rebind failed, got ${rebound}`);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: /Reset controls to defaults/ }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
   await page.waitForTimeout(200);
 
-  // Best-effort training: Select Map → Training Ground → Ready Up → Deploy, then press Z.
-  try {
-    await clickNav(page, 'Lobby');
-    const selectMap = page.getByRole('button', { name: /Select Map/i });
-    if (await selectMap.count()) {
-      await selectMap.first().click();
-      await page.waitForTimeout(250);
-      const train = page.locator('.biome', { hasText: 'Training Ground' });
-      if (await train.count()) {
-        await train.first().click();
-        await page.waitForTimeout(250);
-      }
-      const done = page.getByRole('button', { name: /^Done$/ });
-      if (await done.count()) {
-        await done.first().click();
-        await page.waitForTimeout(250);
-      }
-    }
-    const ready = page.getByRole('button', { name: /^Ready Up$/ });
-    if (await ready.count()) {
-      await ready.first().click();
-      await page.waitForTimeout(300);
-    }
-    const freeReady = page.getByRole('button', { name: /Ready Up with Free Loadout/i });
-    if (await freeReady.count()) {
-      await freeReady.first().click();
-      await page.waitForTimeout(300);
-      const takeIt = page.getByRole('button', { name: /^Take it$/i });
-      if (await takeIt.count()) {
-        await takeIt.first().click();
-        await page.waitForTimeout(1800);
-      }
-    }
-    const deployBtn = page.getByRole('button', { name: /^Deploy$/ });
-    if (await deployBtn.count()) {
-      await deployBtn.first().click();
-      await page.waitForTimeout(400);
-    }
-    const anyway = page.getByRole('button', { name: /Deploy anyway|Continue|anyway/i });
-    if (await anyway.count()) await anyway.first().click();
-    await page.waitForTimeout(1800);
-    await page.keyboard.press('z');
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(OUT, 'hud-abilities.png') });
-  } catch (e) {
-    console.warn('training/ability fire best-effort skipped:', e.message);
-    await page.screenshot({ path: path.join(OUT, 'hud-abilities.png') });
+  // Training raid: HUD slots, fire abilities, keystone toggle, medic heal speed.
+  const xpNodes = allNodeIds().filter((id) => NODES[id].stat === 'xp');
+  const healNodes = allNodeIds().filter((id) => NODES[id].stat === 'healUse');
+  const combatSave = baseSave({
+    attrNodes: [...new Set([
+      ...unlockIncluding([...ACTIVE_IDS, keyId, 'slot_2', 'slot_3']),
+      ...xpNodes,
+      ...healNodes,
+    ])],
+    attrPoints: 40,
+    abilityLoadout: ['combat_active_point_blank_blast', 'mobility_active_burst_sprint', 'tech_active_tactical_scan'],
+    keystoneToggles: { [keyId]: true },
+    loadout: {
+      weapon1: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
+      weapon2: null, weapon3: null,
+      kit: { uid: 'kit1', id: 'kit_medic_4', qty: 1 },
+      shield: null,
+      quick1: { uid: 'q1', id: 'c_medkit', qty: 2 },
+      quick2: null, quick3: null, quick4: null, quick5: null, quick6: null,
+      safe1: null, safe2: null, safe3: null,
+      bag: [{ uid: 'a2', id: 'ammo_light', qty: 40 }],
+    },
+  });
+  // Slot nodes require spent thresholds; unlockIncluding may add them only if reachable.
+  if (spentPoints(combatSave.attrNodes) < 60) {
+    throw new Error(`combat save spent ${spentPoints(combatSave.attrNodes)}, need 60 for slot III`);
   }
+  if (!combatSave.attrNodes.includes('slot_2') || !combatSave.attrNodes.includes('slot_3')) {
+    throw new Error('combat save is missing ability slots');
+  }
+  await applySave(page, combatSave);
+  await startRaid(page, 'training', { trainingMonsters: true });
+
+  const hud = await page.evaluate(() => {
+    const slots = [...document.querySelectorAll('.ability-slot')];
+    return {
+      count: slots.length,
+      binds: slots.map((el) => el.querySelector('.ab-bind')?.textContent || ''),
+      names: slots.map((el) => el.querySelector('.ab-name')?.textContent || ''),
+      slotsStat: window.__scorma.game.scene.getScene('Raid').me.stats.activeSlots,
+      heal: window.__scorma.game.scene.getScene('Raid').me.stats.healUseSpeed,
+      xpMul: window.__scorma.game.scene.getScene('Raid').me.stats.xpMul,
+    };
+  });
+  if (hud.count !== 3) throw new Error(`HUD should show 3 ability slots, got ${hud.count}`);
+  if (hud.binds.join('') !== 'ZXC') throw new Error(`HUD binds ${hud.binds.join(',')}, expected Z X C`);
+  if (!(hud.heal < 0.75)) throw new Error(`medic + tree heal speed should beat 0.75, got ${hud.heal}`);
+
+  await page.evaluate(() => {
+    const me = window.__scorma.game.scene.getScene('Raid').me;
+    me.mana = me.stats.mana;
+    me.hp = Math.max(1, me.stats.hp - 20);
+  });
+
+  for (const id of ACTIVE_IDS) {
+    const fired = await page.evaluate(async (abilityId) => {
+      const raid = window.__scorma.game.scene.getScene('Raid');
+      const me = raid.me;
+      window.__scorma.save.data.abilityLoadout = [abilityId, null, null];
+      me.abilityCd = {};
+      me.mana = Math.max(me.stats.mana || 0, 80);
+      if (abilityId === 'combat_active_breach_charge') return { skip: true };
+      return { skip: false };
+    }, id);
+    if (fired.skip) continue;
+    await pressBind(page, 'z');
+    const cd = await page.evaluate((abilityId) => {
+      const me = window.__scorma.game.scene.getScene('Raid').me;
+      return me.abilityCd?.[abilityId] || 0;
+    }, id);
+    if (!(cd > 0)) {
+      const why = await page.evaluate((abilityId) => {
+        const raid = window.__scorma.game.scene.getScene('Raid');
+        const me = raid.me;
+        return {
+          abilityId,
+          mana: me.mana,
+          max: me.stats.mana,
+          paused: raid.paused,
+          dead: me.dead,
+          loadout: window.__scorma.save.data.abilityLoadout,
+          unlocked: window.__scorma.save.data.attrNodes.includes(abilityId),
+          slots: me.stats.activeSlots,
+        };
+      }, id);
+      throw new Error(`${id} did not start a cooldown ${JSON.stringify(why)}`);
+    }
+  }
+
+  await page.evaluate(() => {
+    window.__scorma.save.data.abilityLoadout = [
+      'mobility_active_burst_sprint',
+      'tech_active_emp_pulse',
+      'surv_active_fortify',
+    ];
+    const me = window.__scorma.game.scene.getScene('Raid').me;
+    me.abilityCd = {};
+  });
+  await pressBind(page, 'x');
+  await pressBind(page, 'c');
+  const multi = await page.evaluate(() => {
+    const me = window.__scorma.game.scene.getScene('Raid').me;
+    return {
+      x: me.abilityCd.tech_active_emp_pulse || 0,
+      c: me.abilityCd.surv_active_fortify || 0,
+      hudCd: [...document.querySelectorAll('.ability-slot .ab-cdt')].map((el) => el.textContent),
+    };
+  });
+  if (!(multi.x > 0) || !(multi.c > 0)) throw new Error(`X/C did not fire slotted abilities: ${JSON.stringify(multi)}`);
+  if (!multi.hudCd.length) throw new Error('HUD did not show ability cooldowns');
+
+  await page.evaluate(() => {
+    window.__scorma.save.data.abilityLoadout = ['mobility_active_burst_sprint', 'tech_active_emp_pulse', 'surv_active_fortify'];
+  });
+  await pressBind(page, 'z');
+  await page.screenshot({ path: path.join(OUT, 'hud-abilities.png') });
+  const hudBox = await page.locator('.hud-br').boundingBox();
+  if (hudBox) {
+    await page.screenshot({
+      path: path.join(OUT, 'hud-abilities-close.png'),
+      clip: {
+        x: Math.max(0, hudBox.x - 12),
+        y: Math.max(0, hudBox.y - 12),
+        width: Math.min(hudBox.width + 24, 1400 - Math.max(0, hudBox.x - 12)),
+        height: Math.min(hudBox.height + 24, 900 - Math.max(0, hudBox.y - 12)),
+      },
+    });
+  }
+
+  const medic = await page.evaluate(() => {
+    const me = window.__scorma.game.scene.getScene('Raid').me;
+    me.usingItem = 0;
+    me.hp = Math.max(1, me.stats.hp - 30);
+    const item = me.inv.eq.quick1;
+    const ok = me.useConsumable(item);
+    return { ok, total: me.usingItemTotal, speed: me.stats.healUseSpeed };
+  });
+  const expectedUse = Math.max(0.08, 1.5 * medic.speed);
+  if (!medic.ok || Math.abs(medic.total - expectedUse) > 0.02) {
+    throw new Error(`medic heal channel ${JSON.stringify(medic)} expected ${expectedUse}`);
+  }
+
+  const windOn = await page.evaluate(async () => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    window.__scorma.save.data.keystoneToggles.surv_keystone_second_wind = true;
+    me.keystoneState = {};
+    me.hp = me.stats.hp * 0.1;
+    await new Promise((r) => setTimeout(r, 250));
+    return !!me.keystoneState.secondWindUsed;
+  });
+  if (!windOn) throw new Error('Second Wind did not fire while toggled on');
+
+  const windOff = await page.evaluate(async () => {
+    const me = window.__scorma.game.scene.getScene('Raid').me;
+    window.__scorma.save.data.keystoneToggles.surv_keystone_second_wind = false;
+    me.keystoneState = { secondWindUsed: false };
+    me.hp = me.stats.hp * 0.1;
+    await new Promise((r) => setTimeout(r, 250));
+    return !!me.keystoneState.secondWindUsed;
+  });
+  if (windOff) throw new Error('Second Wind fired while toggled off');
+
+  await leaveRaid(page);
+
+  // Real raid: Breach Charge, kill XP, Heart Seed nest drop.
+  const raidSave = baseSave({
+    attrNodes: combatSave.attrNodes,
+    attrPoints: 40,
+    abilityLoadout: ['combat_active_breach_charge', null, null],
+    keystoneToggles: {},
+    loadout: combatSave.loadout,
+  });
+  await applySave(page, raidSave);
+  await startRaid(page, 'roots');
+
+  const breach = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    let target = null;
+    for (const b of raid.breaches.values()) {
+      if (b.broken) continue;
+      const crack = (b.room.cracks || [])[0];
+      if (!crack) continue;
+      target = { x: crack[0] * 16 + 8, y: crack[1] * 16 + 8 };
+      break;
+    }
+    if (!target) {
+      for (const c of raid.containers.values()) {
+        if (c.opened) continue;
+        if (c.sealed || c.kind === 'breach' || (c.vineLocked && !c.vinesCut)) {
+          target = { x: c.wx, y: c.wy };
+          break;
+        }
+      }
+    }
+    if (!target) return { ok: false, reason: 'no breach target' };
+    const x = target.x - 18;
+    const y = target.y;
+    me.sprite.setPosition(x, y);
+    me.sprite.body?.reset?.(x, y);
+    me.aim = 0;
+    me.aimPointX = target.x;
+    me.aimPointY = target.y;
+    raid.autoAim = { x: target.x, y: target.y };
+    me.abilityCd = {};
+    window.__scorma.save.data.abilityLoadout = ['combat_active_breach_charge', null, null];
+    return { ok: true, target, px: me.x, py: me.y };
+  });
+  if (!breach.ok) throw new Error(`roots raid has no breach target: ${breach.reason}`);
+  await page.waitForTimeout(120);
+  await pressBind(page, 'z');
+  const breachCd = await page.evaluate((target) => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    return {
+      cd: me.abilityCd?.combat_active_breach_charge || 0,
+      x: me.x, y: me.y, aim: me.aim, target,
+      dist: Math.hypot(me.x - target.x, me.y - target.y),
+    };
+  }, breach.target);
+  if (!(breachCd.cd > 0)) throw new Error(`Breach Charge did not fire (${JSON.stringify(breachCd)})`);
+
+  const xpGain = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    const enemy = [...raid.enemies.values()].find((e) => !e.dead && e.def && !e.def.dummy);
+    if (!enemy) return { ok: false, reason: 'no enemy' };
+    const before = me.xp;
+    const raw = enemy.def.xp || 0;
+    const mul = me.stats.xpMul;
+    raid.damageEnemy(enemy, {
+      amount: 99999, element: 'physical', isBullet: true, ap: 1, knock: 0, angle: 0, from: me.id,
+    });
+    return { ok: true, gained: me.xp - before, expect: Math.round(raw * mul), mul, raw };
+  });
+  if (!xpGain.ok) throw new Error(xpGain.reason);
+  if (xpGain.gained !== xpGain.expect) {
+    throw new Error(`kill XP ${xpGain.gained} != ${xpGain.expect} (mul ${xpGain.mul}, raw ${xpGain.raw})`);
+  }
+  if (!(xpGain.mul > 1)) throw new Error(`xp nodes did not raise xpMul (${xpGain.mul})`);
+
+  const seed = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    const nest = [...raid.enemies.values()].find((e) => e.nest && !e.dead);
+    if (!nest) return { ok: false, reason: `no nest enemy among ${raid.enemies.size}` };
+    const before = [...raid.pickups.values()].filter((p) => p.item?.id === 'quest_heart_seed').length;
+    raid.hostRng.chance = () => true;
+    raid.damageEnemy(nest, {
+      amount: 99999, element: 'physical', isBullet: true, ap: 1, knock: 0, angle: 0, from: me.id,
+    });
+    const after = [...raid.pickups.values()].filter((p) => p.item?.id === 'quest_heart_seed').length;
+    return { ok: true, before, after, biome: raid.biome?.id };
+  });
+  if (!seed.ok) throw new Error(seed.reason);
+  if (!(seed.after > seed.before)) throw new Error(`Heart Seed did not drop from roots nest (${JSON.stringify(seed)})`);
+
+  await page.screenshot({ path: path.join(OUT, 'hud-roots-raid.png') });
 
   if (errors.length) {
     throw new Error(`page/console errors:\n${errors.join('\n')}`);

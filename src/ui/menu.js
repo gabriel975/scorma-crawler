@@ -32,6 +32,7 @@ export function showHelp(onClose) {
     [k('crowbar'), 'Wield your crowbar (always carried).'],
     [k('melee'), 'Bash with the crowbar without switching weapons.'],
     [`${k('quick1')}–${k('quick6')}`, 'Use Quick Use slots 1–6 directly.'],
+    [`${k('ability1')} / ${k('ability2')} / ${k('ability3')}`, 'Active ability slots 1–3. Slot 1 starts unlocked; Slots 2 and 3 unlock from the Skills tree.'],
     [k('reload'), 'Reload.'],
     [k('map'), 'Toggle large map.'],
     [k('pause'), 'Pause menu (solo) / options.'],

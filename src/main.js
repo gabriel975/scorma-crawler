@@ -5,6 +5,7 @@ import BootScene from './scenes/BootScene.js';
 import RaidScene from './scenes/RaidScene.js';
 import { sfx } from './systems/sfx.js';
 import { app } from './app.js';
+import { save } from './systems/save.js';
 import { closeTopOverlay, hasOverlay } from './ui/dom.js';
 import { eventMatchesBind } from './systems/keybinds.js';
 
@@ -33,7 +34,7 @@ const config = {
 const game = new Phaser.Game(config);
 app.init(game);
 if (DEBUG || EDITOR) {
-  window.__scorma = { game, app };
+  window.__scorma = { game, app, save };
   import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });
 }
 if (EDITOR) {

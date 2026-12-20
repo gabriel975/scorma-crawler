@@ -134,7 +134,7 @@ export function isKeystoneEnabled(a, b) {
   return toggles[id] !== false;
 }
 
-/** Resolve equipped active id for a slot (0..2). Empty slots auto-fill from unlocked actives. */
+/** Resolve equipped active id for a slot (0..2). Empty or locked slots stay empty. */
 export function abilityIdForSlot(slotIndex, saveData = save.data) {
   const slots = activeAbilitySlots(saveData);
   if (slotIndex < 0 || slotIndex >= slots) return null;
@@ -143,11 +143,7 @@ export function abilityIdForSlot(slotIndex, saveData = save.data) {
   if (equipped && isActiveUnlocked(equipped, saveData) && (ACTIVES[equipped] || FALLBACK_ACTIVES[equipped])) {
     return equipped;
   }
-  const used = new Set(loadout.filter(Boolean));
-  const pool = unlockedActives(saveData).filter((id) => !used.has(id) || id === equipped);
-  // Stable fill: first unused unlocked, in tree order.
-  const unused = unlockedActives(saveData).filter((id) => !loadout.includes(id));
-  return unused[slotIndex] || pool[0] || null;
+  return null;
 }
 
 export function resolvedLoadout(saveData = save.data) {

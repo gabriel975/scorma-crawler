@@ -48,7 +48,7 @@ for (let i = 0; i < ids.length; i++) {
     const a = NODES[ids[i]];
     const b = NODES[ids[j]];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    assert.ok(d >= 20, `nodes ${a.id} and ${b.id} overlap (${d.toFixed(2)})`);
+    assert.ok(d >= 26, `nodes ${a.id} and ${b.id} overlap (${d.toFixed(2)})`);
   }
 }
 
@@ -81,6 +81,26 @@ assert.ok(Math.abs((totals.xp || 0) - 0.20) < 1e-9, `xp nodes should total +0.20
 const xpNodes = ids.filter((id) => NODES[id].stat === 'xp');
 assert.ok(xpNodes.length >= 1, 'xp nodes must exist');
 assert.strictEqual(xpNodes.length, 4);
+
+for (const b of Object.keys(BRANCHES)) {
+  const coreLinks = [...NEIGHBORS.core].filter((id) => NODES[id].branch === b);
+  assert.strictEqual(coreLinks.length, 3, `${b} needs 3 Core links`);
+}
+let bridges = 0;
+for (const [a, b] of EDGES) {
+  if (NODES[a].branch && NODES[b].branch && NODES[a].branch !== NODES[b].branch) bridges++;
+}
+assert.strictEqual(bridges, 15, `expected 15 cross-branch bridges, got ${bridges}`);
+const statIds = ids.filter((id) => NODES[id].type === 'Stat');
+for (let i = 0; i < statIds.length; i++) {
+  for (let j = i + 1; j < statIds.length; j++) {
+    const a = NODES[statIds[i]];
+    const b = NODES[statIds[j]];
+    if (a.stat !== b.stat) continue;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    assert.ok(d >= 42, `same-stat ring neighbors ${a.id} and ${b.id} (${d.toFixed(1)})`);
+  }
+}
 
 assert.strictEqual(Object.keys(BRANCHES).length, 5);
 assert.strictEqual(BRANCHES.combat.angle, -90);

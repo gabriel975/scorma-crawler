@@ -274,7 +274,10 @@ class Save {
         }
         this.data.abilityLoadout = this.data.abilityLoadout.slice(0, 3).map((id) => (typeof id === 'string' ? id : null));
         if (!this.data.keystoneToggles || typeof this.data.keystoneToggles !== 'object') this.data.keystoneToggles = {};
-        if (refunded) this.data.abilityLoadout = [null, null, null];
+        if (refunded) {
+          this.data.abilityLoadout = [null, null, null];
+          this.data.keystoneToggles = {};
+        }
         migrateSave(this.data);
         this.data.loadout = { ...emptyLoadout(), ...(this.data.loadout || {}) };
         if (this.data.freeLoadout) this.data.freeKit = true;

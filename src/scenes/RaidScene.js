@@ -1315,8 +1315,8 @@ export default class RaidScene extends Phaser.Scene {
       const drop = rollEnemyDrop(this.hostRng, e.type, { luck, biome: this.biome, materialsMul: killer?.stats?.materialsMul || 1 });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
       if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
-      // Nest enemies can drop Heart Seeds even outside the Roots quest (Heartbloom crafts).
-      if (e.nest) {
+      // Overgrown Roots nest enemies drop Heart Seeds on every raid, not only the Roots quest.
+      if (e.nest && this.biome?.id === 'roots') {
         const chance = RULES.quests?.nestSeedDropChance ?? 0.35;
         if (this.hostRng.chance(chance)) {
           this.spawnPickup({ x: e.x, y: e.y - 8, item: makeItem('quest_heart_seed') });
