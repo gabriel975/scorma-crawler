@@ -17,7 +17,7 @@ import { restoreDroneHpFull } from '../systems/modUi.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
-import { RULES } from '../data/rules.js';
+import { RULES, takeContainerLootXp } from '../data/rules.js';
 import { createQuestState, questHudText, applyQuestEvent, serializeQuest, applyQuestSnapshot } from '../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import { Player } from '../entities/Player.js';
@@ -336,6 +336,7 @@ export default class RaidScene extends Phaser.Scene {
         wy,
         sprite,
         opened: false,
+        xpAwarded: false,
         sealed: !!c.sealed,
         vineLocked: !!c.vineLocked,
         vinesCut: false,
@@ -741,6 +742,7 @@ export default class RaidScene extends Phaser.Scene {
       this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source, root: m.root });
     });
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
+    on('lootXp', (m) => this.creditLootXp(m.xp));
     on('open', (m, from) => {
       if (!this.isAuthority) return;
       const c = this.containers.get(m.id);
@@ -1361,6 +1363,14 @@ export default class RaidScene extends Phaser.Scene {
     me.lastHitWasSpell = false;
   }
 
+  /** Award unscaled container-loot XP; applies local xpMul. No-op in Training Ground. */
+  creditLootXp(xp) {
+    if (this.training || !xp) return;
+    const me = this.me;
+    if (!me) return;
+    me.xp += Math.round(xp * (me.stats?.xpMul || 1));
+  }
+
   hurtPlayer(p, amount, opts = {}) {
     if (!this.isAuthority) return;
     if (!p) return;
@@ -1859,6 +1869,12 @@ export default class RaidScene extends Phaser.Scene {
     if (!c || c.opened || c.sealed || (c.vineLocked && !c.vinesCut)) return;
     this.markOpened(id);
     this.ev('opened', { id });
+    // One-time loot XP for the opener (solo + MP). Never in Training Ground.
+    const lootXp = takeContainerLootXp(c, { training: this.training });
+    if (lootXp > 0) {
+      if (by === this.myId) this.creditLootXp(lootXp);
+      else if (by && this.remote.has(by)) this.net.sendTo(by, { t: 'lootXp', xp: lootXp });
+    }
     const rng = new Rng((this.seed ^ hashString(id)) >>> 0);
     const quality = (c.quality || 0) + (c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' ? 0.6 : 0);
     let items;
@@ -3045,6 +3061,7 @@ export default class RaidScene extends Phaser.Scene {
       wy,
       sprite,
       opened: false,
+      xpAwarded: false,
       sealed: false,
       vineLocked: false,
       questReward: true,
