@@ -35,6 +35,15 @@ assert.ok(viteSrc.includes('VITE_GAME_VERSION'), 'vite define must inject VITE_G
 assert.ok(viteSrc.includes('VITE_GAME_COMMIT'), 'vite define must inject VITE_GAME_COMMIT');
 assert.ok(viteSrc.includes("git rev-parse --short HEAD"), 'vite must resolve short git commit');
 assert.ok(viteSrc.includes("'dev'"), 'vite commit fallback must be dev');
+assert.ok(viteSrc.includes('resolveLiveGameVersion'), 'vite must use computeVersion helper');
+assert.ok(viteSrc.includes('./scripts/computeVersion.js'), 'vite must import computeVersion.js');
+
+const computeSrc = fs.readFileSync('scripts/computeVersion.js', 'utf8');
+assert.ok(computeSrc.includes('findVersionAnchorCommit'), 'computeVersion finds version anchor');
+assert.ok(computeSrc.includes('rev-list'), 'computeVersion counts commits since anchor');
+
+const deploySrc = fs.readFileSync('.github/workflows/deploy.yml', 'utf8');
+assert.ok(/fetch-depth:\s*0/.test(deploySrc), 'CI must fetch full history for semver');
 
 const badgeSrc = fs.readFileSync('src/ui/versionBadge.js', 'utf8');
 assert.ok(badgeSrc.includes('mountVersionBadge'), 'versionBadge exports mount');
