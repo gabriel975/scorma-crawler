@@ -786,6 +786,24 @@ export function allItemsOfType(type) {
   return Object.values(ITEMS).filter((d) => d.type === type);
 }
 
+/** Every consumable/gadget that can be thrown in a raid (`use.throw`). */
+export function throwableDefs() {
+  return Object.values(ITEMS).filter((d) => d.use?.throw);
+}
+
+/**
+ * Flight / pre-detonation Phaser texture key for a throw kind (e.g. 'frag' → 'c_frag').
+ * Matches the item's inventory / ground-loot icon key so thrown sprites never fall back
+ * to a wrong or missing texture.
+ */
+export function throwFlightTexture(kind) {
+  if (!kind) return null;
+  for (const d of Object.values(ITEMS)) {
+    if (d.use?.throw === kind && d.icon) return d.icon;
+  }
+  return null;
+}
+
 /** Recipe registry filled by recipes.js via registerRecipes. */
 let _recipes = [];
 export function registerRecipes(list) {
