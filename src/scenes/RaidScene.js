@@ -11,7 +11,7 @@ import { sfx } from '../systems/sfx.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../systems/loot.js';
-import { ITEMS, itemName, makeItem, magicStats, itemDef } from '../data/items.js';
+import { ITEMS, itemName, makeItem, magicStats, itemDef, gunStats } from '../data/items.js';
 import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../systems/keys.js';
 import { restoreDroneHpFull } from '../systems/modUi.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
@@ -27,6 +27,7 @@ import { Projectile } from '../entities/Projectile.js';
 import { Hud } from '../ui/hud.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
+import { RaidCrosshair } from '../ui/raidCrosshair.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
 import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
 import { app } from '../app.js';
@@ -606,6 +607,8 @@ export default class RaidScene extends Phaser.Scene {
         this.me.onEquipChanged();
       },
     });
+    this.crosshair = new RaidCrosshair();
+    this.crosshair.mount();
   }
 
   buildInput() {
@@ -1181,6 +1184,7 @@ export default class RaidScene extends Phaser.Scene {
       // Predict visuals locally; the host resolves the hit.
       const mult = damageMultiplier(e.type, info.element, info.isBullet);
       this.enemyHitVisual(e, Math.round(info.amount * mult), mult, info.crit, info.angle, info.element, mult === 0);
+      if (info.from === this.myId && !info.status && mult > 0 && (info.amount || 0) > 0) this.crosshair?.pulseHit?.();
       this.net.send({ t: 'hit', id: e.id, amount: info.amount, element: info.element, isBullet: !!info.isBullet, ap: info.ap || 0, knock: info.knock || 0, angle: info.angle || 0, crit: !!info.crit, burn: info.burn || 0, slow: info.slow || 0, stun: info.stun || 0 });
       return;
     }
@@ -1249,6 +1253,7 @@ export default class RaidScene extends Phaser.Scene {
     if (attackerP?.local) attackerP.lastHitWasSpell = spellHit && amount > 0;
     if (attackerP?.local && spellHit && !info.status && amount > 0) keystoneOnSpellHit(attackerP);
     this.enemyHitVisual(e, Math.round(amount), mult, info.crit, info.angle, info.element, false, shatter, info.status);
+    if (info.from === this.myId && !info.status && amount > 0) this.crosshair?.pulseHit?.();
     if (!info.status || Math.random() < 0.3) this.ev('ehit', { id: e.id, amount: Math.round(amount), mult, crit: !!info.crit, angle: info.angle, el: info.element, imm: false });
     if (e.hp <= 0) this.killEnemy(e, info.from, info.element);
   }
@@ -2327,6 +2332,7 @@ export default class RaidScene extends Phaser.Scene {
       this.drawBars();
       this.objectiveText = questHudText(this.quest) || '';
       this.hud.update(me, this);
+      this.syncCrosshair(dt, null);
       this.netTick();
       this.cleanupTemp();
       this.checkSpectateRaidEnd();
@@ -2349,12 +2355,49 @@ export default class RaidScene extends Phaser.Scene {
     this.drawBars();
     this.objectiveText = questHudText(this.quest) || '';
     this.hud.update(me, this);
+    this.syncCrosshair(dt, input);
     this.netTick();
     if (this.hazardLevel && this.time_ - (this.lastMiasmaDraw || 0) > 0.3) {
       this.lastMiasmaDraw = this.time_;
       this.drawMiasma();
     }
     this.cleanupTemp();
+  }
+
+  /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */
+  syncCrosshair(dt = 0, input = null) {
+    if (!this.crosshair) return;
+    const me = this.me;
+    let spreadDeg = 4;
+    const w = me?.weapon?.();
+    if (w) {
+      const d = ITEMS[w.id];
+      if (d?.type === 'gun') {
+        const gs = gunStats(w);
+        const recoilMul = 1 + (gs.recoil || 0);
+        spreadDeg = Math.max(0, (gs.spread || 0) * recoilMul * (me.stats?.spreadMul || 1));
+      } else {
+        spreadDeg = 2;
+      }
+    }
+    const fired = !!(input?.fireJust && !input.uiBlock && !me?.reloading && w && ITEMS[w.id]?.type === 'gun');
+    this.crosshair.sync({
+      raidActive: true,
+      finished: !!this.finished,
+      spectating: !!this.spectating,
+      paused: !!this.paused,
+      inventoryOpen: !!this.raidInv?.open,
+      wheelOpen: !!this.wheel?.open,
+      overlayOpen: hasOverlay(),
+      deathPanel: !!this.deathPanel,
+      bigMap: !!this.hud?.bigMap,
+      dead: !!me?.dead,
+      extracted: !!me?.extracted,
+      spreadDeg,
+      reloadProgress: me?.reloadProgress?.() || 0,
+      reloading: !!(me?.reloading > 0),
+      fired,
+    }, dt);
   }
 
   gatherInput() {
@@ -3963,6 +4006,8 @@ export default class RaidScene extends Phaser.Scene {
     }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
+    this.crosshair?.destroy?.();
+    this.crosshair = null;
     this.hud?.destroy();
     this.wheel?.hide();
     this.raidInv?.hide();

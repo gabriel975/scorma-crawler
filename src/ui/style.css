@@ -19,6 +19,58 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(-
 #app { position: relative; width: 100%; height: 100%; }
 #game { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* Raid combat: hide OS cursor; custom crosshair is a DOM overlay. */
+#app.raid-cursor-none,
+#app.raid-cursor-none #game,
+#app.raid-cursor-none #game canvas,
+#game.raid-cursor-none,
+#game.raid-cursor-none canvas {
+  cursor: none !important;
+}
+.raid-crosshair {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  pointer-events: none !important;
+  z-index: 45;
+  will-change: transform;
+}
+.raid-crosshair[hidden] { display: none !important; }
+.raid-crosshair svg { display: block; overflow: visible; }
+.raid-crosshair .xh-shadow .xh-arm {
+  stroke: #0b0a0e;
+  stroke-width: 3.2;
+  opacity: 0.88;
+}
+.raid-crosshair .xh-shadow .xh-dot {
+  fill: #0b0a0e;
+  opacity: 0.9;
+}
+.raid-crosshair .xh-light .xh-arm {
+  stroke: #d7fbff;
+  stroke-width: 1.35;
+}
+.raid-crosshair .xh-light .xh-dot {
+  fill: #f4fffe;
+}
+.raid-crosshair .xh-reload {
+  stroke: #7fe3ff;
+  stroke-width: 1.75;
+  opacity: 0.95;
+  filter: drop-shadow(0 0 0.5px #0b0a0e);
+}
+.raid-crosshair .xh-hit line {
+  stroke: #ffffff;
+  stroke-width: 1.6;
+  stroke-linecap: square;
+}
+.raid-crosshair.hit .xh-light .xh-arm { stroke: #ffffff; }
+.raid-crosshair.hit .xh-light .xh-dot { fill: #ffffff; }
 #ui { position: absolute; inset: 0; pointer-events: none; font-size: 14px; line-height: 1.35; }
 #ui > * { pointer-events: auto; }
 
