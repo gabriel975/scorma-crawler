@@ -56,23 +56,34 @@ function controlsSection(draft) {
   let listening = null;
   const rows = h('div.col');
 
+  const abilityFallback = [
+    { id: 'ability1', label: 'Ability 1', group: 'Abilities', key: 'Z' },
+    { id: 'ability2', label: 'Ability 2', group: 'Abilities', key: 'X' },
+    { id: 'ability3', label: 'Ability 3', group: 'Abilities', key: 'C' },
+  ];
+  const listed = BIND_ACTIONS.some((a) => a.id === 'ability1' || /ability/i.test(a.label || ''));
+  const actions = listed ? BIND_ACTIONS : BIND_ACTIONS.concat(abilityFallback);
+
   const renderRows = () => {
     clearChildren(rows);
     let lastGroup = null;
-    for (const action of BIND_ACTIONS) {
+    for (const action of actions) {
       if (action.group !== lastGroup) {
         lastGroup = action.group;
         rows.appendChild(h('h3.mt', action.group));
       }
+      const bound = draft[action.id] || action.key;
+      const canRebind = Object.prototype.hasOwnProperty.call(draft, action.id) || BIND_ACTIONS.some((a) => a.id === action.id);
       const keyBtn = h('button.btn.small.bind-key', {
         cls: listening === action.id ? 'listening' : '',
         onClick: (e) => {
           e.currentTarget.blur();
+          if (!canRebind) return;
           listening = action.id;
           renderRows();
         },
-      }, listening === action.id ? '…' : formatBind(draft[action.id]));
-      rows.appendChild(h('div.settings-row', h('span', action.label), keyBtn));
+      }, listening === action.id ? '…' : formatBind(bound));
+      rows.appendChild(h('div.settings-row', { 'data-bind': action.id }, h('span', action.label), keyBtn));
     }
   };
 
