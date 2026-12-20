@@ -3,18 +3,27 @@ import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
 import { createNet, clearNet } from '../net/net.js';
-import { BIOME_LIST, BIOMES } from '../data/biomes.js';
+import { BIOME_LIST, BIOMES, resolveDeployMapId } from '../data/biomes.js';
 import { randomSeed } from '../systems/rng.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 
 export const TEAM_COLORS = ['#ffd35a', '#4aa3ff', '#e03b3b', '#58c45e'];
+
+function persistLobbyMap(id) {
+  const next = resolveDeployMapId(id);
+  if (save.data.selectedMap !== next) {
+    save.data.selectedMap = next;
+    save.commit();
+  }
+  return next;
+}
 
 export function showLobby(mode, code = '') {
   const root = overlayRoot('scanlines');
   const panel = h('div.panel.lobby');
   root.appendChild(panel);
   const net = createNet();
-  let biome = 'mines';
+  let biome = resolveDeployMapId(save.data.selectedMap);
   let status = mode === 'host' ? 'Creating room...' : `Joining ${code.toUpperCase()}...`;
   let started = false;
 
@@ -46,7 +55,12 @@ export function showLobby(mode, code = '') {
     panel.appendChild(h('h3.mt', 'Biome'));
     const bs = h('div.biomes');
     for (const b of BIOME_LIST) {
-      bs.appendChild(h('div.biome', { cls: biome === b.id ? 'active' : '', onClick: () => { if (!net.isHost) return; biome = b.id; net.broadcast({ t: 'biome', biome }); render(); } },
+      bs.appendChild(h('div.biome', { cls: biome === b.id ? 'active' : '', onClick: () => {
+        if (!net.isHost) return;
+        biome = persistLobbyMap(b.id);
+        net.broadcast({ t: 'biome', biome });
+        render();
+      } },
         h('div.bn', b.name), h('div.bd', `${b.diffName} · ${b.blurb}`)));
     }
     panel.appendChild(bs);
@@ -80,6 +94,7 @@ export function showLobby(mode, code = '') {
     started = true;
     net.locked = true;
     net.resetReadyFlags?.();
+    biome = persistLobbyMap(biome);
     const seed = randomSeed();
     const training = biome === 'training';
     const hasBoss = training ? false : Math.random() < 0.2;
@@ -94,7 +109,11 @@ export function showLobby(mode, code = '') {
   };
 
   net.on('roster', () => { if (!started) render(); });
-  net.on('biome', (m) => { biome = m.biome; if (!started) render(); });
+  net.on('biome', (m) => {
+    biome = resolveDeployMapId(m.biome);
+    if (net.isHost) persistLobbyMap(biome);
+    if (!started) render();
+  });
   net.on('left', (m) => { toast(`${m.name || 'A crawler'} left`); });
   net.on('start', (m) => {
     if (started || net.isHost) return;
