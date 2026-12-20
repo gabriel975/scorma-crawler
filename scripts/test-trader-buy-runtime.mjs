@@ -15,10 +15,10 @@ import { fileURLToPath } from 'url';
 import { SAVE_KEY } from '../src/config.js';
 import { ITEMS, traderBuyPrice } from '../src/data/items.js';
 import '../src/data/recipes.js'; // applies economy pricing onto ITEMS
+import { resolveArtifactsDir } from './artifactsDir.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = '/opt/cursor/artifacts';
-fs.mkdirSync(OUT, { recursive: true });
+const OUT = resolveArtifactsDir();
 
 const PORT = Number(process.env.SCORMA_PORT || 4175);
 const BASE = process.env.SCORMA_URL || `http://127.0.0.1:${PORT}/scorma-crawler/`;

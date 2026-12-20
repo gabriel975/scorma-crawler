@@ -10,10 +10,10 @@ import './stub-location.mjs';
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
+import { resolveArtifactsDir } from './artifactsDir.mjs';
 
 const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/?debug=1';
-const OUT = '/opt/cursor/artifacts';
-fs.mkdirSync(OUT, { recursive: true });
+const OUT = resolveArtifactsDir();
 
 function reachable(url, timeoutMs = 1500) {
   return new Promise((resolve) => {
