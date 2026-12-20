@@ -2068,41 +2068,48 @@ class StashScreen {
     root.appendChild(this.renderLobbyStage(net));
 
     const topActions = h('div.lobby-top-actions');
-    topActions.appendChild(h('div.lobby-room-btns',
-      btn('Host Room', () => { sfx.play('ui'); this.hostParty(); }, 'primary'),
-      btn('Join Room', () => {
-        sfx.play('ui');
-        this.setJoinOpen(!this.joinOpen);
-        this.render();
-      }),
-    ));
-    if (this.joinOpen && !net) {
-      const code = h('input.field', {
-        value: this.joinCode,
-        placeholder: 'CODE',
-        maxLength: 5,
-        style: { width: '140px', letterSpacing: '3px', textTransform: 'uppercase' },
-        onInput: (e) => { this.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); },
-        onKeyDown: (e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter') this.joinParty();
-          if (e.key === 'Escape') {
+    // Host/Join (and Join code + Open Rooms) only when not in a multiplayer room.
+    // Active room controls stay visible via renderPartyRoomCode below.
+    if (!net) {
+      topActions.appendChild(h('div.lobby-room-btns',
+        btn('Host Room', () => { sfx.play('ui'); this.hostParty(); }, 'primary'),
+        btn('Join Room', () => {
+          sfx.play('ui');
+          this.setJoinOpen(!this.joinOpen);
+          this.render();
+        }),
+      ));
+      if (this.joinOpen) {
+        const code = h('input.field', {
+          value: this.joinCode,
+          placeholder: 'CODE',
+          maxLength: 5,
+          style: { width: '140px', letterSpacing: '3px', textTransform: 'uppercase' },
+          onInput: (e) => { this.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); },
+          onKeyDown: (e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') this.joinParty();
+            if (e.key === 'Escape') {
+              this.setJoinOpen(false);
+              this.render();
+            }
+          },
+        });
+        topActions.appendChild(h('div.lobby-join-row',
+          code,
+          btn('Join', () => this.joinParty(), 'primary'),
+          btn('Cancel', () => {
             this.setJoinOpen(false);
             this.render();
-          }
-        },
-      });
-      topActions.appendChild(h('div.lobby-join-row',
-        code,
-        btn('Join', () => this.joinParty(), 'primary'),
-        btn('Cancel', () => {
-          this.setJoinOpen(false);
-          this.render();
-        }, 'small ghost'),
-      ));
-      // Open Rooms only while Join Room UI is open (never on default lobby).
-      if (OPEN_ROOMS_ENABLED) topActions.appendChild(this.renderOpenRoomsPanel());
-      queueMicrotask(() => code.focus());
+          }, 'small ghost'),
+        ));
+        // Open Rooms only while Join Room UI is open (never on default lobby / in-room).
+        if (OPEN_ROOMS_ENABLED) topActions.appendChild(this.renderOpenRoomsPanel());
+        queueMicrotask(() => code.focus());
+      }
+    } else if (this.joinOpen) {
+      // Safety: never leave Join/Open Rooms open while hosting or joined.
+      this.setJoinOpen(false);
     }
     if (this.partyStatus) topActions.appendChild(h('div.muted.small', this.partyStatus));
     if (net) topActions.appendChild(this.renderPartyRoomCode(net));
@@ -2817,6 +2824,8 @@ class StashScreen {
     this.partyStarted = false;
     this.chatDraft = '';
     this.roomPublic = defaultRoomPublic();
+    // Restore Host/Join entry UI on next lobby render.
+    this.setJoinOpen(false);
   }
 
   startPartyRaid() {

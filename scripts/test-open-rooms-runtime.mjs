@@ -121,12 +121,22 @@ async function main() {
   console.log('hidden-on-cancel ok');
 
   // Host a room: Private by default; toggle Private → Public → Private.
-  // Open Rooms panel stays hidden while hosting.
+  // Open Rooms panel + Host/Join stay hidden while hosting; room controls remain.
   if (!(await clickBtn(page, /^Host Room$/i, 'host'))) throw new Error('Host Room not found');
-  await page.waitForTimeout(2500);
+  await page.waitForSelector('.party-code-val', { timeout: 45000 });
+  await page.waitForTimeout(500);
   if (await panel.isVisible().catch(() => false)) {
     throw new Error('Open Rooms panel should stay hidden while hosting');
   }
+  const hostWhileInRoom = await page.getByRole('button', { name: /^Host Room$/i }).isVisible().catch(() => false);
+  const joinWhileInRoom = await page.getByRole('button', { name: /^Join Room$/i }).isVisible().catch(() => false);
+  if (hostWhileInRoom || joinWhileInRoom) {
+    throw new Error('Host Room / Join Room must be hidden while in a room');
+  }
+  const codeBoxWhileInRoom = await page.locator('input.field[placeholder="CODE"]').isVisible().catch(() => false);
+  if (codeBoxWhileInRoom) throw new Error('Join Room code input must be hidden while in a room');
+  console.log('host-join-hidden-in-room ok');
+
   const visBtn = page.locator('button.party-visibility');
   await visBtn.waitFor({ state: 'visible', timeout: 15000 });
   let vis = ((await visBtn.innerText()) || '').trim().toLowerCase();
@@ -147,15 +157,21 @@ async function main() {
 
   await page.screenshot({ path: path.join(OUT, 'open-rooms-hosted-private.png') });
 
-  if (await clickBtn(page, /^Close$/i, 'close-room')) {
-    await page.waitForTimeout(300);
-    await clickBtn(page, /^Close room$/i, 'confirm-close');
-    await page.waitForTimeout(800);
-  }
-  // Back on default lobby — still hidden until Join Room.
+  if (!(await clickBtn(page, /^Close$/i, 'close-room'))) throw new Error('Close room control missing');
+  await page.waitForTimeout(300);
+  if (!(await clickBtn(page, /^Close room$/i, 'confirm-close'))) throw new Error('Close room confirm missing');
+  await page.waitForTimeout(800);
+
+  // Back on default lobby — Host/Join visible again; Open Rooms still hidden until Join Room.
   if (await panel.isVisible().catch(() => false)) {
     throw new Error('Open Rooms should remain hidden after leaving party');
   }
+  const hostAfterLeave = await page.getByRole('button', { name: /^Host Room$/i }).isVisible();
+  const joinAfterLeave = await page.getByRole('button', { name: /^Join Room$/i }).isVisible();
+  if (!hostAfterLeave || !joinAfterLeave) {
+    throw new Error('Host Room / Join Room must reappear after leaving the room');
+  }
+  console.log('host-join-visible-after-leave ok');
 
   const bad = errors.filter((e) => !isNoise(e));
   if (bad.length) {

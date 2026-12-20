@@ -161,10 +161,11 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   // Source-level: stash / directory must gate on OPEN_ROOMS_ENABLED.
   const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
   const dirSrc = fs.readFileSync('src/net/directory.js', 'utf8');
-  // Open Rooms panel is NOT on the default lobby — only while Join Room UI is open.
+  // Open Rooms panel is NOT on the default lobby — only while Join Room UI is open,
+  // and Host/Join entry UI itself is omitted while already in a room (`if (!net)`).
   assert.ok(
-    /if \(this\.joinOpen && !net\)[\s\S]*?if \(OPEN_ROOMS_ENABLED\) topActions\.appendChild\(this\.renderOpenRoomsPanel\(\)\)/.test(stash),
-    'Open Rooms panel only inside Join Room UI',
+    /if\s*\(\s*!net\s*\)\s*\{[\s\S]*?if\s*\(\s*this\.joinOpen\s*\)\s*\{[\s\S]*?if\s*\(\s*OPEN_ROOMS_ENABLED\s*\)\s*topActions\.appendChild\(this\.renderOpenRoomsPanel\(\)\)/.test(stash),
+    'Open Rooms panel only inside Join Room UI when not in a room',
   );
   assert.ok(!/if \(OPEN_ROOMS_ENABLED && !net\) topActions\.appendChild\(this\.renderOpenRoomsPanel\(\)\)/.test(stash),
     'Open Rooms not shown on default lobby');
@@ -173,6 +174,18 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   assert.ok(/if \(!this\.joinOpen \|\| liveNet\?\.connected\) return;/.test(stash), 'refresh gated on joinOpen');
   assert.ok(dirSrc.includes('if (!OPEN_ROOMS_ENABLED) return null'), 'getDirectory no-op when disabled');
   assert.ok(dirSrc.includes('enabled = OPEN_ROOMS_ENABLED'), 'syncPublicRoom respects enabled gate');
+}
+
+// --- Host/Join hidden while in a multiplayer room ---
+{
+  const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+  const lobby = stash.slice(stash.indexOf('  renderLobby(body)'), stash.indexOf('  renderLobbyStage(net)'));
+  assert.ok(/if\s*\(\s*!net\s*\)\s*\{[\s\S]*Host Room[\s\S]*Join Room/.test(lobby),
+    'Host Room / Join Room only rendered when not in a room');
+  assert.ok(/if\s*\(\s*net\s*\)\s*topActions\.appendChild\(this\.renderPartyRoomCode\(net\)\)/.test(lobby),
+    'active room controls stay visible while in a room');
+  assert.ok(/leaveParty\(\)\s*\{[\s\S]*setJoinOpen\(false\)/.test(stash),
+    'leaveParty closes Join/Open Rooms so Host/Join return cleanly');
 }
 
 console.log('test-open-rooms: ok');
