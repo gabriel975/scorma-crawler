@@ -7,9 +7,9 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { setTimeout as sleep } from 'timers/promises';
+import { resolveArtifactsDir } from './artifactsDir.mjs';
 
-const OUT = '/opt/cursor/artifacts';
-fs.mkdirSync(OUT, { recursive: true });
+const OUT = resolveArtifactsDir();
 
 const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:4173/scorma-crawler/';
 const PREVIEW_PORT = 4173;
