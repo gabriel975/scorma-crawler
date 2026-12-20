@@ -84,7 +84,7 @@ for (const name of ['Overgrown Roots', 'Ancient Tombs']) {
 }
 
 // --- Skill Tree ---
-await page.locator('.side-tab', { hasText: 'Skill Tree' }).click();
+await page.locator('.top-nav-tab, .side-tab', { hasText: 'Skills' }).click();
 await page.waitForTimeout(500);
 // Migration should have refunded — points available
 const pts = await page.locator('.stash-side .gold').first().textContent();
@@ -107,7 +107,7 @@ await page.screenshot({ path: path.join(OUT, 'round5_skill_tree_zoomed_in.png') 
 // Ensure no instruction copy on skill tree
 const bodyText = await page.locator('.stash-body').innerText();
 if (/Click a node|One point each|Attribute Tree/i.test(bodyText)) {
-  throw new Error('Skill Tree still shows instruction text');
+  throw new Error('Skills still shows instruction text');
 }
 
 // --- Field Journal (no Codex) ---

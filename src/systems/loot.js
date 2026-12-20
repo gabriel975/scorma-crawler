@@ -155,7 +155,7 @@ const MAT_LEGENDARY = ['mat_titan', 'mat_relic'];
 function materialItem(rng, biome, quality = 0, mul = 1) {
   const bias = {
     mines: { mat_scrap: 18, mat_circuit: 10, mat_scrap_parts: 12, mat_volatile_oil: 8 },
-    roots: { mat_fiber: 18, mat_bone: 10, mat_kevlar: 6 },
+    roots: { mat_fiber: 18, mat_bone: 10, mat_kevlar: 6, quest_heart_seed: quality >= 1 ? 4 : 2 },
     tombs: { mat_bone: 16, mat_arcane_dust: 12, mat_rune_stone: 8, mat_crystal: 6 },
   }[biome?.id] || {};
   const w = {

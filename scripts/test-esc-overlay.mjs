@@ -67,7 +67,7 @@ screen.tab = 'lobby';
   assert.strictEqual(screen.tab, 'lobby', 'Esc on Lobby stays on Lobby');
 }
 
-// Case 4: spam Esc from Skill Tree lands on Lobby and stays.
+// Case 4: spam Esc from Skills lands on Lobby and stays.
 screen.tab = 'attributes';
 for (let i = 0; i < 3; i++) {
   const flag = { stopped: false };

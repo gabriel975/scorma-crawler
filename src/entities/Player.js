@@ -6,6 +6,15 @@ import { Avatar, heldTextureFor } from './Avatar.js';
 import { T } from '../gen/cave.js';
 import { PlayerDrone, droneRepairRate } from './Drone.js';
 import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
+import {
+  ensureGameplayStats, ensurePlayerAbilityState, tickAbilities, tryActivate,
+  abilityMoveMul, critMulOf, magCap,
+} from '../systems/abilities.js';
+import {
+  keystoneTick, keystoneOnDodge, keystoneNoiseMul, keystoneOverweightMul,
+  keystoneEscapeMoveMul, keystoneModifyIncoming, keystoneManaShield, keystoneLastStand,
+  keystoneMeleeKnockMul,
+} from '../systems/keystones.js';
 
 const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman', 'harpoon', 'railgun']);
 const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
@@ -17,7 +26,14 @@ export class Player {
     this.name = name;
     this.team = team;
     this.inv = inv;
-    this.stats = stats;
+    this.stats = ensureGameplayStats(stats);
+    this.abilityCd = {};
+    this.keystoneState = {};
+    this.abilityBuffs = { fortify: 0, burst: 0, overshield: 0, overshieldT: 0, shadowStep: 0, secondWindMove: 0 };
+    this.pendingUse = null;
+    this.usingItemTotal = 0;
+    this.lastSpellMana = 0;
+    this.lastSpellWasSpell = false;
     this.noSafePocket = noSafePocket;
     this.local = true;
     this.hp = stats.hp;
@@ -89,7 +105,9 @@ export class Player {
       const w = inv.eq[slot];
       if (w && ITEMS[w.id].type === 'gun' && w.mag == null) {
         const gs = gunStats(w);
-        w.mag = inv.takeAmmo(gs.ammo, gs.mag);
+        const cap = magCap(gs, this.stats);
+        w.mag = inv.takeAmmo(gs.ammo, cap);
+        w._magCap = cap;
       }
     }
   }
@@ -134,6 +152,11 @@ export class Player {
   reloadProgress() {
     if (!(this.reloading > 0) || !(this.reloadTotal > 0)) return 0;
     return Math.max(0, Math.min(1, 1 - this.reloading / this.reloadTotal));
+  }
+
+  useProgress() {
+    if (!(this.usingItem > 0) || !(this.usingItemTotal > 0)) return 0;
+    return Math.max(0, Math.min(1, 1 - this.usingItem / this.usingItemTotal));
   }
 
   /** Currently held quick-use stack, or null (also clears stale held uid). */
@@ -236,16 +259,23 @@ export class Player {
     const inv = this.inv;
     const over = inv.overweight();
     let m = 1;
-    if (over > 0) m *= 1 - Math.min(0.45, (over / Math.max(1, inv.weightCap())) * 0.9 + 0.1);
+    if (over > 0) {
+      const pen = Math.min(0.45, (over / Math.max(1, inv.weightCap())) * 0.9 + 0.1);
+      const weak = (this.stats.overweightMul != null ? this.stats.overweightMul : 1) * keystoneOverweightMul(this);
+      m *= 1 - pen * weak;
+    }
     if (this.haste > 0) m *= 1.25;
     if (this.phaseHaste > 0) m *= 1.2;
     const sh = this.inv.eq.shield && ITEMS[this.inv.eq.shield.id];
     if (sh && (sh.shieldFamily === 'aegis' || sh.id?.startsWith('shield_aegis'))) m *= 0.92;
     if (this.inWater) m *= 0.6;
-    if (this.casting > 0) m *= 0.55;
+    if (this.casting > 0) m *= (this.stats.castMoveSpeed != null ? this.stats.castMoveSpeed : 0.55);
+    if (this.usingItem > 0) m *= 0.15;
     if (this.reloading > 0) m *= 0.85;
     // Phase Stock: +move speed while firing
     if (this.fireMoveBoost > 0) m *= (1 + this.fireMoveBoost);
+    m *= abilityMoveMul(this);
+    m *= keystoneEscapeMoveMul(this);
     return m;
   }
 
@@ -274,7 +304,12 @@ export class Player {
     if (this.aegisWall > 0) this.aegisWall -= dt;
     if (this.phaseCd > 0) this.phaseCd -= dt;
     if (this.phaseHaste > 0) this.phaseHaste -= dt;
-    if (this.usingItem > 0) this.usingItem -= dt;
+    if (this.usingItem > 0) {
+      this.usingItem -= dt;
+      if (this.usingItem <= 0) this.finishConsumable();
+    }
+    tickAbilities(this, dt);
+    keystoneTick(this, dt);
     this.outOfCombat += dt;
     if (this.drone) this.drone.update(dt);
     const tile = s.tileAt(Math.floor(this.x / TILE), Math.floor(this.y / TILE));
@@ -293,39 +328,53 @@ export class Player {
     }
 
     this.aim = Math.atan2(input.aimY - this.y, input.aimX - this.x);
+    this._aimX = input.aimX;
+    this._aimY = input.aimY;
     const stats = this.stats;
 
+    if (input.ability1) tryActivate(this, 0);
+    if (input.ability2) tryActivate(this, 1);
+    if (input.ability3) tryActivate(this, 2);
+
+    const busyUse = this.usingItem > 0;
+
     // Dodge
-    if (input.dodgeJust && this.dodging <= 0 && this.stamina >= stats.dodgeCost && this.rooted <= 0) {
+    if (!busyUse && input.dodgeJust && this.dodging <= 0 && this.stamina >= stats.dodgeCost && this.rooted <= 0) {
       const mx = input.mx || Math.cos(this.aim);
       const my = input.my || Math.sin(this.aim);
       const l = Math.hypot(mx, my) || 1;
       this.dodgeDir = { x: mx / l, y: my / l };
       this.dodging = 0.22;
-      this.invuln = 0.3;
+      this.invuln = 0.3 + (stats.dodgeInvulnBonus || stats.dodgeInvuln || 0);
       this.stamina -= stats.dodgeCost;
-      this.staminaDelay = 0.7;
+      this.staminaDelay = Math.max(0.15, 0.7 + (stats.staminaDelayBonus || stats.staminaDelay || 0));
       this.casting = 0;
       sfx.play('dodge');
       s.fx.particles(this.x, this.y + 4, { count: 5, color: 0x6b6a78, speed: 30, life: 250 });
-      s.noise(this.x, this.y, 50 * stats.noiseMul);
+      s.noise(this.x, this.y, 50 * (stats.dodgeNoiseMul || 1) * stats.noiseMul);
+      keystoneOnDodge(this);
     }
 
     let speed = stats.speed * this.speedMul();
-    const wantSprint = input.sprint && (input.mx || input.my) && this.stamina > 1 && this.casting <= 0;
+    const freeSprint = (this.abilityBuffs?.burst || 0) > 0;
+    const wantSprint = !busyUse && input.sprint && (input.mx || input.my) && (this.stamina > 1 || freeSprint) && this.casting <= 0;
     this.sprinting = wantSprint;
     if (this.sprinting) {
       speed *= 1.6;
-      this.stamina = Math.max(0, this.stamina - 22 * dt);
-      this.staminaDelay = 0.8;
+      if (!freeSprint) this.stamina = Math.max(0, this.stamina - 22 * (stats.sprintDrainMul || 1) * dt);
+      this.staminaDelay = Math.max(0.15, 0.8 + (stats.staminaDelayBonus || stats.staminaDelay || 0));
       this.sprintNoiseT -= dt;
       if (this.sprintNoiseT <= 0) {
         this.sprintNoiseT = 0.35;
-        s.noise(this.x, this.y, 115 * stats.sprintNoiseMul * stats.noiseMul * (this.inv.overweight() > 0 ? 1.3 : 1));
+        s.noise(this.x, this.y, 115 * stats.sprintNoiseMul * stats.noiseMul * (this.inv.overweight() > 0 ? 1.3 : 1) * keystoneNoiseMul(this, 'sprint'));
       }
     } else {
       if (this.staminaDelay > 0) this.staminaDelay -= dt;
-      else this.stamina = Math.min(stats.stamina, this.stamina + stats.staminaRegen * (this.inv.overweight() > 0 ? 0.5 : 1) * dt);
+      else {
+        const pack = keystoneOverweightMul(this);
+        const regenMul = this.inv.overweight() > 0 ? (1 - 0.5 * pack) : 1;
+        this.stamina = Math.min(stats.stamina, this.stamina + stats.staminaRegen * regenMul * dt);
+      }
     }
     this.mana = Math.min(stats.mana, this.mana + stats.manaRegen * dt);
 
@@ -333,7 +382,7 @@ export class Player {
       this.dodging -= dt;
       const sp = 330 * stats.dodgeDist;
       b.setVelocity(this.dodgeDir.x * sp, this.dodgeDir.y * sp);
-    } else if (this.rooted > 0) {
+    } else if (this.rooted > 0 || busyUse) {
       b.setVelocity(0, 0);
     } else {
       let mx = input.mx;
@@ -358,20 +407,20 @@ export class Player {
       if (this.stepTimer <= 0) {
         this.stepTimer = 0.4;
         sfx.play('step', { vol: this.sprinting ? 1.2 : 0.7 });
-        if (!this.sprinting) s.noise(this.x, this.y, 32 * stats.noiseMul * (this.inv.overweight() > 0 ? 1.5 : 1), true);
+        if (!this.sprinting) s.noise(this.x, this.y, 32 * (stats.walkNoiseMul || 1) * stats.noiseMul * (this.inv.overweight() > 0 ? 1.5 : 1) * keystoneNoiseMul(this, 'walk'), true);
       }
     }
 
     // Weapons — 1/2/3 select weapon slots; V selects crowbar; scroll cycles guns/magic; F bashes
-    if (input.selectWeapon1) this.selectWeapon('weapon1');
-    if (input.selectWeapon2) this.selectWeapon('weapon2');
-    if (input.selectWeapon3) this.selectWeapon('weapon3');
-    if (input.selectCrowbar) this.selectWeapon('crowbar');
-    if (input.swapJust) this.swap();
-    if (input.quickSlotJust != null) this.useQuickSlot(input.quickSlotJust);
+    if (!busyUse && input.selectWeapon1) this.selectWeapon('weapon1');
+    if (!busyUse && input.selectWeapon2) this.selectWeapon('weapon2');
+    if (!busyUse && input.selectWeapon3) this.selectWeapon('weapon3');
+    if (!busyUse && input.selectCrowbar) this.selectWeapon('crowbar');
+    if (!busyUse && input.swapJust) this.swap();
+    if (!busyUse && input.quickSlotJust != null) this.useQuickSlot(input.quickSlotJust);
     const held = this.heldQuickItem();
     const w = this.weapon();
-    if (input.reloadJust) this.startReload();
+    if (!busyUse && input.reloadJust) this.startReload();
     if (this.reloading > 0) {
       this.reloading -= dt;
       if (this.reloading <= 0) {
@@ -382,6 +431,8 @@ export class Player {
     } else if (this.casting > 0) {
       this.casting -= dt;
       if (this.casting <= 0) this.finishCast();
+    } else if (busyUse) {
+      /* channeling a consumable */
     } else if (held && input.fireJust && !input.uiBlock) {
       // Left-click uses the held quick-use item instead of firing a weapon.
       this.useConsumable(held);
@@ -399,7 +450,7 @@ export class Player {
       if (this.railCharge > 0 && this.railCharge < 1.1) this.railCharge = 0;
     }
     // F / RMB: crowbar bash (does not switch weapon)
-    if ((input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
+    if (!busyUse && (input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
 
     // Prefer a held quick-use visual when one exists; otherwise active weapon / crowbar.
     const heldTex = heldTextureFor(held, ITEMS) || heldTextureFor(w || crowbarItem(), ITEMS);
@@ -414,8 +465,9 @@ export class Player {
     const d = sh && ITEMS[sh.id];
     if (!d || this.shieldMax <= 0) return;
     const regen = d.shieldFamily === 'regen' || d.id?.startsWith('shield_regen');
-    if (!regen || this.outOfCombat < 6) return;
-    const rate = d.id === 'shield_regen_1' || d.tier === 'epic' ? 8 : 5;
+    const delay = Math.max(1.5, 6 + (this.stats.shieldRegenDelayBonus || this.stats.shieldRegenDelay || 0));
+    if (!regen || this.outOfCombat < delay) return;
+    const rate = (d.id === 'shield_regen_1' || d.tier === 'epic' ? 8 : 5) * (this.stats.shieldRegenMul || 1);
     if (this.shield < this.shieldMax) {
       this.shield = Math.min(this.shieldMax, this.shield + rate * dt);
       sh.charge = this.shield;
@@ -432,12 +484,12 @@ export class Player {
         const dist = Math.hypot(e.x - this.x, e.y - this.y);
         if (dist > r) continue;
         const a = Math.atan2(e.y - this.y, e.x - this.x);
-        s.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock: 180, angle: a, from: this.id, status: true });
+        s.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock: 180 * (this.stats.reactiveShockMul || 1), angle: a, from: this.id, status: true });
       }
       s.fx.ring(this.x, this.y, r, 0x7fd0ff, 320, 0.85);
     }
     if ((shDef.shieldFamily === 'phase' || shDef.id === 'shield_phase') && this.phaseCd <= 0) {
-      this.invuln = Math.max(this.invuln, 0.75);
+      this.invuln = Math.max(this.invuln, 0.75 + (this.stats.phaseBreakBonus || 0));
       this.phaseHaste = 1.5;
       this.phaseCd = 45;
       s.hud.message('Phase barrier!', 'codex');
@@ -451,7 +503,7 @@ export class Player {
       ensureWeaponArrays(it);
       const max = droneMaxHp(it);
       if (it.hp == null) it.hp = max;
-      if (it.hp < max) it.hp = Math.min(max, it.hp + droneRepairRate(it) * dt);
+      if (it.hp < max) it.hp = Math.min(max, it.hp + droneRepairRate(it) * (this.stats.droneRepairMul || 1) * dt);
     }
   }
 
@@ -488,13 +540,14 @@ export class Player {
     // Shared mag/ammo (side-agnostic); per-shot L/R stats applied after the shot commits
     const gsPeek = gunStats(w);
 
+    const chargeMul = this.stats.chargeTimeMul || 1;
     if (gt === 'minigun') {
       if (!input.fire) return;
-      this.spinUp = Math.min(1.2, this.spinUp + (1 / 60));
+      this.spinUp = Math.min(1.2, this.spinUp + (1 / 60) / Math.max(0.35, chargeMul));
       if (this.spinUp < 1.2) return;
     }
     if (gt === 'railgun') {
-      if (input.fire) this.railCharge = Math.min(1.1, this.railCharge + (1 / 60));
+      if (input.fire) this.railCharge = Math.min(1.1, this.railCharge + (1 / 60) / Math.max(0.35, chargeMul));
       if (!input.fireJust && !(this.railCharge >= 1.1 && input.fire === false)) {
         if (this.railCharge < 1.1) return;
       }
@@ -511,7 +564,7 @@ export class Player {
     if (!wants || this.fireCd > 0) return;
     if ((w.mag || 0) <= 0) {
       if (this.scene.training) {
-        w.mag = gsPeek.mag;
+        w.mag = magCap(gsPeek, this.stats);
       } else if (input.fireJust || gt === 'burst') {
         if (this.inv.ammoCount(gsPeek.ammo) > 0) this.startReload();
         else {
@@ -530,11 +583,13 @@ export class Player {
     const gs = gunStats(w, sideKey);
     const pellets = gs.pellets || (gt === 'shotgun' || gt === 'auto_shotgun' ? 5 : 1);
     const rof = gs.rof || 4;
-    this.fireCd = gt === 'burst' ? (this.burstLeft > 0 ? 0.07 : 1 / Math.max(0.4, rof)) : 1 / rof;
+    const fireRateMul = this.stats.fireRateMul || 1;
+    this.fireCd = gt === 'burst' ? (this.burstLeft > 0 ? 0.07 : 1 / Math.max(0.4, rof * fireRateMul)) : 1 / Math.max(0.2, rof * fireRateMul);
     // Phase Stock fire-move boost lasts through the fire cooldown window
     this.fireMoveBoost = gs.fireMoveSpeed || 0;
     const stats = this.stats;
     const crit = Math.random() < stats.crit;
+    const critHitMul = critMulOf(stats);
     w._shotCount = (w._shotCount || 0) + 1;
     const empower = gs.everyNth > 0 && (w._shotCount % gs.everyNth === 0);
     const dmgMul = empower ? (1 + (gs.empowerDmg || 0)) : 1;
@@ -551,15 +606,15 @@ export class Player {
     const bounces = baseBounces > 0 ? baseBounces + (gs.bounceBonus || 0) : 0;
     const arcane = gs.arcaneBurn || 0;
     for (let i = 0; i < pellets; i++) {
-      const spread = ((gs.spread * recoilMul * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
+      const spread = ((gs.spread * recoilMul * (stats.recoilMul || 1) * stats.spreadMul * (Math.random() - 0.5) * 2) * Math.PI) / 180;
       s.spawnProjectile({
         x: ox, y: oy, angle: this.aim + spread,
-        speed: (gs.speed || 400) * (flamer ? 0.8 + Math.random() * 0.4 : 1),
-        range: (gs.range || 200) * (flamer ? 0.7 + Math.random() * 0.5 : 1),
-        dmg: Math.round((gs.dmg || 10) * stats.dmgMul * dmgMul * (crit ? 1.6 : 1)),
+        speed: (gs.speed || 400) * (stats.projSpeedMul || 1) * (flamer ? 0.8 + Math.random() * 0.4 : 1),
+        range: (gs.range || 200) * (stats.gunRangeMul || stats.rangeMul || 1) * (flamer ? 0.7 + Math.random() * 0.5 : 1),
+        dmg: Math.round((gs.dmg || 10) * stats.dmgMul * dmgMul * (crit ? critHitMul : 1)),
         element: arcane ? 'arcane' : (d.element || (flamer ? 'fire' : 'physical')),
         isBullet: !flamer && !launcher,
-        ap: gs.ap || 0, knock: gs.knock || (gt === 'shotgun' ? 160 : 50), owner: this.id, team: this.team,
+        ap: Math.min(0.95, (gs.ap || 0) + (stats.armorPierceBonus || stats.armorPierce || 0)), knock: (gs.knock || (gt === 'shotgun' ? 160 : 50)) * (stats.knockbackMul || 1), owner: this.id, team: this.team,
         texture: flamer ? 'fireball' : launcher ? 'grenade' : shotgun ? 'pellet' : 'bullet',
         explosive: gs.explosive || (launcher ? 48 : 0),
         burn: arcane ? 2 : ((gs.burn || flamer) ? 2.5 : 0),
@@ -581,7 +636,7 @@ export class Player {
     s.fx.shake(shake, 70);
     const suppressed = (gs.noise || 150) < 90;
     sfx.play(suppressed && !flamer ? 'pistol_sup' : (d.sfx || 'rifle'));
-    s.noise(this.x, this.y, (gs.noise || 150) * this.stats.noiseMul);
+    s.noise(this.x, this.y, (gs.noise || 150) * this.stats.noiseMul * (this.stats.gunNoiseMul || 1));
     s.netFire({ x: ox, y: oy, angle: this.aim, tex: shotgun ? 'shotgun' : flamer ? 'flamer' : launcher ? 'launcher' : 'rifle', big: shotgun });
     if (w.mag <= 0 && this.inv.ammoCount(gs.ammo) > 0) this.startReload();
   }
@@ -592,8 +647,10 @@ export class Player {
     const d = ITEMS[w.id];
     if (d.type !== 'gun') return;
     const gs = gunStats(w);
-    if ((w.mag || 0) >= gs.mag || this.inv.ammoCount(gs.ammo) <= 0) {
-      if (this.inv.ammoCount(gs.ammo) <= 0 && (w.mag || 0) < gs.mag) this.scene.hud.message(`No ${gs.ammo} ammo`, 'red');
+    const cap = magCap(gs, this.stats);
+    w._magCap = cap;
+    if ((w.mag || 0) >= cap || this.inv.ammoCount(gs.ammo) <= 0) {
+      if (this.inv.ammoCount(gs.ammo) <= 0 && (w.mag || 0) < cap) this.scene.hud.message(`No ${gs.ammo} ammo`, 'red');
       return;
     }
     let reload = gs.reload * this.stats.reloadMul;
@@ -613,8 +670,9 @@ export class Player {
     const w = this.weapon();
     if (!w) return;
     const gs = gunStats(w);
-    const need = gs.mag - (w.mag || 0);
-    if (this.scene.training) w.mag = gs.mag;
+    const cap = magCap(gs, this.stats);
+    const need = cap - (w.mag || 0);
+    if (this.scene.training) w.mag = cap;
     else w.mag = (w.mag || 0) + this.inv.takeAmmo(gs.ammo, need);
     sfx.play('reload', { vol: 0.6 });
   }
@@ -622,7 +680,7 @@ export class Player {
   // ------------------------------------------------------------ magic
   startCast(w, d, input) {
     const ms = magicStats(w);
-    const cost = ms.mana;
+    const cost = Math.max(1, Math.round(ms.mana * (this.stats.spellCostMul || this.stats.spellManaMul || 1)));
     if ((this.cooldowns[w.uid] || 0) > 0) return;
     if (this.mana < cost) {
       sfx.play('empty');
@@ -630,7 +688,7 @@ export class Player {
       return;
     }
     this.casting = Math.max(0.03, ms.cast * this.stats.castMul);
-    this.castData = { w, ms, aimX: input.aimX, aimY: input.aimY };
+    this.castData = { w, ms: { ...ms, mana: cost }, aimX: input.aimX, aimY: input.aimY };
     if (this.casting > 0.2) sfx.play('cast_charge');
     this.scene.fx.particles(this.x, this.y + 2, { count: 5, color: 0xc98cff, speed: 25, life: Math.max(150, this.casting * 1000), gravity: -40 });
   }
@@ -641,9 +699,17 @@ export class Player {
     const { w, ms } = cd;
     const d = ITEMS[w.id];
     this.mana -= ms.mana;
+    this.lastSpellMana = ms.mana;
+    this.lastSpellWasSpell = true;
     this.cooldowns[w.uid] = ms.cooldown * this.stats.cooldownMul;
     this.scene.noise(this.x, this.y, ms.noise * this.stats.magicNoiseMul * this.stats.noiseMul);
-    this.scene.castSpell(this, w, d, ms, cd.aimX, cd.aimY);
+    const scaled = {
+      ...ms,
+      range: (ms.range || 0) * (this.stats.spellRangeMul || 1) || ms.range,
+      radius: (ms.radius || 0) * (this.stats.spellAoeMul || 1) || ms.radius,
+      duration: (ms.duration || 0) * (this.stats.spellDurationMul || this.stats.spellDurMul || 1) || ms.duration,
+    };
+    this.scene.castSpell(this, w, d, scaled, cd.aimX, cd.aimY);
     this.avatar.kick = 3;
     this.castData = null;
   }
@@ -652,13 +718,15 @@ export class Player {
   meleeSwing() {
     if (this.swingCd > 0 || this.casting > 0) return;
     const d = ITEMS[crowbarItem().id];
-    this.swingCd = d.stats.swing;
+    this.swingCd = d.stats.swing * (this.stats.meleeSpeedMul || this.stats.meleeSwingMul || 1);
     this.avatar.swing = 1;
     this.reloading = 0;
     this.reloadTotal = 0;
     sfx.play('melee');
-    const dmg = Math.round(d.stats.dmg * this.stats.meleeMul);
-    this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, d.stats.knock, d.element || 'physical');
+    const crit = Math.random() < this.stats.crit;
+    const dmg = Math.round(d.stats.dmg * this.stats.meleeMul * (crit ? critMulOf(this.stats) : 1));
+    const knock = d.stats.knock * (this.stats.knockbackMul || 1) * keystoneMeleeKnockMul(this);
+    this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, knock, d.element || 'physical');
     this.scene.noise(this.x, this.y, 55 * this.stats.noiseMul);
     this.scene.netFire({ x: this.x, y: this.y, angle: this.aim, tex: 'melee' });
   }
@@ -683,8 +751,14 @@ export class Player {
     this.outOfCombat = 0;
     let left = amount;
     const shDef = this.inv.eq.shield ? ITEMS[this.inv.eq.shield.id] : null;
+    const mod = keystoneModifyIncoming(this, left, { kx, ky, root, source, pierceShield });
+    if (mod.blocked) return;
+    left = mod.amount;
+    kx = mod.kx;
+    ky = mod.ky;
+    root = mod.root;
     if (shDef && this.shield > 0 && (shDef.shieldFamily === 'aegis' || shDef.id?.startsWith('shield_aegis'))) {
-      const red = shDef.id === 'shield_aegis_1' || shDef.tier === 'legendary' ? 0.15 : 0.10;
+      const red = (shDef.id === 'shield_aegis_1' || shDef.tier === 'legendary' ? 0.15 : 0.10) + (this.stats.aegisDrBonus || 0);
       left *= (1 - red);
     }
     if (this.shatterWard > 0) {
@@ -706,6 +780,15 @@ export class Player {
       }
     }
     if (left > 0) {
+      left = keystoneManaShield(this, left);
+      const os = this.abilityBuffs?.overshield || 0;
+      if (os > 0 && left > 0) {
+        const absorb = Math.min(os, left);
+        this.abilityBuffs.overshield -= absorb;
+        left -= absorb;
+      }
+    }
+    if (left > 0) {
       this.hp -= left;
       this.hurtFlash = 1;
       if (!silent) {
@@ -720,7 +803,9 @@ export class Player {
     }
     if (root) this.rooted = Math.max(this.rooted, root);
     this.casting = Math.max(0, this.casting - 0.1);
+    if (this.usingItem > 0) this.cancelConsumable();
     if (this.hp <= 0) {
+      if (keystoneLastStand(this)) return;
       this.hp = 0;
       s.onLocalZeroHp(source);
     }
@@ -729,7 +814,8 @@ export class Player {
   heal(n, silent = false) {
     if (this.dead) return;
     const before = this.hp;
-    this.hp = Math.min(this.stats.hp, this.hp + n);
+    const amt = n * (this.stats.healRecvMul || 1);
+    this.hp = Math.min(this.stats.hp, this.hp + amt);
     if (!silent && this.hp > before) sfx.play('heal');
   }
 
@@ -764,14 +850,51 @@ export class Player {
       sfx.play('deny');
       return false;
     }
+    if (u.useTime) {
+      if (this.usingItem > 0) return false;
+      this.usingItem = Math.max(0.08, u.useTime * (this.stats.healUseSpeed || 1));
+      this.usingItemTotal = this.usingItem;
+      this.pendingUse = { uid: item.uid, id: item.id };
+      this.reloading = 0;
+      this.reloadTotal = 0;
+      this.casting = 0;
+      s.hud.log(`Using ${itemName(item)}…`);
+      return true;
+    }
+    return this.applyConsumable(item);
+  }
+
+  cancelConsumable() {
+    this.usingItem = 0;
+    this.usingItemTotal = 0;
+    this.pendingUse = null;
+  }
+
+  finishConsumable() {
+    const pending = this.pendingUse;
+    this.cancelConsumable();
+    if (!pending) return;
+    let item = null;
+    for (const it of this.inv.allItems()) {
+      if (it?.uid === pending.uid) { item = it; break; }
+    }
+    if (!item) return;
+    this.applyConsumable(item);
+    this.heldQuickItem();
+  }
+
+  applyConsumable(item) {
+    const s = this.scene;
+    const d = ITEMS[item.id];
+    const u = d?.use;
+    if (!u) return false;
     if (u.heal) this.heal(u.heal);
-    void this.stats.healUseSpeed;
     if (u.healOverTime) {
       this.hot = u.time;
       this.hotRate = u.healOverTime / u.time;
       sfx.play('heal');
     }
-    if (u.shield) this.addShield(u.shield);
+    if (u.shield) this.addShield(u.shield * (this.stats.shieldCellMul || this.stats.cellRefillMul || 1));
     if (u.stamina) this.stamina = Math.min(this.stats.stamina, this.stamina + u.stamina);
     if (u.haste) {
       this.haste = u.haste;
@@ -786,7 +909,6 @@ export class Player {
       sfx.play('heal');
     }
     if (u.throw) s.throwItem(this, u.throw);
-    // Decrement this exact stack only (never bag/safe just because the id matches).
     if (!s.training) this.inv.removeUid(item.uid, 1);
     s.hud.log(`Used ${itemName(item)}`);
     return true;

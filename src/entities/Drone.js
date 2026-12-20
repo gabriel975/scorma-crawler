@@ -1,5 +1,6 @@
 import { ITEMS } from '../data/items.js';
-import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
+import { ensureWeaponArrays, droneMaxHp, droneTurretAmmoCap } from '../systems/modUi.js';
+import { keystoneSalvageDrone } from '../systems/keystones.js';
 
 const FOLLOW = 22;
 
@@ -50,6 +51,13 @@ export class PlayerDrone {
     this.legendary = item.id === 'drone_legendary';
     this.maxHp = this.computeMaxHp();
     this.hp = item.hp != null ? Math.min(this.maxHp, item.hp) : this.maxHp;
+    if (this.hasModule('drone_mod_turret') && (item.turretAmmo || 0) > 0) {
+      const mul = this.ownerStats().turretAmmoMul || 1;
+      if (mul !== 1 && !item._raidAmmoScaled) {
+        item.turretAmmo = Math.round(item.turretAmmo * mul);
+        item._raidAmmoScaled = true;
+      }
+    }
     this.shield = 0;
     this.shieldMax = attEff(item, 'drone_att_shield', 'shield', 0) || 0;
     this.x = player.x + 12;
@@ -64,8 +72,12 @@ export class PlayerDrone {
     this.sprite.setTint(this.legendary ? 0xffd35a : 0xb76bff);
   }
 
+  ownerStats() {
+    return this.owner?.stats || {};
+  }
+
   computeMaxHp() {
-    return droneMaxHp(this.item);
+    return Math.round(droneMaxHp(this.item) * (this.ownerStats().droneHpMul || 1));
   }
 
   hasModule(id) {
@@ -90,7 +102,7 @@ export class PlayerDrone {
     const tight = thruster ? 0.7 : 1;
     const tx = p.x + Math.cos(p.aim + 2.4) * FOLLOW * tight;
     const ty = p.y + Math.sin(p.aim + 2.4) * FOLLOW * tight;
-    const spd = 90 * (1 + thruster);
+    const spd = 90 * (1 + thruster) * (this.ownerStats().droneSpeedMul || 1);
     const dx = tx - this.x;
     const dy = ty - this.y;
     const d = Math.hypot(dx, dy) || 1;
@@ -129,19 +141,25 @@ export class PlayerDrone {
         if (!e.dead && Math.hypot(e.x - this.x, e.y - this.y) < r) e.stun = Math.max(e.stun, 1.2);
       }
     }
-    const drops = [];
-    for (const id of this.item.modules || []) if (id) drops.push(id);
-    for (const id of this.item.attachments || []) if (id) drops.push(id);
-    for (const pair of this.item.moduleAtts || []) for (const id of pair || []) if (id) drops.push(id);
-    for (const loot of this.item.collector || []) if (loot) drops.push(loot);
-    for (const d of drops) {
-      const item = typeof d === 'string' ? { id: d, qty: 1, uid: 'dd' + Math.random().toString(36).slice(2, 8) } : d;
-      s.spawnPickup({ x: this.x + (Math.random() - 0.5) * 16, y: this.y + (Math.random() - 0.5) * 12, item });
+    const salvaged = keystoneSalvageDrone(this.owner, this);
+    if (!salvaged) {
+      const drops = [];
+      for (const id of this.item.modules || []) if (id) drops.push(id);
+      for (const id of this.item.attachments || []) if (id) drops.push(id);
+      for (const pair of this.item.moduleAtts || []) for (const id of pair || []) if (id) drops.push(id);
+      for (const loot of this.item.collector || []) if (loot) drops.push(loot);
+      this.item.collector = [];
+      for (const d of drops) {
+        const item = typeof d === 'string' ? { id: d, qty: 1, uid: 'dd' + Math.random().toString(36).slice(2, 8) } : d;
+        s.spawnPickup({ x: this.x + (Math.random() - 0.5) * 16, y: this.y + (Math.random() - 0.5) * 12, item });
+      }
+      this.owner.inv.removeUid(this.item.uid, 1);
+    } else {
+      this.persistHp();
     }
-    this.owner.inv.removeUid(this.item.uid, 1);
     this.owner.drone = null;
     this.owner.droneItemUid = null;
-    s.hud.message('Drone destroyed', 'red');
+    if (!salvaged) s.hud.message('Drone destroyed', 'red');
     this.destroy();
   }
 
@@ -179,8 +197,10 @@ export class PlayerDrone {
     if (this.shieldMax && this.outOfCombat > 6) this.shield = Math.min(this.shieldMax, this.shield + 8 * dt);
 
     // Tier-aware module attachment bonuses (Overclock I -15% / II -30%, Sensor I +20% / II +40%)
-    const overclock = Math.max(0.3, 1 + mattEffSum(this.item, 'cd', (id) => id.includes('overclock')));
-    const sensor = 1 + mattEffSum(this.item, 'range', (id) => id.includes('sensor'));
+    const st = this.ownerStats();
+    const overclock = Math.max(0.3, 1 + mattEffSum(this.item, 'cd', (id) => id.includes('overclock'))) * (st.droneCdMul || 1);
+    const sensor = (1 + mattEffSum(this.item, 'range', (id) => id.includes('sensor'))) * (st.droneRangeMul || 1);
+    const eff = st.droneEffMul || 1;
 
     if (this.hasModule('drone_mod_turret') && this.fireCd <= 0) {
       const tgt = this.nearestEnemy(160 * sensor);
@@ -191,7 +211,7 @@ export class PlayerDrone {
           const a = Math.atan2(tgt.y - this.y, tgt.x - this.x);
           const hv = 1 + mattEffSum(this.item, 'dmg', (id) => id.includes('hv') || id.includes('velocity'));
           this.scene.spawnProjectile({
-            x: this.x, y: this.y, angle: a, speed: 420, range: 180, dmg: Math.round(12 * hv),
+            x: this.x, y: this.y, angle: a, speed: 420, range: 180 * (st.droneRangeMul || 1), dmg: Math.round(12 * hv * (st.turretDmgMul || 1)),
             element: 'physical', isBullet: true, ap: 0.1, knock: 30, owner: this.owner.id, team: this.owner.team, texture: 'bullet',
           });
           this.fireCd = 0.28 * overclock;
@@ -203,7 +223,7 @@ export class PlayerDrone {
       const fill = this.item.medicFill || 0;
       if (fill > 0) {
         const bio = 1 + mattEffSum(this.item, 'healEff', (id) => id.includes('bio'));
-        const amt = Math.min(fill, 12 * bio);
+        const amt = Math.min(fill, 12 * bio * eff);
         this.item.medicFill = fill - amt;
         this.owner.heal(amt);
         this.healCd = 2.4 * overclock;
@@ -214,7 +234,7 @@ export class PlayerDrone {
       const fill = this.item.shieldFill || 0;
       if (fill > 0 && this.owner.shieldMax) {
         const cap = 1 + mattEffSum(this.item, 'shieldEff', (id) => id.includes('cap'));
-        const amt = Math.min(fill, 20 * cap);
+        const amt = Math.min(fill, 20 * cap * eff);
         this.item.shieldFill = fill - amt;
         this.owner.addShield(amt);
         this.shieldCd = 2.8 * overclock;
@@ -223,7 +243,7 @@ export class PlayerDrone {
 
     if (this.hasModule('drone_mod_collector')) {
       const extra = mattEffSum(this.item, 'storage', (id) => id.includes('cargo'));
-      const cap = 4 + extra;
+      const cap = 4 + extra + (st.collectorSlotsBonus || 0);
       this.item.collector = this.item.collector || [];
       for (const pk of [...this.scene.pickups.values()]) {
         if (pk.taken || !pk.item) continue;

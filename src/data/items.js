@@ -116,7 +116,7 @@ const MATERIALS = [
   { id: 'mat_std_parts', name: 'Standard Weapon Parts', tier: 'uncommon', stack: 20, value: 220, desc: 'Tier 2 gun & attachment parts.' },
   { id: 'mat_rune_stone', name: 'Rune Stone', tier: 'uncommon', stack: 25, value: 220, desc: 'Blank carved stone for Magic Runes.' },
   { id: 'mat_circuit', name: 'Circuit Core', tier: 'uncommon', stack: 20, value: 250, desc: 'Electronics salvaged from machines.' },
-  { id: 'quest_heart_seed', name: 'Heart Seed', tier: 'rare', stack: 5, value: 400, desc: 'Nest heart seed (Roots quest / Heartbloom).', questGated: true },
+  { id: 'quest_heart_seed', name: 'Heart Seed', tier: 'rare', stack: 5, value: 400, desc: 'Nest heart seed (Roots quest / Heartbloom).' },
   { id: 'mat_crystal', name: 'Mana Crystal', tier: 'rare', stack: 20, value: 450, desc: 'Arcane crystal; also used for Shields.' },
   { id: 'mat_alloy', name: 'Reinforced Alloy', tier: 'rare', stack: 20, value: 500, desc: 'High-strength metal.' },
   { id: 'mat_prec_parts', name: 'Precision Weapon Parts', tier: 'rare', stack: 15, value: 550, desc: 'Tier 3 gun & attachment parts.' },

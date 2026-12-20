@@ -6,6 +6,7 @@ import { T } from '../gen/cave.js';
 import { bindLabel } from '../systems/keybinds.js';
 import { RULES } from '../data/rules.js';
 import { iconUrl } from '../gen/textures.js';
+import { abilityHudSlots } from '../systems/abilities.js';
 
 export class Hud {
   constructor(scene) {
@@ -32,10 +33,12 @@ export class Hud {
     this.slot3 = h('div.weapon-box.alt.slot-sm');
     this.meleeIcon = h('div.melee-icon');
     this.quickRow = h('div.hud-quick');
+    this.abilityRow = h('div.hud-abilities');
     this.weightEl = h('div.weight');
     root.appendChild(h('div.hud-br',
       h('div.weapon-row', this.slot3, this.slot2, this.weaponBox),
       h('div.hud-tools', this.meleeIcon, this.quickRow),
+      this.abilityRow,
       this.weightEl,
     ));
 
@@ -146,6 +149,23 @@ export class Hud {
       }
       box.appendChild(h('span.qbind', i < 6 ? bindLabel(qBinds[i]) : 'Q'));
       this.quickRow.appendChild(box);
+    }
+
+    clear(this.abilityRow);
+    const abSlots = abilityHudSlots(p);
+    for (const slot of abSlots) {
+      const box = h('div.ability-slot' + (slot.noMana ? '.nomana' : '') + (!slot.id ? '.empty' : ''));
+      const label = slot.def ? (slot.def.short || slot.def.name) : '—';
+      box.appendChild(h('div.ab-name', label));
+      if (slot.cd > 0) {
+        const sweep = Math.max(0, Math.min(1, slot.cd / Math.max(0.01, slot.cdMax)));
+        box.appendChild(h('div.ab-cd', { style: { height: `${Math.round(sweep * 100)}%` } }));
+        box.appendChild(h('span.ab-cdt', slot.cd.toFixed(0)));
+      } else if (slot.mana) {
+        box.appendChild(h('span.ab-mana', String(slot.mana)));
+      }
+      box.appendChild(h('span.ab-bind', bindLabel(slot.bind)));
+      this.abilityRow.appendChild(box);
     }
 
     const weight = p.inv.totalWeight();

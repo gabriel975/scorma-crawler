@@ -410,8 +410,8 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
       const y = n[1] + oy;
       if (!inb(x, y) || isSolid(grid[idx(x, y)])) continue;
       if (type === 'swarm') {
-        for (let s = 0; s < ENEMIES.swarm.group; s++) enemies.push({ id: 'e' + eid++, type, x: x + rng.float(-0.4, 0.4), y: y + rng.float(-0.4, 0.4) });
-      } else enemies.push({ id: 'e' + eid++, type, x, y });
+        for (let s = 0; s < ENEMIES.swarm.group; s++) enemies.push({ id: 'e' + eid++, type, x: x + rng.float(-0.4, 0.4), y: y + rng.float(-0.4, 0.4), nest: true });
+      } else enemies.push({ id: 'e' + eid++, type, x, y, nest: true });
     }
   }
   for (const v of rooms.vaults) {

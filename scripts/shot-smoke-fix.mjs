@@ -48,7 +48,7 @@ await page.getByRole('button', { name: 'Start' }).click();
 await page.waitForTimeout(500);
 
 // Skill tree default zoom (readable labels)
-await page.locator('.side-tab', { hasText: 'Skill Tree' }).click();
+await page.locator('.top-nav-tab, .side-tab', { hasText: 'Skills' }).click();
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(OUT, 'smoke_skill_tree_default_zoom.png') });
 
