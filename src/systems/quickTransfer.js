@@ -134,8 +134,8 @@ export function transferStashToLoadout(stash, inv, item) {
   if (route.type === 'equip') {
     stash.splice(idx, 1);
     inv.eq[route.slot] = item;
-    inv.ensureBagSlots();
-    inv.trimInactiveSlots();
+    for (const ov of inv.ensureBagSlots()) addToStash(stash, ov);
+    for (const ov of inv.trimInactiveSlots()) addToStash(stash, ov);
     return { ok: true, dest: route.slot };
   }
 
@@ -153,8 +153,8 @@ export function transferLoadoutToStash(stash, inv, uid) {
   const it = inv.removeUid(uid);
   if (!it) return { ok: false, reason: 'not_found' };
   addToStash(stash, it);
-  inv.ensureBagSlots();
-  inv.trimInactiveSlots();
+  for (const ov of inv.ensureBagSlots()) addToStash(stash, ov);
+  for (const ov of inv.trimInactiveSlots()) addToStash(stash, ov);
   return { ok: true, item: it };
 }
 

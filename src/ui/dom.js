@@ -172,6 +172,8 @@ function positionTooltip(e) {
   let y = e.clientY + 14;
   if (x + w > window.innerWidth - 8) x = e.clientX - w - 10;
   if (y + hgt > window.innerHeight - 8) y = e.clientY - hgt - 10;
+  x = Math.max(8, Math.min(x, Math.max(8, window.innerWidth - w - 8)));
+  y = Math.max(8, Math.min(y, Math.max(8, window.innerHeight - hgt - 8)));
   tooltipEl.style.left = x + 'px';
   tooltipEl.style.top = y + 'px';
 }

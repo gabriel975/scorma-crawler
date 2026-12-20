@@ -67,7 +67,7 @@ export function showLobby(mode, code = '') {
 
     const actions = h('div.actions.mt');
     actions.appendChild(btn(me?.ready ? 'Not ready' : 'Ready', () => {
-      net.setReady(!me.ready);
+      net.setReady(!me?.ready);
       render();
     }, me?.ready ? '' : 'primary'));
     if (net.isHost) {
@@ -118,9 +118,10 @@ export function showLobby(mode, code = '') {
   net.on('start', (m) => {
     if (started || net.isHost) return;
     started = true;
-    const training = m.biome === 'training';
+    const biomeId = resolveDeployMapId(m.biome);
+    const training = biomeId === 'training';
     app.startRaid({
-      biome: BIOMES[m.biome], seed: m.seed, hasBoss: training ? false : m.hasBoss, net, roster: m.roster, myId: net.myId,
+      biome: BIOMES[biomeId], seed: m.seed, hasBoss: training ? false : m.hasBoss, net, roster: m.roster, myId: net.myId,
       genOverrides: m.genOverrides || null,
       presetRooms: m.presetRooms || [],
       training,

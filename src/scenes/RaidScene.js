@@ -15,6 +15,7 @@ import { ITEMS, itemName, makeItem, magicStats, itemDef, gunStats, throwFlightTe
 import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../systems/keys.js';
 import { restoreDroneHpFull } from '../systems/modUi.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../data/enemies.js';
+import { BIOMES, resolveDeployMapId } from '../data/biomes.js';
 import { LORE } from '../data/lore.js';
 import { xpForLevel } from '../data/attributes.js';
 import { RULES, takeContainerLootXp } from '../data/rules.js';
@@ -82,12 +83,14 @@ export default class RaidScene extends Phaser.Scene {
     this.myId = cfg.myId;
     this.roster = cfg.roster;
     this.solo = !this.net;
-    this.training = !!cfg.training || cfg.biome?.id === 'training';
+    const rawBiome = typeof cfg.biome === 'string' ? BIOMES[cfg.biome] : cfg.biome;
+    const resolvedId = resolveDeployMapId(rawBiome?.id || (typeof cfg.biome === 'string' ? cfg.biome : null));
+    this.biome = rawBiome?.palette ? rawBiome : (BIOMES[resolvedId] || BIOMES.mines);
+    this.training = !!cfg.training || this.biome.id === 'training';
     this.trainingMonsters = !!cfg.trainingMonsters;
     this.trainingFriendlyFire = !!cfg.trainingFriendlyFire;
     // Raids are co-op only; PvP / teams exist only in Training Ground.
     this.pvp = this.training && (this.trainingFriendlyFire || new Set(this.roster.map((r) => r.team)).size > 1);
-    this.biome = cfg.biome;
     this.seed = cfg.seed;
     this.hasBoss = this.training ? false : cfg.hasBoss;
     this.trainingSnapshot = cfg.trainingSnapshot || null;
@@ -621,7 +624,7 @@ export default class RaidScene extends Phaser.Scene {
     this.suppressUseClick = false;
     this.input.mouse?.disableContextMenu();
     this.input.on('wheel', (p, objs, dx, dy) => {
-      if (dy !== 0 && !this.wheel.open) this.me.swap();
+      if (dy !== 0 && !this.isRaidUiBlocking()) this.me.swap();
     });
     this._onRaidKeyDown = (e) => this.onRaidKeyDown(e);
     window.addEventListener('keydown', this._onRaidKeyDown, true);
@@ -1316,7 +1319,7 @@ export default class RaidScene extends Phaser.Scene {
     const killer = from === this.myId ? this.me : this.remote.get(from);
     const luck = killer?.stats?.luck ?? killer?.luck ?? 0;
     if (e.isBoss) {
-      const drop = rollBossDrop(this.hostRng, this.biome, luck);
+      const drop = rollBossDrop(this.hostRng, this.biome, luck, { unlockedBlueprints: save.data?.unlockedBlueprints });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + Math.cos(i) * 16, y: e.y + Math.sin(i) * 16, item: it }));
       this.spawnPickup({ x: e.x, y: e.y + 10, credits: drop.credits });
       this.hud.message('BOSS DEFEATED', 'big');
@@ -1580,7 +1583,7 @@ export default class RaidScene extends Phaser.Scene {
       case 'mire': {
         sfx.play('nature');
         const pt = this.spellAimPoint(p, ms, aimX, aimY);
-        this.zones.push({ id: 'mire' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 45, t: ms.duration || 3, heal: 0, root: 0, team: p.team, owner: p.id, dmg: Math.round((ms.dot || 6) * stats.spellMul), poison: true, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 45) * 2) / 24).setTint(0x7dce6b).setAlpha(0.8), tick: 0 });
+        this.zones.push({ id: 'mire' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 45, t: ms.duration || 3, heal: 0, root: 0, team: p.team, owner: p.id, dmg: Math.round((ms.dmg ?? ms.dot ?? 6) * stats.spellMul), poison: true, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 45) * 2) / 24).setTint(0x7dce6b).setAlpha(0.8), tick: 0 });
         break;
       }
       case 'jolt': {
@@ -1602,9 +1605,9 @@ export default class RaidScene extends Phaser.Scene {
         sfx.play('void');
         const tgt = this.nearestEnemyFrom(p.x, p.y, ms.range || 140, aim, 0.6);
         if (tgt) {
-          const total = dmg || 28;
-          this.damageEnemy(tgt, { amount: total, element: 'arcane', isBullet: false, ap: 0.4, knock: 10, angle: Math.atan2(tgt.y - p.y, tgt.x - p.x), from: p.id });
-          p.heal(ms.heal || 18);
+          const total = dmg || 36;
+          this.damageEnemy(tgt, { amount: total, element: 'void', isBullet: false, ap: 0.4, knock: 10, angle: Math.atan2(tgt.y - p.y, tgt.x - p.x), from: p.id });
+          p.heal(ms.heal || 24);
           this.fx.lightning([[tgt.x, tgt.y], [p.x, p.y]]);
         }
         break;
@@ -1889,6 +1892,7 @@ export default class RaidScene extends Phaser.Scene {
         quality,
         luck,
         lootBonus: this.biome.lootBonus,
+        unlockedBlueprints: save.data?.unlockedBlueprints,
       }));
       if (c.bonusItems?.length) items.push(...c.bonusItems.map((it) => (typeof it === 'string' ? makeItem(it) : { ...it })));
     }
@@ -3220,7 +3224,7 @@ export default class RaidScene extends Phaser.Scene {
               e.sprite.body.velocity.x += e.knockVx;
               e.sprite.body.velocity.y += e.knockVy;
             }
-            if (z.dmg) this.damageEnemy(e, { amount: z.dmg * 0.25, element: z.poison ? 'nature' : 'nature', isBullet: false, from: z.owner, status: true });
+            if (z.dmg) this.damageEnemy(e, { amount: z.dmg * 0.5, element: z.poison ? 'nature' : 'nature', isBullet: false, from: z.owner, status: true });
           }
         }
       }
@@ -3586,6 +3590,7 @@ export default class RaidScene extends Phaser.Scene {
 
   leaveSpectateToParty() {
     if (this.finished) return;
+    this.finished = true;
     this.spectating = false;
     this.spectateHud?.remove();
     this.spectateHud = null;
@@ -3608,6 +3613,7 @@ export default class RaidScene extends Phaser.Scene {
 
   leaveSpectateRaidEnded() {
     if (this.finished) return;
+    this.finished = true;
     this.spectating = false;
     this.spectateHud?.remove();
     this.deathPanel?.remove();
@@ -4026,6 +4032,10 @@ export default class RaidScene extends Phaser.Scene {
       lostItems = this._deathResult.lostItems || lostItems;
     } else if (win) {
       const usedFree = this.usedFreeLoadout || isFreeLoadoutPending(d);
+      // Drones always regenerate to 100% HP (incl. Reinforced Hull) between rounds
+      for (const it of inv.allItems()) {
+        if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
+      }
       const bagToStash = inv.bag.filter((i) => i && !i.loaner);
       d.stash.push(...bagToStash);
       keptItems.push(...bagToStash);
@@ -4043,10 +4053,6 @@ export default class RaidScene extends Phaser.Scene {
             keptItems.push(inv.eq[s]);
           }
         }
-      }
-      // Drones always regenerate to 100% HP (incl. Reinforced Hull) between rounds
-      for (const it of inv.allItems()) {
-        if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
       }
       if (!usedFree) d.loadout = inv.serialize();
       d.credits += me.credits;

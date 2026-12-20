@@ -179,13 +179,8 @@ class StashScreen {
     const inv = this.inv;
     const stats = computeStats(this.d, inv);
     inv.bonus = { slots: stats.slots, weight: stats.weight };
-    inv.ensureBagSlots();
-    // Overflow when kit/slots shrink: last occupied slots first.
-    for (let i = inv.bag.length - 1; i >= inv.slots(); i--) {
-      if (inv.bag[i]) this.d.stash.push(inv.bag[i]);
-      inv.bag[i] = null;
-    }
-    inv.ensureBagSlots();
+    // Overflow when kit/slots shrink: return truncated bag items to stash (never deleted).
+    for (const it of inv.ensureBagSlots()) this.d.stash.push(it);
     if (inv.eq.shield && ITEMS[inv.eq.shield.id].shieldTier > inv.kitDef().maxShieldTier) {
       this.d.stash.push(inv.eq.shield);
       inv.eq.shield = null;
@@ -194,12 +189,7 @@ class StashScreen {
     // Kit change can shrink quick-use / safe — overflow goes bag then stash (never deleted).
     const overflow = inv.trimInactiveSlots();
     for (const it of overflow) this.d.stash.push(it);
-    inv.ensureBagSlots();
-    for (let i = inv.bag.length - 1; i >= inv.slots(); i--) {
-      if (inv.bag[i]) this.d.stash.push(inv.bag[i]);
-      inv.bag[i] = null;
-    }
-    inv.ensureBagSlots();
+    for (const it of inv.ensureBagSlots()) this.d.stash.push(it);
     if (this.hasLoaner()) {
       for (const s of SAFE_SLOTS) {
         if (inv.eq[s]) {
@@ -1203,12 +1193,40 @@ class StashScreen {
       return;
     }
     const inv = this.inv;
-    this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
-    inv.ensureBagSlots();
-    const free = inv.firstFreeBagSlot();
-    if (free < 0) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
-    inv.bag[free] = item;
-    inv.equip(item.uid, slot);
+    for (const ov of inv.ensureBagSlots()) this.d.stash.push(ov);
+    if (!slotAccepts(slot, item, inv.kitDef())) {
+      sfx.play('deny');
+      toast('Cannot equip in that slot');
+      return;
+    }
+    if (isQuickSlot(slot) && !inv.activeQuickSlots().includes(slot)) {
+      sfx.play('deny');
+      toast('Quick-use slot not active');
+      return;
+    }
+    if (isSafeSlot(slot) && !inv.activeSafeSlots().includes(slot)) {
+      sfx.play('deny');
+      toast('Safe pocket slot not active');
+      return;
+    }
+    if (isQuickSlot(slot) && ITEMS[item.id]?.type === 'drone') {
+      const existing = inv.equippedDrone();
+      if (existing && existing.slot !== slot) {
+        sfx.play('deny');
+        toast('Only one drone can be equipped');
+        return;
+      }
+    }
+    const idx = this.d.stash.findIndex((i) => i.uid === item.uid);
+    if (idx < 0) return;
+    this.d.stash.splice(idx, 1);
+    const prev = inv.eq[slot];
+    inv.eq[slot] = item;
+    if (prev) {
+      const free = inv.firstFreeBagSlot();
+      if (free >= 0) inv.bag[free] = prev;
+      else this.d.stash.push(prev);
+    }
     this.selected = { uid: item.uid, where: 'loadout' };
     this.normalize();
     this.render();
@@ -1782,6 +1800,7 @@ class StashScreen {
       ? CRAFT_CATS
       : CRAFT_CATS.filter((c) => c === this.craftCatFilter);
 
+    let shownRecipes = 0;
     for (const cat of catsToShow) {
       let recipes = byCat[cat] || [];
       recipes = recipes.filter((r) => {
@@ -1791,6 +1810,7 @@ class StashScreen {
         return true;
       });
       if (!recipes.length) continue;
+      shownRecipes += recipes.length;
       main.appendChild(h('h3.mt', cat));
       const list = h('div.list');
       for (const r of recipes) {
@@ -1819,6 +1839,14 @@ class StashScreen {
           badges));
       }
       main.appendChild(list);
+    }
+    if (!shownRecipes) {
+      const emptyMsg = this.craftUnlockFilter === 'locked'
+        ? (this.craftCatFilter === 'all' ? 'All blueprints unlocked!' : 'No locked blueprints in this category.')
+        : this.craftUnlockFilter === 'unlocked'
+          ? 'No unlocked recipes in this category yet.'
+          : 'No recipes in this category.';
+      main.appendChild(h('div.muted.small.mt', emptyMsg));
     }
     side.appendChild(h('h2', 'Materials'));
     const mats = h('div.grid');

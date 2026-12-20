@@ -123,24 +123,24 @@ assert.ok(describeStats({ hp: 4 })[0].includes('HP') || describeStats({ hp: 4 })
 const b = treeBounds();
 assert.ok(b.width > 200 && b.height > 200);
 
-// Slot gating: slot_2 needs 25 pts spent; slot_3 needs 60
-assert.strictEqual(SLOT_NODES.slot_2.requireSpent, 25);
-assert.strictEqual(SLOT_NODES.slot_3.requireSpent, 60);
+// Slot gating: slot_2 needs 15 pts spent; slot_3 needs 35
+assert.strictEqual(SLOT_NODES.slot_2.requireSpent, 15);
+assert.strictEqual(SLOT_NODES.slot_3.requireSpent, 35);
 assert.strictEqual(nodeCost(NODES.slot_2), 3);
 assert.strictEqual(nodeCost(NODES.slot_3), 3);
 assert.ok(!canUnlock('slot_2', ['core']), 'slot_2 locked with 0 pts spent');
 
 const cheap = ids.filter((id) => NODES[id].type === 'Stat');
-const spent24 = ['core', ...cheap.slice(0, 24)];
-assert.strictEqual(spentPoints(spent24), 24);
-assert.ok(!canUnlock('slot_2', spent24), 'slot_2 locked with 24 pts spent');
-const spent25 = ['core', ...cheap.slice(0, 25)];
-assert.strictEqual(spentPoints(spent25), 25);
-assert.ok(canUnlock('slot_2', spent25), 'slot_2 unlocks at 25 pts spent');
-assert.ok(!canUnlock('slot_3', spent25), 'slot_3 still locked at 25');
-const spent60 = ['core', ...cheap.slice(0, 60)];
-assert.strictEqual(spentPoints(spent60), 60);
-assert.ok(canUnlock('slot_3', spent60), 'slot_3 unlocks at 60 pts spent');
+const spent14 = ['core', ...cheap.slice(0, 14)];
+assert.strictEqual(spentPoints(spent14), 14);
+assert.ok(!canUnlock('slot_2', spent14), 'slot_2 locked with 14 pts spent');
+const spent15 = ['core', ...cheap.slice(0, 15)];
+assert.strictEqual(spentPoints(spent15), 15);
+assert.ok(canUnlock('slot_2', spent15), 'slot_2 unlocks at 15 pts spent');
+assert.ok(!canUnlock('slot_3', spent15), 'slot_3 still locked at 15');
+const spent35 = ['core', ...cheap.slice(0, 35)];
+assert.strictEqual(spentPoints(spent35), 35);
+assert.ok(canUnlock('slot_3', spent35), 'slot_3 unlocks at 35 pts spent');
 
 assert.strictEqual(activeAbilitySlots(['core']), 1);
 assert.strictEqual(activeAbilitySlots(['core', 'slot_2']), 2);

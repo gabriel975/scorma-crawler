@@ -111,11 +111,18 @@ function blueprintPool(tier) {
 }
 
 /** Raid-only Blueprint drops. Training Ground has no containers / enemy loot. Trader never stocks these. */
-function maybeBlueprint(rng, items, chance, tier) {
+function maybeBlueprint(rng, items, chance, tier, unlockedBlueprints = null) {
   if (!chance || !rng.chance(chance)) return;
   const pool = blueprintPool(tier);
   if (!pool.length) return;
-  const it = safeMake(rng.pick(pool).id);
+  let picked;
+  if (unlockedBlueprints && (unlockedBlueprints.size > 0 || unlockedBlueprints.length > 0)) {
+    const learned = unlockedBlueprints instanceof Set ? unlockedBlueprints : new Set(unlockedBlueprints);
+    picked = rng.weighted(pool.map((d) => ({ v: d, w: learned.has(d.recipeId) ? 1 : 2 })));
+  } else {
+    picked = rng.pick(pool);
+  }
+  const it = safeMake(picked.id);
   if (it) items.push(it);
 }
 
@@ -251,7 +258,7 @@ function normalizeKind(kind) {
   return kind;
 }
 
-export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBonus = 0 }) {
+export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBonus = 0, unlockedBlueprints = null }) {
   const q = quality + lootBonus;
   const items = [];
   let credits = 0;
@@ -272,7 +279,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     credits = rng.chance(0.45) ? rng.int(10, 40) : 0;
     maybeKey(rng, items, 0.02, 'key_supply');
     maybeKey(rng, items, 0.0025, 'key_hatch');
-    maybeBlueprint(rng, items, 0.01, 'epic');
+    maybeBlueprint(rng, items, 0.01, 'epic', unlockedBlueprints);
   } else if (k === 'main_big') {
     const n = rng.int(C.mainBigMin ?? 2, C.mainBigMax ?? 4);
     for (let i = 0; i < n; i++) {
@@ -286,7 +293,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeKey(rng, items, 0.012, 'key_armory');
     maybeKey(rng, items, 0.012, 'key_arcane');
     maybeDroneParts(rng, items, 0.02);
-    maybeBlueprint(rng, items, 0.05, 'epic');
+    maybeBlueprint(rng, items, 0.05, 'epic', unlockedBlueprints);
   } else if (k === 'breach') {
     let geared = false;
     const n = rng.int(2, 3);
@@ -303,8 +310,8 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeKey(rng, items, 0.025, 'key_arcane');
     maybeDroneParts(rng, items, 0.06);
     if (rng.chance(0.001) && itemExists('mat_titan')) push(safeMake('mat_titan'));
-    maybeBlueprint(rng, items, 0.06, 'epic');
-    maybeBlueprint(rng, items, 0.012, 'legendary');
+    maybeBlueprint(rng, items, 0.06, 'epic', unlockedBlueprints);
+    maybeBlueprint(rng, items, 0.03, 'legendary', unlockedBlueprints);
   } else if (k === 'vault') {
     push(gearItem(rng, { curve: TIER_CURVES.vault, biome, luck }));
     const extra = rng.int(2, 3);
@@ -319,14 +326,14 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeDroneParts(rng, items, 0.15);
     if (rng.chance(0.08) && itemExists('mat_titan')) push(safeMake('mat_titan'));
     if (rng.chance(0.08) && itemExists('mat_relic')) push(safeMake('mat_relic'));
-    maybeBlueprint(rng, items, 0.14, 'epic');
-    maybeBlueprint(rng, items, 0.08, 'legendary');
+    maybeBlueprint(rng, items, 0.14, 'epic', unlockedBlueprints);
+    maybeBlueprint(rng, items, 0.15, 'legendary', unlockedBlueprints);
   } else if (k === 'weapon') {
     push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
     if (rng.chance(0.5)) push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
     push(ammoItem(rng, 1.3));
     credits = rng.chance(0.4) ? rng.int(20, 70) : 0;
-    maybeBlueprint(rng, items, 0.07, 'epic');
+    maybeBlueprint(rng, items, 0.07, 'epic', unlockedBlueprints);
   } else if (k === 'armory') {
     const n = rng.int(2, 4);
     for (let i = 0; i < n; i++) push(gearItem(rng, { curve: TIER_CURVES.unique, biome, luck, focus: 'armory' }));
@@ -334,8 +341,8 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeDrone(rng, items);
     maybeDroneParts(rng, items, 0.06);
     if (rng.chance(0.001) && itemExists('mat_titan')) push(safeMake('mat_titan'));
-    maybeBlueprint(rng, items, 0.08, 'epic');
-    maybeBlueprint(rng, items, 0.02, 'legendary');
+    maybeBlueprint(rng, items, 0.08, 'epic', unlockedBlueprints);
+    maybeBlueprint(rng, items, 0.05, 'legendary', unlockedBlueprints);
   } else if (k === 'arcane') {
     const n = rng.int(2, 4);
     for (let i = 0; i < n; i++) {
@@ -346,8 +353,8 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeDrone(rng, items);
     maybeDroneParts(rng, items, 0.06);
     if (rng.chance(0.001) && itemExists('mat_relic')) push(safeMake('mat_relic'));
-    maybeBlueprint(rng, items, 0.08, 'epic');
-    maybeBlueprint(rng, items, 0.02, 'legendary');
+    maybeBlueprint(rng, items, 0.08, 'epic', unlockedBlueprints);
+    maybeBlueprint(rng, items, 0.05, 'legendary', unlockedBlueprints);
   } else if (k === 'supply') {
     const n = rng.int(2, 4);
     for (let i = 0; i < n; i++) {
@@ -357,7 +364,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
       else push(materialItem(rng, biome, 1, 1.3));
     }
     credits = rng.int(15, 50);
-    maybeBlueprint(rng, items, 0.04, 'epic');
+    maybeBlueprint(rng, items, 0.04, 'epic', unlockedBlueprints);
   } else {
     const n = rng.int(1, 2);
     for (let i = 0; i < n; i++) push(filler(rng, biome, q));
@@ -407,7 +414,7 @@ export function rollEnemyDrop(rng, type, { luck = 0, biome, materialsMul = 1 }) 
   return out;
 }
 
-export function rollBossDrop(rng, biome, luck = 0) {
+export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null } = {}) {
   const items = [];
   const key = safeMake('key_boss', 1, { map: biome?.id || 'mines' }) || safeMake('key_vault', 1, { map: biome?.id || 'mines' });
   if (key) items.push(key);
@@ -420,8 +427,8 @@ export function rollBossDrop(rng, biome, luck = 0) {
   if (itemExists('mat_void')) items.push(safeMake('mat_void', rng.int(1, 2)));
   maybeKey(rng, items, 0.01, 'key_master', { uses: 3 });
   maybeDroneParts(rng, items, 0.20);
-  maybeBlueprint(rng, items, 0.35, 'epic');
-  maybeBlueprint(rng, items, 0.22, 'legendary');
+  maybeBlueprint(rng, items, 0.35, 'epic', unlockedBlueprints);
+  maybeBlueprint(rng, items, 0.35, 'legendary', unlockedBlueprints);
   return { items: items.filter(Boolean), credits: rng.int(300, 600) };
 }
 

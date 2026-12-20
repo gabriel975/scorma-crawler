@@ -292,11 +292,11 @@ class Save {
         }
         migrateSave(this.data);
         this.data.loadout = { ...emptyLoadout(), ...(this.data.loadout || {}) };
-        if (this.data.freeLoadout) this.data.freeKit = true;
+        const freeOn = !!(this.data.freeLoadout || this.data.freeKit);
+        this.data.freeLoadout = freeOn;
+        this.data.freeKit = freeOn;
         // Free Kit is issued at raid load-in only — never keep loaners in the hub save.
-        if (this.data.freeLoadout || this.data.freeKit) {
-          stripLoanersFromSaveData(this.data);
-        }
+        stripLoanersFromSaveData(this.data);
       }
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);
@@ -307,7 +307,7 @@ class Save {
   commit() {
     try {
       this.data.version = SAVE_VERSION;
-      if (this.data.freeLoadout) this.data.freeKit = true;
+      this.data.freeKit = !!this.data.freeLoadout;
       localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
     } catch (e) {
       console.warn('Save failed', e);

@@ -243,22 +243,25 @@ export class Inventory {
 
   ensureBagSlots() {
     const n = this.slots();
+    const overflow = [];
     const sparse = this.bag.some((x) => x == null);
     if (!sparse) {
       const items = this.bag.filter(Boolean);
       this.bag = Array.from({ length: n }, (_, i) => (i < items.length ? cloneItem(items[i]) : null));
-      return;
+      for (let i = n; i < items.length; i++) overflow.push(cloneItem(items[i]));
+      return overflow;
     }
     const next = Array.from({ length: n }, (_, i) => (i < this.bag.length ? cloneItem(this.bag[i]) : null));
     if (this.bag.length > n) {
       for (let i = n; i < this.bag.length; i++) {
         if (!this.bag[i]) continue;
         const free = next.findIndex((x) => !x);
-        if (free < 0) break;
-        next[free] = cloneItem(this.bag[i]);
+        if (free < 0) overflow.push(cloneItem(this.bag[i]));
+        else next[free] = cloneItem(this.bag[i]);
       }
     }
     this.bag = next;
+    return overflow;
   }
 
   bagCount() {
