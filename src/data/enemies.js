@@ -65,14 +65,14 @@ export const ENEMIES = {
     drops: ['mat_scrap', 'mat_circuit'],
   },
   turret: {
-    name: 'Sentry Turret', family: 'machines', hp: 90, speed: 0, dmg: 9, size: 16, xp: 26,
+    name: 'Sentry Turret', family: 'machines', hp: 90, shield: 30, speed: 0, dmg: 9, size: 16, xp: 26,
     see: 220, fov: 90, hear: 0.3, atk: 'turret', atkRange: 210, atkRate: 3.5, projSpeed: 300, armor: 5, turnRate: 1.6,
     desc: 'Bolted down and patient. Sweeps a cone; approach from behind.',
     codex: 'Heavily armored: AP rounds or lightning. Cannot move. Approach from behind its cone.',
     drops: ['mat_scrap', 'mat_scrap', 'mat_circuit'],
   },
   golem: {
-    name: 'Iron Golem', family: 'machines', hp: 200, speed: 38, dmg: 26, size: 22, xp: 65,
+    name: 'Iron Golem', family: 'machines', hp: 200, shield: 40, speed: 38, dmg: 26, size: 22, xp: 65,
     see: 120, fov: 140, hear: 0.8, atk: 'melee', atkRange: 26, atkRate: 0.6, armor: 8, knockResist: 0.8,
     desc: 'A walking furnace of riveted plates. Slow swing, long reach.',
     codex: 'Heavy armor soaks bullets. Lightning stuns it. Keep moving.',
@@ -102,18 +102,43 @@ export const ENEMIES = {
   },
   // ---- Cultists
   cult_gunner: {
-    name: 'Cult Gunner', family: 'cultists', hp: 55, speed: 62, dmg: 9, size: 16, xp: 22,
+    name: 'Cult Gunner', family: 'cultists', hp: 55, shield: 20, speed: 62, dmg: 9, size: 16, xp: 22,
     see: 180, fov: 110, hear: 1.0, atk: 'ranged', atkRange: 170, atkRate: 2.2, projSpeed: 330, burst: 3, cover: true,
     desc: 'Scavenged rifle, borrowed faith. Fires in bursts and backs away.',
     codex: 'Bursts of three. No weakness; resists void. Flank it.',
     drops: ['ammo_rifle', 'mat_powder', 'mat_cloth'],
   },
   cult_caster: {
-    name: 'Cult Caster', family: 'cultists', hp: 48, speed: 58, dmg: 18, size: 16, xp: 30,
+    name: 'Cult Caster', family: 'cultists', hp: 48, shield: 30, speed: 58, dmg: 18, size: 16, xp: 30,
     see: 170, fov: 120, hear: 1.0, atk: 'ranged', atkRange: 160, atkRate: 0.7, projSpeed: 170, element: 'void', homing: 0.6,
     desc: 'Hurls slow void bolts that bend toward you.',
     codex: 'Void bolts track you: dodge late. Resists void.',
     drops: ['mat_crystal', 'mat_powder', 'mat_cloth'],
+  },
+  // ---- Bespoke Biome Elites
+  foreman_mech: {
+    name: 'Foreman Mech', family: 'machines', hp: 260, shield: 60, speed: 55, dmg: 22, size: 22, xp: 95, armor: 8,
+    see: 185, fov: 130, hear: 0.9, atk: 'ranged', atkRange: 155, atkRate: 1.4, projSpeed: 290, burst: 3,
+    knockResist: 0.6, elite: true,
+    desc: 'Heavy mining rig retrofitted with a burst autocannon. Armored and shielded.',
+    codex: 'Elite machine. Heavy armor and shield; lightning strips both fast.',
+    drops: ['mat_alloy', 'mat_circuit', 'ammo_heavy'],
+  },
+  sporeweaver: {
+    name: 'Sporeweaver', family: 'beasts', hp: 180, shield: 0, speed: 72, dmg: 18, size: 18, xp: 85,
+    see: 175, fov: 150, hear: 1.3, atk: 'ranged', atkRange: 165, atkRate: 1.1, projSpeed: 210,
+    element: 'nature', slow: true, elite: true,
+    desc: 'Bloated fungal stalker that lobs toxic slowing spores from cover.',
+    codex: 'Elite beast. Nature spores poison and slow; ice shatters it.',
+    drops: ['mat_fiber', 'mat_med', 'mat_crystal'],
+  },
+  dread_knight: {
+    name: 'Dread Knight', family: 'undead', hp: 220, shield: 70, speed: 68, dmg: 24, size: 20, xp: 105, armor: 6,
+    see: 160, fov: 150, hear: 1.1, atk: 'melee', atkRange: 28, atkRate: 0.9,
+    bulletSoak: 0.35, knockResist: 0.5, lunge: true, cleave: true, elite: true,
+    desc: 'Armored tomb champion with a lunging cleave and runed ward.',
+    codex: 'Elite undead. Soaks bullets and lunges with a wide cleave. Fire and nature melt it.',
+    drops: ['mat_bone', 'mat_alloy', 'mat_void'],
   },
   // Stationary practice target for the Training Ground (no XP / drops).
   target_dummy: {
@@ -126,9 +151,15 @@ export const ENEMIES = {
   },
 };
 
+export const BIOME_ELITES = {
+  mines: ['foreman_mech'],
+  roots: ['sporeweaver'],
+  tombs: ['dread_knight'],
+};
+
 export const BOSSES = {
   drill_colossus: {
-    name: 'Drill Colossus', family: 'machines', hp: 1400, speed: 55, dmg: 34, size: 44, xp: 600, armor: 10, knockResist: 1,
+    name: 'Drill Colossus', family: 'machines', hp: 1400, shield: 200, speed: 55, dmg: 34, size: 44, xp: 600, armor: 10, knockResist: 1,
     see: 260, fov: 360, hear: 2, atk: 'boss', atkRange: 40,
     desc: 'The mine\'s last excavator, still digging for something that was never ore.',
     codex: 'Charges in straight lines and launches scrap drones. Weak to lightning; shoot the glowing core between charges.',
@@ -136,13 +167,14 @@ export const BOSSES = {
   },
   rootmother: {
     name: 'Rootmother', family: 'beasts', hp: 1200, speed: 45, dmg: 28, size: 44, xp: 600, knockResist: 1,
+    weak: { fire: 2.0 },
     see: 240, fov: 360, hear: 2, atk: 'boss', atkRange: 44,
     desc: 'The Roots have a heart and it is hungry.',
     codex: 'Erupts roots under you and calls hounds. Burn her: fire does double. Keep moving when the ground trembles.',
     phases: ['roots', 'hounds', 'slam'],
   },
   tomb_lich: {
-    name: 'Tomb Lich', family: 'undead', hp: 1100, speed: 40, dmg: 30, size: 32, xp: 600, bulletSoak: 0.5, knockResist: 1,
+    name: 'Tomb Lich', family: 'undead', hp: 1100, shield: 150, speed: 40, dmg: 30, size: 32, xp: 600, bulletSoak: 0.5, knockResist: 1,
     see: 280, fov: 360, hear: 2, atk: 'boss', atkRange: 220,
     desc: 'Crowned in bone, patient as dust.',
     codex: 'Teleports, hurls void volleys and raises the dead. Fire and nature burn through it; bullets do half.',
@@ -162,8 +194,10 @@ export function damageMultiplier(type, element, isBullet, ap = 0) {
   if (!d) return 1;
   const fam = FAMILIES[d.family];
   let m = 1;
-  if (fam.weak[element]) m *= fam.weak[element];
-  if (fam.resist[element]) m *= fam.resist[element];
+  const weak = d.weak?.[element] ?? fam.weak[element];
+  const resist = d.resist?.[element] ?? fam.resist[element];
+  if (weak) m *= weak;
+  if (resist) m *= resist;
   if (isBullet) {
     if (d.bulletImmune) return 0;
     if (d.bulletSoak) m *= d.bulletSoak;

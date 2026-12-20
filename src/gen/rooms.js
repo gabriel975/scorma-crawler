@@ -1,5 +1,5 @@
 import { Rng } from '../systems/rng.js';
-import { ENEMIES } from '../data/enemies.js';
+import { ENEMIES, BIOME_ELITES } from '../data/enemies.js';
 import { LORE } from '../data/lore.js';
 import {
   ROOM_TEMPLATES,
@@ -1615,6 +1615,46 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       if (type === 'swarm') {
         for (let s = 0; s < ENEMIES.swarm.group; s++) enemies.push({ id: 'e' + eid++, type, x: x + rng.float(-0.4, 0.4), y: y + rng.float(-0.4, 0.4), nest: true });
       } else enemies.push({ id: 'e' + eid++, type, x, y, nest: true });
+    }
+  }
+  // Veteran promotion: ~12% of non-swarm, non-elite standard room enemies
+  for (const e of enemies) {
+    if (e.boss || e.elite || e.type === 'swarm' || e.type === 'target_dummy') continue;
+    if (ENEMIES[e.type]?.elite) continue;
+    if (rng.chance(0.12)) e.elite = true;
+  }
+  // Bespoke biome elites: 1-2 per raid in non-spawn rooms
+  const biomeElites = BIOME_ELITES[biome.id] || [];
+  if (biomeElites.length) {
+    const excludedRooms = new Set(['spawn', 'vault', 'armory', 'arcane_shrine', 'supply_locker', 'boss']);
+    const candidates = placed.filter((p) => !excludedRooms.has(p.roomType));
+    rng.shuffle(candidates);
+    const targetElites = rng.int(1, 2);
+    let spawnedElites = 0;
+    const trySpawnEliteIn = (p, minDist) => {
+      for (let tries = 0; tries < 24; tries++) {
+        const rx = rng.int(p.x + 1, p.x + p.w - 2);
+        const ry = rng.int(p.y + 1, p.y + p.h - 2);
+        if (!inb(rx, ry) || isSolid(grid[idx(rx, ry)])) continue;
+        if (!reachable(rx, ry)) continue;
+        if (!farFrom(spawns, minDist)([rx, ry])) continue;
+        const type = rng.pick(biomeElites);
+        enemies.push({ id: 'e' + eid++, type, x: rx, y: ry, nest: true, elite: true });
+        return true;
+      }
+      return false;
+    };
+    for (const p of candidates) {
+      if (spawnedElites >= targetElites) break;
+      if (trySpawnEliteIn(p, En.nestMinSpawn)) spawnedElites++;
+    }
+    if (spawnedElites === 0) {
+      for (const p of candidates) {
+        if (trySpawnEliteIn(p, 6)) {
+          spawnedElites++;
+          break;
+        }
+      }
     }
   }
   if (rooms.boss) enemies.push({ id: 'boss', type: biome.boss, x: rooms.boss.cx, y: rooms.boss.cy, boss: true });

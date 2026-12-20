@@ -97,7 +97,8 @@ export function showLobby(mode, code = '') {
     biome = persistLobbyMap(biome);
     const seed = randomSeed();
     const training = biome === 'training';
-    const hasBoss = training ? false : Math.random() < 0.2;
+    const bossChance = { mines: 0.30, roots: 0.35, tombs: 0.40 }[biome] ?? 0.30;
+    const hasBoss = training ? false : Math.random() < bossChance;
     // Raids are co-op only — no team selection in this flow.
     const roster = net.roster.map((r) => ({
       id: r.id, name: r.name, team: 1, index: r.index, joinSeq: r.joinSeq,

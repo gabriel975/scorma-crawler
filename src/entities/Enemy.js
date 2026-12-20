@@ -1,22 +1,45 @@
 import { TILE } from '../config.js';
 import { enemyDef, FAMILIES, BOSS_MINIONS } from '../data/enemies.js';
-import { findPath } from '../systems/pathfind.js';
+import { findPath, canSpendPathBudget } from '../systems/pathfind.js';
 import { sfx } from '../systems/sfx.js';
 
 const SHIELDS = { cult_gunner: 20, cult_caster: 30, golem: 40, turret: 30, drone: 0, drill_colossus: 200, tomb_lich: 150 };
+const FLANK_OFFSET_RAD = (50 * Math.PI) / 180; // ±50° flank offset
+const FLANK_RADIUS = 55;
+const BOSS_CADENCE = [3.8, 3.8, 3.0, 2.3]; // indexed by bossPhase (1..3)
 
 export class Enemy {
-  constructor(scene, { id, type, x, y, hp, remote = false, nest = false }) {
+  constructor(scene, data, opts = {}) {
+    const { id, type, x, y, hp, remote = false, nest = false } = data;
     this.scene = scene;
     this.id = id;
     this.type = type;
-    this.def = enemyDef(type);
-    this.isBoss = !!scene.bossTypes[type];
+    const baseDef = enemyDef(type);
+    this.isBoss = !!scene.bossTypes?.[type];
     this.remote = remote;
     this.nest = !!nest;
-    this.maxHp = Math.round(this.def.hp * scene.hpScale);
+
+    const wantElite = !!(data.isElite || data.elite || opts?.isElite || opts?.elite);
+    const isBespokeElite = !!baseDef?.elite;
+    const isPromotedVeteran = wantElite && !isBespokeElite && !this.isBoss && !baseDef?.dummy;
+    this.isElite = isBespokeElite || isPromotedVeteran;
+
+    if (isPromotedVeteran) {
+      this.def = {
+        ...baseDef,
+        dmg: Math.round((baseDef.dmg || 0) * 1.25),
+        xp: Math.round((baseDef.xp || 0) * 2.2),
+      };
+      this.maxHp = Math.round(baseDef.hp * scene.hpScale * 1.6);
+    } else {
+      this.def = baseDef;
+      this.maxHp = Math.round(baseDef.hp * scene.hpScale);
+    }
+
     this.hp = hp ?? this.maxHp;
-    this.maxShield = SHIELDS[type] || 0;
+    this.dmg = this.def.dmg || 0;
+    this.xp = this.def.xp || 0;
+    this.maxShield = this.def.shield != null ? this.def.shield : (SHIELDS[type] || 0);
     this.shield = this.maxShield;
     this.dead = false;
     this.state = 'idle';
@@ -44,15 +67,23 @@ export class Enemy {
     this.lungeT = 0;
     this.howled = false;
     this.alertT = 0;
-    this.bossPhase = 0;
+    this.squadRole = null;
+    this.squadAlerted = false;
+    this.strafeDir = Math.random() < 0.5 ? -1 : 1;
+    this.strafeTimer = 1.1 + Math.random() * 0.7;
+    this.bossPhase = this.isBoss ? 1 : 0;
+    this.bossAbilityIdx = 0;
     this.bossTimer = 2.5;
     this.bossBusy = 0;
+    this.coreExposed = false;
+    this.coreExposedT = 0;
     this.telegraphs = [];
     this.knockVx = 0;
     this.knockVy = 0;
     this.spawnT = 0;
     this.visible = false;
     this.seenOnce = false;
+    this.aura = null;
 
     const tex = `e_${type}`;
     const hasAnim = scene.textures.get(tex).frameTotal > 2;
@@ -69,6 +100,13 @@ export class Enemy {
     this.netX = x;
     this.netY = y;
     this.netState = 'idle';
+
+    if (this.isElite) this.ensureEliteAura();
+    this.restoreBaseTint();
+    this.sprite.once?.('destroy', () => {
+      this.aura?.destroy?.();
+      this.aura = null;
+    });
   }
 
   get x() {
@@ -76,6 +114,55 @@ export class Enemy {
   }
   get y() {
     return this.sprite.y;
+  }
+
+  // ------------------------------------------------------------ visual & elemental helpers
+  ensureEliteAura() {
+    if (this.aura || !this.scene?.add?.graphics) return;
+    const g = this.scene.add.graphics();
+    const rad = Math.max(8, (this.def?.size || 16) * 0.56);
+    g.lineStyle(1.5, 0xf5b942, 0.6);
+    g.strokeCircle(0, 0, rad);
+    g.fillStyle(0xf5b942, 0.12);
+    g.fillCircle(0, 0, rad);
+    g.setPosition(this.x, this.y);
+    g.setDepth(this.y - 1);
+    g.setVisible(!!this.visible && !!this.sprite?.visible);
+    this.aura = g;
+  }
+
+  syncAura() {
+    if (!this.aura) return;
+    this.aura.setPosition(this.x, this.y);
+    this.aura.setDepth(this.y - 1);
+    this.aura.setVisible(!!this.visible && !!this.sprite?.visible);
+  }
+
+  restoreBaseTint() {
+    if (!this.sprite) return;
+    if (this.frozen > 0) this.sprite.setTint(0xa8e8ff);
+    else if (this.coreExposed) this.sprite.setTint(0xffcc44);
+    else if (this.isElite) this.sprite.setTint(0xffe09a);
+    else this.sprite.clearTint();
+  }
+
+  // Honor per-enemy def.weak / def.resist overrides before family multipliers.
+  getElementMultiplier(elem) {
+    if (!elem) return 1;
+    const defWeak = this.def?.weak?.[elem];
+    if (defWeak != null) return defWeak;
+    const defResist = this.def?.resist?.[elem];
+    if (defResist != null) return defResist;
+    const fam = FAMILIES[this.def?.family];
+    if (!fam) return 1;
+    let m = 1;
+    if (fam.weak?.[elem]) m *= fam.weak[elem];
+    if (fam.resist?.[elem]) m *= fam.resist[elem];
+    return m;
+  }
+
+  getCoreExposedMult() {
+    return this.coreExposed ? 1.5 : 1;
   }
 
   // ------------------------------------------------------------ status helpers
@@ -105,7 +192,7 @@ export class Enemy {
       this.frozen -= dt;
       if (this.frozen <= 0) {
         this.freezeStacks = 0;
-        this.sprite.clearTint();
+        this.restoreBaseTint();
       }
     }
     if (this.stun > 0) this.stun -= dt;
@@ -196,10 +283,15 @@ export class Enemy {
     }
     this.pathTimer -= dt;
     if (!this.path || this.pathTimer <= 0) {
-      this.pathTimer = 0.7 + Math.random() * 0.3;
-      const p = findPath(s.level.w, s.level.h, s.passable, Math.floor(this.x / TILE), Math.floor(this.y / TILE), Math.floor(tx / TILE), Math.floor(ty / TILE), 1800);
-      this.path = p && p.length ? p : null;
-      if (!this.path) return this.moveToward(tx, ty, speedMul * 0.5);
+      if (canSpendPathBudget()) {
+        this.pathTimer = 0.7 + Math.random() * 0.3;
+        const p = findPath(s.level.w, s.level.h, s.passable, Math.floor(this.x / TILE), Math.floor(this.y / TILE), Math.floor(tx / TILE), Math.floor(ty / TILE), 1800);
+        this.path = p && p.length ? p : null;
+        if (!this.path) return this.moveToward(tx, ty, speedMul * 0.5);
+      } else {
+        this.pathTimer = 0.12 + Math.random() * 0.1;
+        if (!this.path || !this.path.length) return this.moveToward(tx, ty, speedMul * 0.65);
+      }
     }
     if (this.path && this.path.length) {
       const [nx, ny] = this.path[0];
@@ -271,6 +363,7 @@ export class Enemy {
     }
     if (this.def.atk === 'turret') {
       this.turretUpdate(dt);
+      this.syncAura();
       return;
     }
 
@@ -327,7 +420,7 @@ export class Enemy {
         if (bestD > 18) this.navigate(best.x, best.y, dt, 1);
         else if (this.atkCd <= 0) {
           this.atkCd = 1 / (this.def.atkRate || 1);
-          s.damageEnemy(best, { amount: this.def.dmg || 8, element: 'physical', isBullet: false, knock: 40, angle: this.facing, from: this.id });
+          s.damageEnemy(best, { amount: this.dmg || 8, element: 'physical', isBullet: false, knock: 40, angle: this.facing, from: this.id });
         }
       }
       return;
@@ -374,17 +467,44 @@ export class Enemy {
         }
       } else {
         this.state = 'chase';
-        if (goal) this.navigate(goal.x, goal.y, dt, 1);
+        if (goal) {
+          let navX = goal.x;
+          let navY = goal.y;
+          // Apply squad flank offset (±50° at ~55px) when in LOS and outside immediate strike range.
+          if (seen && (this.squadRole === 'flank_l' || this.squadRole === 'flank_r') && d > def.atkRange + 16) {
+            const baseA = Math.atan2(this.y - t.y, this.x - t.x);
+            const flankA = baseA + (this.squadRole === 'flank_l' ? -FLANK_OFFSET_RAD : FLANK_OFFSET_RAD);
+            const fx = t.x + Math.cos(flankA) * FLANK_RADIUS;
+            const fy = t.y + Math.sin(flankA) * FLANK_RADIUS;
+            if (!s.passable || s.passable(Math.floor(fx / TILE), Math.floor(fy / TILE))) {
+              navX = fx;
+              navY = fy;
+            }
+          }
+          this.navigate(navX, navY, dt, 1);
+        }
       }
     } else if (def.atk === 'ranged') {
       const inRange = seen && d <= def.atkRange && s.los(this.x, this.y, t.x, t.y);
       if (inRange) {
         this.facing = Math.atan2(t.y - this.y, t.x - this.x);
         if (d < def.atkRange * 0.45 && this.root <= 0) {
-          // back away
+          // back away from close targets
           const a = Math.atan2(this.y - t.y, this.x - t.x);
-          this.sprite.body.setVelocity(Math.cos(a) * this.speed * 0.7, Math.sin(a) * this.speed * 0.7);
-        } else this.sprite.body.setVelocity(this.knockVx, this.knockVy);
+          this.sprite.body.setVelocity(Math.cos(a) * this.speed * 0.72, Math.sin(a) * this.speed * 0.72);
+        } else if ((def.cover || this.squadRole === 'support') && this.root <= 0 && this.atkCd > 0.15) {
+          // Cover/support units strafe & peek laterally at optimal range between bursts.
+          this.strafeTimer -= dt;
+          if (this.strafeTimer <= 0 || this.sprite.body?.blocked?.none === false) {
+            this.strafeDir = -this.strafeDir;
+            this.strafeTimer = 1.1 + Math.random() * 0.8;
+          }
+          const perp = this.facing + (Math.PI / 2) * this.strafeDir;
+          const sp = this.speed * (def.cover ? 0.6 : 0.45);
+          this.sprite.body.setVelocity(Math.cos(perp) * sp + this.knockVx, Math.sin(perp) * sp + this.knockVy);
+        } else {
+          this.sprite.body.setVelocity(this.knockVx, this.knockVy);
+        }
         if (this.atkCd <= 0) {
           this.state = 'attack';
           this.windup = 0.35;
@@ -401,14 +521,14 @@ export class Enemy {
     const s = this.scene;
     const def = this.def;
     const t = this.target;
-    this.sprite.clearTint();
+    this.restoreBaseTint();
     if (!t || t.dead) return;
     const d = Math.hypot(t.x - this.x, t.y - this.y);
     if (def.atk === 'melee' || def.atk === 'swarm') {
       this.atkCd = 1 / def.atkRate;
       if (d <= def.atkRange + 12) {
         const a = Math.atan2(t.y - this.y, t.x - this.x);
-        s.hurtPlayer(t, def.dmg * s.dmgScale, { element: def.element || 'physical', kx: Math.cos(a) * 120, ky: Math.sin(a) * 120, source: this.type });
+        s.hurtPlayer(t, (this.dmg || def.dmg) * s.dmgScale, { element: def.element || 'physical', kx: Math.cos(a) * 120, ky: Math.sin(a) * 120, source: this.type });
         if (this.visible) {
           sfx.play('melee', { vol: 0.5 });
           s.fx.particles(t.x, t.y, { count: 4, color: 0xffffff, speed: 40, life: 150 });
@@ -437,9 +557,33 @@ export class Enemy {
     const tx = t.x + (t.vx || 0) * lead;
     const ty = t.y + (t.vy || 0) * lead;
     const a = Math.atan2(ty - this.y, tx - this.x) + (Math.random() - 0.5) * (opts.spread ?? 0.12);
-    const tex = { skeleton_archer: 'arrow', drone: 'laser', turret: 'laser', cult_gunner: 'bullet', cult_caster: 'voidbolt', tomb_lich: 'voidbolt', drill_colossus: 'laser', rootmother: 'iceshard' }[this.type] || 'bullet';
-    const dmg = (opts.dmg || def.dmg) * s.dmgScale;
-    s.spawnEnemyProjectile({ x: this.x, y: this.y, angle: opts.angle ?? a, speed, range: (def.atkRange || 200) * 1.4, dmg, element: def.element || 'physical', texture: tex, homing: def.homing || opts.homing || 0, targetId: t.id, tint: tex === 'bullet' ? 0xff8c5a : null });
+    const tex = opts.texture || {
+      skeleton_archer: 'arrow',
+      drone: 'laser',
+      turret: 'laser',
+      foreman_mech: 'laser',
+      sporeweaver: 'iceshard',
+      dread_knight: 'voidbolt',
+      cult_gunner: 'bullet',
+      cult_caster: 'voidbolt',
+      tomb_lich: 'voidbolt',
+      drill_colossus: 'laser',
+      rootmother: 'iceshard',
+    }[this.type] || 'bullet';
+    const dmg = (opts.dmg || this.dmg || def.dmg) * s.dmgScale;
+    s.spawnEnemyProjectile({
+      x: this.x,
+      y: this.y,
+      angle: opts.angle ?? a,
+      speed,
+      range: opts.range || (def.atkRange || 200) * 1.4,
+      dmg,
+      element: opts.element || def.element || 'physical',
+      texture: tex,
+      homing: def.homing || opts.homing || 0,
+      targetId: t.id,
+      tint: opts.tint !== undefined ? opts.tint : (tex === 'bullet' ? 0xff8c5a : null),
+    });
     if (this.visible) sfx.play(tex === 'voidbolt' ? 'void' : 'eshoot', { vol: 0.6 });
     s.noiseVisual(this.x, this.y, 40, 0xff8080, 200);
   }
@@ -470,12 +614,63 @@ export class Enemy {
   }
 
   // ------------------------------------------------------------ bosses
+  openExposedCore(dur = 2.5) {
+    if (this.type !== 'drill_colossus' || this.dead) return;
+    this.coreExposed = true;
+    this.coreExposedT = dur;
+    this.restoreBaseTint();
+  }
+
+  checkBossPhaseTransition() {
+    if (!this.isBoss || this.dead || this.hp <= 0 || this.maxHp <= 0) return;
+    const hpFrac = this.hp / this.maxHp;
+    const targetPhase = hpFrac <= 0.30 ? 3 : hpFrac <= 0.65 ? 2 : 1;
+    if (targetPhase > this.bossPhase) {
+      this.bossPhase = targetPhase;
+      const s = this.scene;
+      s.onBossPhaseChange?.(this, targetPhase);
+      s.telegraphRing?.(this.x, this.y, 14, 96, 0.7);
+      if (this.visible) sfx.play('roar', { vol: 0.65 });
+      const bx = this.x;
+      const by = this.y;
+      s.time?.delayedCall?.(700, () => {
+        if (this.dead) return;
+        s.fx?.ring?.(bx, by, 96, 0xff9040, 320, 0.8);
+        s.fx?.shake?.(0.012, 220);
+        for (const p of s.livePlayers()) {
+          const d = Math.hypot(p.x - bx, p.y - by);
+          if (d < 96 && d > 12) {
+            const a = Math.atan2(p.y - by, p.x - bx);
+            s.hurtPlayer(p, 14 * s.dmgScale, { kx: Math.cos(a) * 260, ky: Math.sin(a) * 260, source: this.type });
+          }
+        }
+      });
+    }
+  }
+
+  bossAbilityList() {
+    if (this.type === 'rootmother' && this.bossPhase >= 2) return ['roots', 'thorns', 'hounds', 'slam'];
+    if (this.type === 'tomb_lich' && this.bossPhase >= 3) return ['volley', 'blink', 'void_nova', 'raise'];
+    return this.def.phases || [];
+  }
+
   bossUpdate(dt) {
     const s = this.scene;
     const t = this.target;
+    this.checkBossPhaseTransition();
+
+    if (this.coreExposedT > 0) {
+      this.coreExposedT -= dt;
+      if (this.coreExposedT <= 0 && this.coreExposed) {
+        this.coreExposed = false;
+        this.restoreBaseTint();
+      }
+    }
+
     if (this.bossBusy > 0) {
       this.bossBusy -= dt;
       this.bossAct(dt);
+      this.syncAura();
       return;
     }
     if (!t) {
@@ -497,17 +692,18 @@ export class Enemy {
     if (this.type === 'drill_colossus') this.sprite.setRotation(this.facing);
     this.animate(this.sprite.body.speed > 5);
     if (this.bossTimer <= 0) {
-      const phases = this.def.phases;
-      const hpFrac = this.hp / this.maxHp;
-      this.bossTimer = hpFrac < 0.4 ? 2.6 : 3.8;
-      this.bossPhase = (this.bossPhase + 1) % phases.length;
-      this.currentPhase = phases[this.bossPhase];
-      // tomb lich melee range check
-      if (this.type === 'tomb_lich' && this.currentPhase === 'blink' && d > 160) this.currentPhase = 'volley';
-      if (this.type === 'rootmother' && this.currentPhase === 'slam' && d > 70) this.currentPhase = 'roots';
-      this.bossBusy = 1.6;
+      const phases = this.bossAbilityList();
+      if (!phases.length) return;
+      this.bossTimer = BOSS_CADENCE[this.bossPhase] || 3.8;
+      this.bossAbilityIdx = (this.bossAbilityIdx + 1) % phases.length;
+      this.currentPhase = phases[this.bossAbilityIdx];
+      // range-aware substitutions
+      if (this.type === 'tomb_lich' && this.currentPhase === 'blink' && d > 170) this.currentPhase = 'volley';
+      if (this.type === 'rootmother' && this.currentPhase === 'slam' && d > 75) this.currentPhase = this.bossPhase >= 2 ? 'thorns' : 'roots';
+      this.bossBusy = this.currentPhase === 'spin' ? 2.1 : this.currentPhase === 'volley' ? 2.0 : 1.65;
       this.bossStep = 0;
       this.bossStart = true;
+      this._coreOpenedForAct = false;
       s.noiseVisual(this.x, this.y, 60, 0xff6060, 300);
     }
   }
@@ -523,9 +719,9 @@ export class Enemy {
       case 'charge': {
         if (start) {
           this.chargeDir = Math.atan2(t.y - this.y, t.x - this.x);
-          this.chargeT = 0.9;
+          this.chargeT = this.bossPhase >= 3 ? 0.75 : 0.9;
           this.sprite.setTint(0xff8080);
-          s.telegraphLine(this.x, this.y, this.chargeDir, 180, 0.9);
+          s.telegraphLine(this.x, this.y, this.chargeDir, 185, this.chargeT);
           if (this.visible) sfx.play('roar', { vol: 0.5 });
         }
         this.chargeT -= dt;
@@ -533,8 +729,9 @@ export class Enemy {
           this.sprite.body.setVelocity(0, 0);
           return;
         }
-        this.sprite.clearTint();
-        this.sprite.body.setVelocity(Math.cos(this.chargeDir) * 240, Math.sin(this.chargeDir) * 240);
+        this.restoreBaseTint();
+        const chSpeed = this.bossPhase >= 2 ? 270 : 240;
+        this.sprite.body.setVelocity(Math.cos(this.chargeDir) * chSpeed, Math.sin(this.chargeDir) * chSpeed);
         this.sprite.setRotation(this.chargeDir);
         for (const p of s.livePlayers()) {
           if (Math.hypot(p.x - this.x, p.y - this.y) < 26 && !this.hitSet?.has(p.id)) {
@@ -542,11 +739,22 @@ export class Enemy {
             s.hurtPlayer(p, this.def.dmg * s.dmgScale, { kx: Math.cos(this.chargeDir) * 260, ky: Math.sin(this.chargeDir) * 260, source: this.type });
           }
         }
-        if (this.bossBusy <= 0.05) this.hitSet = null;
         if (this.sprite.body.blocked.none === false) {
           this.bossBusy = 0;
           this.hitSet = null;
+          this.sprite.body.setVelocity(0, 0);
           s.fx.shake(0.01, 200);
+          if (!this._coreOpenedForAct) {
+            this._coreOpenedForAct = true;
+            this.openExposedCore(2.5);
+          }
+        } else if (this.bossBusy <= 0.05) {
+          this.hitSet = null;
+          this.sprite.body.setVelocity(0, 0);
+          if (!this._coreOpenedForAct) {
+            this._coreOpenedForAct = true;
+            this.openExposedCore(2.5);
+          }
         }
         break;
       }
@@ -556,7 +764,11 @@ export class Enemy {
         if (start) {
           this.sprite.setTint(0xffd080);
           const type = BOSS_MINIONS[this.type];
-          for (let i = 0; i < 2; i++) {
+          let existing = 0;
+          for (const o of s.enemies.values()) if (!o.dead && o.type === type) existing++;
+          const want = this.bossPhase >= 3 ? 3 : 2;
+          const count = Math.max(0, Math.min(want, 6 - existing));
+          for (let i = 0; i < count; i++) {
             const a = Math.random() * Math.PI * 2;
             const c = s.randomNearbyFloor(this.x + Math.cos(a) * 30, this.y + Math.sin(a) * 30, 2);
             if (c) s.spawnEnemy(type, c[0] * TILE + 8, c[1] * TILE + 8);
@@ -564,38 +776,95 @@ export class Enemy {
           if (this.visible) sfx.play('roar', { vol: 0.4 });
         }
         this.sprite.body.setVelocity(0, 0);
-        if (this.bossBusy <= 0.05) this.sprite.clearTint();
+        if (this.bossBusy <= 0.05) this.restoreBaseTint();
         break;
       }
       case 'spin': {
         this.sprite.body.setVelocity(0, 0);
+        if (start) {
+          this.spinWindup = 0.65;
+          this.spinAcc = 0.45;
+          this.sprite.setTint(0xff8080);
+          s.telegraphRing?.(this.x, this.y, 20, 110, this.spinWindup);
+          if (this.visible) sfx.play('roar', { vol: 0.45 });
+        }
+        if (this.spinWindup > 0) {
+          this.spinWindup -= dt;
+          if (this.spinWindup <= 0) this.restoreBaseTint();
+          return;
+        }
         this.spinAcc = (this.spinAcc || 0) + dt;
-        if (this.spinAcc > 0.5) {
+        const shots = this.bossPhase >= 3 ? 12 : this.bossPhase === 2 ? 10 : 8;
+        if (this.spinAcc > 0.48) {
           this.spinAcc = 0;
-          for (let i = 0; i < 8; i++) this.fireAt(t, { angle: (i / 8) * Math.PI * 2 + this.bossStep * 0.2, speed: 160, dmg: 14, spread: 0 });
+          for (let i = 0; i < shots; i++) {
+            this.fireAt(t, { angle: (i / shots) * Math.PI * 2 + this.bossStep * 0.22, speed: 165, dmg: 14, spread: 0 });
+          }
           this.bossStep++;
+        }
+        if (this.bossBusy <= 0.05 && !this._coreOpenedForAct) {
+          this._coreOpenedForAct = true;
+          this.openExposedCore(2.5);
         }
         break;
       }
       case 'roots': {
         if (start) {
           this.sprite.setTint(0xb8ff7a);
-          this.rootTargets = s.livePlayers().map((p) => ({ x: p.x, y: p.y }));
-          for (const r of this.rootTargets) s.telegraphCircle(r.x, r.y, 24, 0.9);
-          this.rootT = 0.9;
+          const waves = this.bossPhase >= 3 ? 3 : this.bossPhase === 2 ? 2 : 1;
+          const staggerMs = this.bossPhase >= 3 ? 320 : 360;
+          for (let w = 0; w < waves; w++) {
+            s.time.delayedCall(w * staggerMs, () => {
+              if (this.dead) return;
+              const targets = s.livePlayers().map((p) => {
+                const jitter = w === 0 ? 0 : 14;
+                const a = Math.random() * Math.PI * 2;
+                return { x: p.x + Math.cos(a) * jitter, y: p.y + Math.sin(a) * jitter };
+              });
+              for (const r of targets) s.telegraphCircle(r.x, r.y, 24, 0.85);
+              s.time.delayedCall(850, () => {
+                if (this.dead) return;
+                for (const r of targets) {
+                  s.fx.particles(r.x, r.y, { count: 10, color: 0x58c45e, speed: 70, life: 350, size: 2 });
+                  s.fx.ring(r.x, r.y, 24, 0x58c45e, 300, 0.7);
+                  for (const p of s.livePlayers()) {
+                    if (Math.hypot(p.x - r.x, p.y - r.y) < 24) {
+                      s.hurtPlayer(p, this.def.dmg * s.dmgScale, { source: this.type, root: 1.2 });
+                    }
+                  }
+                }
+                if (this.visible) sfx.play('earth');
+              });
+            });
+          }
         }
         this.sprite.body.setVelocity(0, 0);
-        this.rootT -= dt;
-        if (this.rootT <= 0 && this.rootTargets) {
-          for (const r of this.rootTargets) {
-            s.fx.particles(r.x, r.y, { count: 10, color: 0x58c45e, speed: 70, life: 350, size: 2 });
-            s.fx.ring(r.x, r.y, 24, 0x58c45e, 300, 0.7);
-            for (const p of s.livePlayers()) if (Math.hypot(p.x - r.x, p.y - r.y) < 24) s.hurtPlayer(p, this.def.dmg * s.dmgScale, { source: this.type, root: 1.2 });
-          }
-          this.rootTargets = null;
-          this.sprite.clearTint();
-          if (this.visible) sfx.play('earth');
+        if (this.bossBusy <= 0.05) this.restoreBaseTint();
+        break;
+      }
+      case 'thorns': {
+        if (start) {
+          this.sprite.setTint(0x98ff70);
+          this.thornDir = Math.atan2(t.y - this.y, t.x - this.x);
+          this.thornSpread = this.bossPhase >= 3 ? 1.05 : 0.85;
+          this.thornT = 0.75;
+          this.thornsFired = false;
+          s.telegraphCone?.(this.x, this.y, this.thornDir, this.thornSpread, 155, this.thornT);
+          if (this.visible) sfx.play('roar', { vol: 0.4 });
         }
+        this.sprite.body.setVelocity(0, 0);
+        this.thornT -= dt;
+        if (this.thornT <= 0 && !this.thornsFired) {
+          this.thornsFired = true;
+          const count = this.bossPhase >= 3 ? 7 : 5;
+          for (let i = 0; i < count; i++) {
+            const frac = count > 1 ? i / (count - 1) - 0.5 : 0;
+            const a = this.thornDir + frac * this.thornSpread;
+            this.fireAt(t, { angle: a, speed: 185, dmg: 18, element: 'nature', spread: 0, range: 170 });
+          }
+          this.restoreBaseTint();
+        }
+        if (this.bossBusy <= 0.05) this.restoreBaseTint();
         break;
       }
       case 'slam': {
@@ -621,20 +890,32 @@ export class Enemy {
         }
         if (this.bossBusy <= 0.05) {
           this.slammed = false;
-          this.sprite.clearTint();
+          this.restoreBaseTint();
         }
         break;
       }
       case 'volley': {
         this.sprite.body.setVelocity(0, 0);
+        if (start) {
+          this.volleyWindup = 0.55;
+          this.volleyAcc = 0.35;
+          const aimA = Math.atan2(t.y - this.y, t.x - this.x);
+          this.sprite.setTint(0xc98cff);
+          s.telegraphCone?.(this.x, this.y, aimA, 0.75, 200, this.volleyWindup);
+        }
+        if (this.volleyWindup > 0) {
+          this.volleyWindup -= dt;
+          if (this.volleyWindup <= 0) this.restoreBaseTint();
+          return;
+        }
         this.volleyAcc = (this.volleyAcc || 0) + dt;
-        if (start) this.volleyAcc = 0.3;
-        if (this.volleyAcc > 0.35 && this.bossStep < 4) {
+        const maxSteps = this.bossPhase >= 3 ? 4 : 3;
+        if (this.volleyAcc > 0.35 && this.bossStep < maxSteps) {
           this.volleyAcc = 0;
           this.bossStep++;
           for (let i = -1; i <= 1; i++) {
             const a = Math.atan2(t.y - this.y, t.x - this.x) + i * 0.25;
-            this.fireAt(t, { angle: a, speed: 150, dmg: 16, homing: 0.5, spread: 0 });
+            this.fireAt(t, { angle: a, speed: 155, dmg: 16, homing: 0.5, spread: 0 });
           }
         }
         break;
@@ -642,18 +923,58 @@ export class Enemy {
       case 'blink': {
         if (start) {
           const a = Math.random() * Math.PI * 2;
-          const c = s.randomNearbyFloor(t.x + Math.cos(a) * 60, t.y + Math.sin(a) * 60, 2);
-          s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
-          if (c) this.sprite.setPosition(c[0] * TILE + 8, c[1] * TILE + 8);
-          s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
-          if (this.visible) sfx.play('blink');
-          this.bossBusy = 0.6;
-          s.time.delayedCall(300, () => {
-            if (this.dead || !this.target) return;
-            for (let i = 0; i < 2; i++) this.fireAt(this.target, { speed: 170, dmg: 18, homing: 0.3 });
-          });
+          const c = s.randomNearbyFloor(t.x + Math.cos(a) * 64, t.y + Math.sin(a) * 64, 2);
+          this.blinkDest = c ? { x: c[0] * TILE + 8, y: c[1] * TILE + 8 } : { x: this.x, y: this.y };
+          this.blinkT = 0.55;
+          this.blinkDone = false;
+          this.sprite.setTint(0xc98cff);
+          s.telegraphRing?.(this.blinkDest.x, this.blinkDest.y, 8, 28, this.blinkT);
         }
         this.sprite.body.setVelocity(0, 0);
+        this.blinkT -= dt;
+        if (this.blinkT <= 0 && !this.blinkDone) {
+          this.blinkDone = true;
+          this.restoreBaseTint();
+          s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
+          if (this.blinkDest) this.sprite.setPosition(this.blinkDest.x, this.blinkDest.y);
+          s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
+          if (this.visible) sfx.play('blink');
+          this.bossBusy = 0.45;
+          const bolts = this.bossPhase >= 3 ? 3 : 2;
+          s.time.delayedCall(250, () => {
+            if (this.dead || !this.target) return;
+            for (let i = 0; i < bolts; i++) this.fireAt(this.target, { speed: 175, dmg: 18, homing: 0.35 });
+          });
+        }
+        break;
+      }
+      case 'void_nova': {
+        if (start) {
+          this.novaT = 0.85;
+          this.novaFired = false;
+          this.sprite.setTint(0xc98cff);
+          s.telegraphRing?.(this.x, this.y, 30, 120, this.novaT);
+          if (this.visible) sfx.play('roar', { vol: 0.5 });
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.novaT -= dt;
+        if (this.novaT <= 0 && !this.novaFired) {
+          this.novaFired = true;
+          this.restoreBaseTint();
+          s.fx.ring(this.x, this.y, 120, 0xc98cff, 350, 0.85);
+          s.fx.shake(0.014, 240);
+          for (const p of s.livePlayers()) {
+            const d = Math.hypot(p.x - this.x, p.y - this.y);
+            if (d >= 26 && d <= 124) {
+              const a = Math.atan2(p.y - this.y, p.x - this.x);
+              s.hurtPlayer(p, 26 * s.dmgScale, { element: 'void', kx: Math.cos(a) * 240, ky: Math.sin(a) * 240, source: this.type });
+            }
+          }
+          for (let i = 0; i < 8; i++) {
+            this.fireAt(t, { angle: (i / 8) * Math.PI * 2, speed: 155, dmg: 15, element: 'void', spread: 0 });
+          }
+          if (this.visible) sfx.play('void', { vol: 0.7 });
+        }
         break;
       }
       default:
@@ -663,6 +984,7 @@ export class Enemy {
 
   animate(moving) {
     this.sprite.setDepth(this.y);
+    this.syncAura();
     if (!this.hasAnim) return;
     if (moving) this.sprite.anims.play(`e_${this.type}_walk`, true);
     else {
@@ -673,15 +995,37 @@ export class Enemy {
   }
 
   // ------------------------------------------------------------ client-side (remote) interpolation
+  applyNetFlags(flags) {
+    const f = Number(flags) || 0;
+    this.netState = (f & 1) ? 'attack' : 'idle';
+    const elite = !!(f & 2);
+    if (elite && !this.isElite) {
+      this.isElite = true;
+      this.ensureEliteAura();
+      this.restoreBaseTint();
+    }
+    const phase = (f >> 2) & 3;
+    if (this.isBoss && phase > 0) this.bossPhase = phase;
+    const exposed = !!(f & 16);
+    if (exposed !== this.coreExposed) {
+      this.coreExposed = exposed;
+      this.restoreBaseTint();
+    }
+  }
+
   netApply(x, y, hp, shield, state, facing, frozen, stun) {
     this.netX = x;
     this.netY = y;
     this.hp = hp;
     this.shield = shield;
-    this.netState = state;
+    if (typeof state === 'number') this.applyNetFlags(state);
+    else this.netState = state;
     this.facing = facing;
     if (frozen && this.frozen <= 0) this.sprite.setTint(0xa8e8ff);
-    if (!frozen && this.frozen > 0) this.sprite.clearTint();
+    if (!frozen && this.frozen > 0) {
+      this.frozen = 0;
+      this.restoreBaseTint();
+    }
     this.frozen = frozen ? 1 : 0;
     this.stun = stun ? 1 : 0;
   }
@@ -697,11 +1041,18 @@ export class Enemy {
   }
 
   snapshot() {
-    return [this.id, Math.round(this.x), Math.round(this.y), Math.round(this.hp), Math.round(this.shield), this.state === 'attack' ? 1 : 0, +this.facing.toFixed(2), this.frozen > 0 ? 1 : 0, this.stun > 0 ? 1 : 0];
+    const flags =
+      (this.state === 'attack' ? 1 : 0) |
+      (this.isElite ? 2 : 0) |
+      ((this.bossPhase & 3) << 2) |
+      (this.coreExposed ? 16 : 0);
+    return [this.id, Math.round(this.x), Math.round(this.y), Math.round(this.hp), Math.round(this.shield), flags, +this.facing.toFixed(2), this.frozen > 0 ? 1 : 0, this.stun > 0 ? 1 : 0];
   }
 
   destroy() {
     this.dead = true;
+    this.aura?.destroy?.();
+    this.aura = null;
     this.sprite.destroy();
   }
 }
