@@ -258,6 +258,41 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item .n { flex: 1; }
 .list-item .p { color: var(--gold); white-space: nowrap; display: inline-flex; align-items: center; }
 .list-item.disabled { opacity: 0.5; }
+.list-item.bp-locked { opacity: 0.55; background: #16131c; }
+.list-item.bp-locked .n { color: var(--muted); }
+.bp-req { color: #c98cff; font-size: 10px; letter-spacing: 0.02em; text-transform: uppercase; }
+.bp-req-badge {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 3px 8px;
+  background: #2a1840;
+  color: #c98cff;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 1px #5a2f7a;
+}
+.bp-progress {
+  margin: 4px 0 10px;
+  color: var(--gold);
+  font-size: 13px;
+}
+.bp-badge {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  font-size: 8px;
+  line-height: 1;
+  padding: 1px 3px;
+  background: #0b0a0e;
+  color: #c98cff;
+  pointer-events: none;
+}
+.bp-badge.known { color: #8d899c; }
+.bp-badge.new { color: #ffd35a; }
+.bp-status { margin: 4px 0; font-size: 12px; }
+.bp-status.new { color: #ffd35a; }
+.bp-status.known { color: #8d899c; }
 
 /* Trader: sell (top) + purchase (bottom) on the right rail */
 .stash-side.trader-side {

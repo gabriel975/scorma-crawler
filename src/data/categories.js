@@ -23,7 +23,7 @@ export const TRADER_SECTIONS = [
 
 /** Crafting section order. */
 export const CRAFT_CATS = [
-  'Supplies', 'Ammo', 'Loadouts', 'Shields', 'Guns', 'Magic',
+  'Supplies', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
   'Attachments', 'Runes', 'Drones', 'Throwables', 'Tools', 'Keys', 'Other',
 ];
 
@@ -49,6 +49,7 @@ export function itemCategory(def) {
     case 'shield': return 'shields';
     case 'kit': return 'kits';
     case 'material': return 'materials';
+    case 'blueprint': return 'blueprints';
     case 'mod': return 'mods';
     case 'rune': return 'runes';
     case 'key': return 'keys';
@@ -68,7 +69,10 @@ export function matchesStashFilter(def, filterId) {
     return cat === 'consumables' || cat === 'throwables' || def.type === 'tool' || def.type === 'drone';
   }
   if (filterId === 'ammo') return itemCategory(def) === 'ammo';
-  if (filterId === 'materials') return itemCategory(def) === 'materials';
+  if (filterId === 'materials') {
+    // Blueprints sit with materials in stash filters so they are easy to find for Learn / sell.
+    return itemCategory(def) === 'materials' || itemCategory(def) === 'blueprints';
+  }
   if (filterId === 'kits') return itemCategory(def) === 'kits';
   return itemCategory(def) === filterId;
 }
@@ -76,6 +80,8 @@ export function matchesStashFilter(def, filterId) {
 /** Trader buy-section for a stock item. Mods/runes fold into Weapons (no Mods section on trader). */
 export function traderSection(def) {
   const cat = itemCategory(def);
+  // Trader never sells keys, drones, or Blueprints.
+  if (cat === 'keys' || cat === 'drones' || cat === 'blueprints') return null;
   if (cat === 'mods' || cat === 'runes') return 'weapons';
   if (TRADER_SECTIONS.some((s) => s.id === cat)) return cat;
   return null;
@@ -96,6 +102,7 @@ export function craftCategoryForRecipe(recipe, outDef) {
   if (cat === 'kits') return 'Loadouts';
   if (cat === 'ammo') return 'Ammo';
   if (cat === 'consumables') return 'Supplies';
+  if (cat === 'materials') return 'Materials';
   if (cat === 'drones') return 'Drones';
   if (cat === 'keys') return 'Keys';
   return 'Other';

@@ -159,6 +159,7 @@ check('every non-key craftable value === round(0.9 * chain) and never > chain', 
       throw new Error(`Special ${id} must not be craftable`);
     }
     if (d.type === 'key') continue; // keys use locked credit values below
+    if (d.type === 'material' || d.type === 'blueprint') continue; // fixed table / blueprint sell values
     const perUnit = independentChain(id).perUnit;
     assert.ok(perUnit > 0, `${id} chain cost should be > 0, got ${perUnit}`);
     const expected = Math.round(0.9 * perUnit);

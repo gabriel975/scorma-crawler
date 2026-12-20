@@ -1,4 +1,7 @@
-import { applyEconomyFromRecipes, ITEMS } from './items.js';
+import {
+  applyEconomyFromRecipes, ITEMS, registerBlueprints,
+  recipeRequiresBlueprint, recipeIsUnlocked,
+} from './items.js';
 
 // Crafting recipes at the stash workbench. in: { itemId: qty }, out: { id, qty }.
 export const RECIPES = [];
@@ -6,6 +9,8 @@ export const RECIPES = [];
 function r(id, name, inp, outId, outQty, cat) {
   RECIPES.push({ id, name, in: inp, out: { id: outId, qty: outQty }, cat });
 }
+
+export { recipeRequiresBlueprint, recipeIsUnlocked };
 
 // ===================================================================== Supplies / Ammo / Throwables / Tools
 r('r_light', 'Light Rounds ×40', { mat_scrap: 2, mat_powder: 1 }, 'ammo_light', 40, 'Ammo');
@@ -245,6 +250,31 @@ for (const [id, name] of [['echo', 'Rune of Echo'], ['overcharge', 'Rune of Over
 // ===================================================================== Keys (only Hatch is craftable)
 r('r_hatch', 'Hatch Key', { mat_alloy: 2, mat_circuit: 3, mat_crystal: 2 }, 'key_hatch', 1, 'Keys');
 
+// ===================================================================== Materials (tier chains + thematic mixes)
+// No recipes for Common mats or Heart Seed (loot / quest only).
+// Uncommon / Rare / Epic material recipes unlock by default.
+// Legendary materials (Titan Core, Arcane Relic) are Blueprint-gated.
+r('r_mat_powder', 'Blast Powder', { mat_fiber: 2, mat_bone: 1, mat_arcane_dust: 1 }, 'mat_powder', 1, 'Materials');
+r('r_mat_volatile_oil', 'Volatile Oil', { mat_scrap: 2, mat_cloth: 2, mat_fiber: 1 }, 'mat_volatile_oil', 1, 'Materials');
+r('r_mat_med', 'Med-Compound', { mat_cloth: 2, mat_fiber: 2, mat_bone: 1 }, 'mat_med', 1, 'Materials');
+r('r_mat_kevlar', 'Kevlar Weave', { mat_cloth: 4, mat_fiber: 2 }, 'mat_kevlar', 1, 'Materials');
+r('r_mat_std_parts', 'Standard Weapon Parts', { mat_scrap_parts: 2, mat_scrap: 2 }, 'mat_std_parts', 1, 'Materials');
+r('r_mat_rune_stone', 'Rune Stone', { mat_arcane_dust: 3, mat_bone: 1 }, 'mat_rune_stone', 1, 'Materials');
+r('r_mat_circuit', 'Circuit Core', { mat_scrap: 3, mat_scrap_parts: 1 }, 'mat_circuit', 1, 'Materials');
+
+r('r_mat_crystal', 'Mana Crystal', { mat_rune_stone: 2, mat_arcane_dust: 2 }, 'mat_crystal', 1, 'Materials');
+r('r_mat_alloy', 'Reinforced Alloy', { mat_scrap: 3, mat_circuit: 1 }, 'mat_alloy', 1, 'Materials');
+r('r_mat_prec_parts', 'Precision Weapon Parts', { mat_std_parts: 2, mat_circuit: 1, mat_scrap: 1 }, 'mat_prec_parts', 1, 'Materials');
+r('r_mat_servo', 'Micro-Servo', { mat_circuit: 2, mat_alloy: 1 }, 'mat_servo', 1, 'Materials');
+
+r('r_mat_void', 'Void Essence', { mat_crystal: 2, mat_rune_stone: 2, mat_arcane_dust: 2 }, 'mat_void', 1, 'Materials');
+r('r_mat_carbon', 'Carbon Mesh', { mat_kevlar: 2, mat_alloy: 1, mat_fiber: 2 }, 'mat_carbon', 1, 'Materials');
+r('r_mat_master_parts', 'Masterwork Weapon Parts', { mat_prec_parts: 2, mat_alloy: 1, mat_volatile_oil: 1 }, 'mat_master_parts', 1, 'Materials');
+r('r_mat_ai', 'AI Processor', { mat_servo: 2, mat_circuit: 2, mat_crystal: 1 }, 'mat_ai', 1, 'Materials');
+
+r('r_mat_titan', 'Titan Core', { mat_ai: 2, mat_carbon: 1, mat_alloy: 2, mat_master_parts: 1 }, 'mat_titan', 1, 'Materials');
+r('r_mat_relic', 'Arcane Relic', { mat_void: 3, mat_crystal: 2, mat_rune_stone: 2 }, 'mat_relic', 1, 'Materials');
+
 // Validate all recipe outputs exist
 for (const recipe of RECIPES) {
   if (!ITEMS[recipe.out.id]) {
@@ -256,3 +286,24 @@ for (const recipe of RECIPES) {
 }
 
 applyEconomyFromRecipes(RECIPES);
+registerBlueprints(RECIPES);
+
+/** Recipe ids that require a Blueprint unlock. */
+export const BLUEPRINT_GATED_IDS = RECIPES.filter((recipe) => recipeRequiresBlueprint(recipe)).map((recipe) => recipe.id);
+
+/** Grand total of Blueprint-gated recipes (91: 60 Epic + 29 Legendary gear + 2 Legendary mats). */
+export const BLUEPRINT_TOTAL = BLUEPRINT_GATED_IDS.length;
+
+export function countUnlockedBlueprints(unlockedBlueprints = []) {
+  const set = new Set(Array.isArray(unlockedBlueprints) ? unlockedBlueprints : []);
+  let n = 0;
+  for (const id of BLUEPRINT_GATED_IDS) if (set.has(id)) n++;
+  return n;
+}
+
+/** Drop-source hint for locked recipe cards. */
+export function blueprintDropHint(recipe) {
+  const out = ITEMS[recipe?.out?.id];
+  if (out?.tier === 'legendary') return 'Found in vaults, bosses & high-tier containers';
+  return 'Found in raid chests, vaults & bosses';
+}

@@ -302,7 +302,7 @@ check('craftable sell value ≈ 0.9× material chain (never above)', () => {
   let checked = 0;
   for (const r of RECIPES) {
     const out = ITEMS[r.out.id];
-    if (!out || out.dropOnly || out.type === 'key') continue;
+    if (!out || out.dropOnly || out.type === 'key' || out.type === 'material' || out.type === 'blueprint') continue;
     const chain = materialChainCost(r.out.id);
     if (!(chain > 0)) continue;
     const perUnitChain = chain / Math.max(1, r.out.qty || 1);

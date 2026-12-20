@@ -833,11 +833,61 @@ export function materialChainCost(itemId, seen = new Set()) {
   return total;
 }
 
+/** Whether a recipe requires a Blueprint unlock (Epic/Legendary gear; Legendary materials only). Keys never gated. */
+export function recipeRequiresBlueprint(recipe) {
+  const out = ITEMS[recipe?.out?.id];
+  if (!out) return false;
+  if (out.type === 'key') return false;
+  if (out.type === 'material') return out.tier === 'legendary';
+  return out.tier === 'epic' || out.tier === 'legendary';
+}
+
+/** Blueprint item id for a gated recipe. */
+export function blueprintIdForRecipe(recipeId) {
+  return `bp_${recipeId}`;
+}
+
+/**
+ * Register one Blueprint item per Blueprint-gated recipe.
+ * Sell targets at base 50% trader rate: Epic 3,000 / Legendary 7,500 → value 6,000 / 15,000.
+ */
+export function registerBlueprints(recipes) {
+  for (const recipe of recipes) {
+    if (!recipeRequiresBlueprint(recipe)) continue;
+    const out = ITEMS[recipe.out.id];
+    if (!out) continue;
+    const id = blueprintIdForRecipe(recipe.id);
+    if (ITEMS[id]) continue;
+    const legendary = out.tier === 'legendary';
+    def({
+      id,
+      type: 'blueprint',
+      name: `${out.name} Blueprint`,
+      tier: legendary ? 'legendary' : 'epic',
+      icon: legendary ? 'bp_leg' : 'bp',
+      weight: 0.08,
+      value: legendary ? 15000 : 6000,
+      stack: 10,
+      dropOnly: true,
+      recipeId: recipe.id,
+      unlocks: recipe.out.id,
+      desc: `Crafting blueprint for ${out.name}. Extract to your Stash and Learn to unlock the recipe permanently.`,
+    });
+  }
+}
+
+/** Recipe craftable without a Blueprint, or already present in unlockedBlueprints. */
+export function recipeIsUnlocked(recipe, unlockedBlueprints = []) {
+  if (!recipeRequiresBlueprint(recipe)) return true;
+  return Array.isArray(unlockedBlueprints) && unlockedBlueprints.includes(recipe.id);
+}
+
 export function applyEconomyFromRecipes(recipes) {
   registerRecipes(recipes);
   for (const r of recipes) {
     const out = ITEMS[r.out.id];
-    if (!out || out.dropOnly) continue;
+    // Materials keep fixed table values; drop-only / keys handled below.
+    if (!out || out.dropOnly || out.type === 'material' || out.type === 'blueprint') continue;
     const chain = materialChainCost(r.out.id);
     if (chain > 0) {
       // Per-unit craft sell value; recipe may output qty > 1
