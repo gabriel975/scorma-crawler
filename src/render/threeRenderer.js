@@ -72,7 +72,23 @@ export class ThreeRaidRenderer {
     this.lightingRig = new ThreeLightingRig(this.scene, { quality: this.quality.mode });
 
     if (typeof document !== 'undefined' && this.container) {
-      this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.mode !== 'low', powerPreference: 'default' });
+      try {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: this.quality.mode !== 'low',
+          powerPreference: 'default',
+          // Prefer hardware; browsers still fall back to SwiftShader when needed.
+          failIfMajorPerformanceCaveat: false,
+        });
+      } catch (err) {
+        this.ready = false;
+        throw err;
+      }
+      if (!this.renderer?.getContext?.()) {
+        this.renderer?.dispose?.();
+        this.renderer = null;
+        this.ready = false;
+        throw new Error('WebGL context unavailable');
+      }
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap));
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = false;
@@ -100,11 +116,16 @@ export class ThreeRaidRenderer {
       this.headlamp = null;
     }
     if (this.quality.mode === 'standard') {
-      this.ambientLight = new THREE.AmbientLight(0x8e8a9c, 0.55);
-      this.hemiLight = new THREE.HemisphereLight(0xdcd6e8, 0x5c5868, 0.95);
-      this.headlamp = new THREE.PointLight(0xfff1d6, 2.4, 18, 1.5);
+      // Bright enough for school-laptop SwiftShader / software WebGL — avoid pitch-black ceilings.
+      this.ambientLight = new THREE.AmbientLight(0xa8a4b4, 0.85);
+      this.hemiLight = new THREE.HemisphereLight(0xe8e4f0, 0x6a6678, 1.15);
+      this.headlamp = new THREE.PointLight(0xfff1d6, 3.2, 22, 1.35);
       this.headlamp.position.copy(this.camera.position);
       this.scene.add(this.ambientLight, this.hemiLight, this.headlamp);
+    } else {
+      // Low quality: unlit materials still need a bit of ambient so fog doesn't crush contrast.
+      this.ambientLight = new THREE.AmbientLight(0x9a96a6, 0.7);
+      this.scene.add(this.ambientLight);
     }
     this.lightingRig?.update?.({
       cameraPos: this.camera?.position,
@@ -126,11 +147,13 @@ export class ThreeRaidRenderer {
     this.instanceCounts = { floors: 0, walls: 0, ceilings: 0 };
   }
 
-  _makeMaterial(hex) {
+  _makeMaterial(hex, { doubleSide = false, unlit = false } = {}) {
     const color = new THREE.Color(hex);
-    const mat = this.quality.mode === 'low'
-      ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshLambertMaterial({ color });
+    const side = doubleSide ? THREE.DoubleSide : THREE.FrontSide;
+    // Ceilings face downward; use unlit/basic so they stay visible under ambient-only lighting.
+    const mat = (unlit || this.quality.mode === 'low')
+      ? new THREE.MeshBasicMaterial({ color, side })
+      : new THREE.MeshLambertMaterial({ color, side });
     this._disposables.push(mat);
     return mat;
   }
@@ -181,7 +204,12 @@ export class ThreeRaidRenderer {
     if (ceilings.length) {
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.rotateX(Math.PI / 2);
-      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.ceiling), ceilings.length);
+      // Unlit + double-sided so downward-facing ceilings never go pitch black.
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        this._makeMaterial(this.colors.ceiling, { doubleSide: true, unlit: true }),
+        ceilings.length,
+      );
       for (let i = 0; i < ceilings.length; i++) {
         dummy.position.set(ceilings[i].x, CEILING_HEIGHT, ceilings[i].z);
         dummy.rotation.set(0, 0, 0);

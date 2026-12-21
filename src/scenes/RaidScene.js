@@ -14,6 +14,9 @@ import { PhaserRaidRenderer } from '../render/phaserRenderer.js';
 import { ThreeRaidRenderer } from '../render/threeRenderer.js';
 import { buildLive3dSnapshot, weaponViewmodelType } from '../render/live3dBridge.js';
 import { assertRendererContract } from '../render/renderer.js';
+import {
+  aimPointFromYaw, yawFromAim, moveAxesFromLook, normalizeGraphicsMode,
+} from '../render/fpsInput.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
@@ -207,8 +210,15 @@ export default class RaidScene extends Phaser.Scene {
     this.fx = new Effects(this);
     this._threeContainer = null;
     this._onThreeResize = null;
+    this._onThreeClickLock = null;
+    this._graphicsMode = normalizeGraphicsMode(save.data?.settings?.graphicsMode);
     if (cfg.renderer) {
       this.renderer = assertRendererContract(cfg.renderer);
+      this.renderer.init(this);
+    } else if (this._graphicsMode === '2d') {
+      this.renderer = assertRendererContract(new PhaserRaidRenderer(this, {
+        quality: save.data?.settings?.graphicsQuality,
+      }));
       this.renderer.init(this);
     } else {
       try {
@@ -222,16 +232,23 @@ export default class RaidScene extends Phaser.Scene {
           quality: save.data?.settings?.graphicsQuality,
         });
         threeR.init();
+        if (!threeR.ready || !threeR.renderer) {
+          throw new Error('ThreeRaidRenderer failed to initialize WebGL');
+        }
         this.renderer = assertRendererContract(threeR);
         this._threeContainer = container;
         this._onThreeResize = () => {
           threeR.resize(window.innerWidth, window.innerHeight);
         };
         window.addEventListener('resize', this._onThreeResize);
+        document.getElementById('app')?.classList.add('raid-3d');
+        this._setupFpsControls(threeR);
       } catch (err) {
         console.warn('3D renderer unavailable, falling back to Phaser', err);
+        this._teardownFpsControls();
         this._threeContainer?.remove?.();
         this._threeContainer = null;
+        document.getElementById('app')?.classList.remove('raid-3d');
         this.renderer = assertRendererContract(new PhaserRaidRenderer(this, {
           quality: save.data?.settings?.graphicsQuality,
         }));
@@ -2594,12 +2611,50 @@ export default class RaidScene extends Phaser.Scene {
     this.cleanupTemp();
   }
 
+  /** Wire pointer-lock mouse-look for live 3D raids. */
+  _setupFpsControls(threeR) {
+    if (!threeR?.controls) return;
+    const lockEl = threeR.renderer?.domElement || this.game?.canvas || document.body;
+    // Seed yaw from whatever aim the player currently has (usually 0 at spawn).
+    if (this.me) threeR.controls.yaw = yawFromAim(this.me.aim || 0);
+    threeR.controls.attachPointerLock(lockEl, {
+      isOverlayOpen: () => this.isRaidUiBlocking() || !!this.finished || !!this.me?.dead || !!this.me?.extracted || !!this.spectating,
+      onLockChange: (locked) => {
+        if (!locked) this.blockCombatInput();
+      },
+    });
+    this._onThreeClickLock = (e) => {
+      if (this.renderer?.id !== 'three') return;
+      if (this.isRaidUiBlocking() || this.finished || this.me?.dead || this.me?.extracted) return;
+      // Don't steal clicks from HUD / inventory / pause buttons.
+      if (e?.target?.closest?.('#ui')) return;
+      this.renderer.controls?.requestPointerLock?.();
+    };
+    window.addEventListener('pointerdown', this._onThreeClickLock, true);
+  }
+
+  _teardownFpsControls() {
+    if (this._onThreeClickLock) {
+      window.removeEventListener('pointerdown', this._onThreeClickLock, true);
+      this._onThreeClickLock = null;
+    }
+    try {
+      this.renderer?.controls?.releasePointerLock?.();
+      this.renderer?.controls?.detachPointerLock?.();
+    } catch (_) { /* ignore */ }
+    document.getElementById('app')?.classList.remove('raid-3d');
+  }
+
   /** Sync live entity, telegraph, light, fog, viewmodel, and camera state to ThreeRaidRenderer. */
   sync3dRenderer(dt = 0, deltaMs = 16.6) {
     const r = this.renderer;
     if (!r || r.id !== 'three' || !r.ready) return;
     const me = this.me;
     if (!me) return;
+    // Drop pointer lock whenever a UI overlay is open.
+    if (r.controls?.locked && this.isRaidUiBlocking()) {
+      r.controls.releasePointerLock();
+    }
     const w = me.weapon?.();
     const vmType = weaponViewmodelType(w ? ITEMS[w.id] : null);
     if (r.viewmodelType !== vmType) {
@@ -2612,12 +2667,17 @@ export default class RaidScene extends Phaser.Scene {
       mods: this.mods,
       inMiasma: !!me.inMiasma,
     });
-    const yaw = -(me.aim || 0) - Math.PI / 2;
+    const yaw = r.controls?.yaw ?? yawFromAim(me.aim || 0);
+    const pitch = r.controls?.pitch ?? 0;
+    const bob = r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 };
     r.updateCamera({
       x: me.x,
       y: me.y,
       yaw,
-      pitch: r.controls?.pitch ?? 0,
+      pitch,
+      bobX: bob.x,
+      bobY: bob.y,
+      reloadT: me.reloadProgress?.() || 0,
       dt,
       dtMs: deltaMs,
     });
@@ -2764,6 +2824,29 @@ export default class RaidScene extends Phaser.Scene {
       world.y = this.autoAim.y;
     }
     if (DEBUG && this.autoFire) input.fire = true;
+
+    // Live 3D: camera-relative WASD + mouse-look aim (pointer-lock yaw/pitch).
+    if (this.renderer?.id === 'three' && this.renderer.controls && !(DEBUG && this.autoPath)) {
+      const ctrl = this.renderer.controls;
+      const keys = {
+        forward: down('up'),
+        back: down('down'),
+        left: down('left'),
+        right: down('right'),
+      };
+      const move = moveAxesFromLook(ctrl.moveVectorFromKeys(keys));
+      input.mx = move.mx;
+      input.my = move.my;
+      if (!(DEBUG && this.autoAim)) {
+        const ap = aimPointFromYaw(this.me.x, this.me.y, ctrl.yaw, 160);
+        input.aimX = ap.aimX;
+        input.aimY = ap.aimY;
+        world.x = ap.aimX;
+        world.y = ap.aimY;
+        this.me.aim = ap.aim;
+      }
+    }
+
     this.me.aimPointX = world.x;
     this.me.aimPointY = world.y;
     this.prevLeft = left;
@@ -4380,6 +4463,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
+    this._teardownFpsControls();
     if (this._onThreeResize) {
       window.removeEventListener('resize', this._onThreeResize);
       this._onThreeResize = null;
@@ -4390,6 +4474,7 @@ export default class RaidScene extends Phaser.Scene {
       this._threeContainer.remove();
       this._threeContainer = null;
     }
+    document.getElementById('app')?.classList.remove('raid-3d');
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.hud?.destroy();
