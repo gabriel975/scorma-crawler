@@ -1753,6 +1753,41 @@ class StashScreen {
     main.appendChild(h('h2', 'Trader · Buy'));
     main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Select an item to buy.'));
 
+    // Free Loadout (kit_basic) trade-in -> any Common loadout
+    const commonKits = Object.values(ITEMS).filter((x) => x.type === 'kit' && x.tier === 'common' && x.id !== 'kit_basic');
+    const freeKitCount = (this.d.stash || []).filter((i) => i?.id === 'kit_basic').reduce((a, b) => a + (b.qty || 1), 0);
+    if (commonKits.length) {
+      main.appendChild(h('h3.mt', `Trade Free Loadout (${freeKitCount} in stash)`));
+      main.appendChild(h('div.tiny.muted', 'Trade 1× Free Loadout for any Common loadout.'));
+      const tradeList = h('div.list');
+      for (const kDef of commonKits) {
+        const tradeBtn = h('button.btn.small', {
+          type: 'button',
+          disabled: freeKitCount < 1,
+          onClick: (e) => {
+            e.stopPropagation();
+            const idx = (this.d.stash || []).findIndex((i) => i?.id === 'kit_basic');
+            if (idx < 0) { toast('Need a Free Loadout in stash'); return; }
+            const entry = this.d.stash[idx];
+            if ((entry.qty || 1) > 1) entry.qty -= 1;
+            else this.d.stash.splice(idx, 1);
+            this.d.stash.push(makeItem(kDef.id, 1));
+            sfx.play('buy');
+            save.commit();
+            toast(`Traded Free Loadout for ${kDef.name}`);
+            this.render();
+          },
+        }, 'Trade');
+        tradeList.appendChild(h('div.list-item',
+          h('img', { src: iconUrl(kDef.icon, 2) }),
+          h('span.n',
+            h('span', { style: { color: tierColor(kDef) } }, kDef.name),
+            h('div.tiny.muted', kDef.desc || 'Common loadout')),
+          tradeBtn));
+      }
+      main.appendChild(tradeList);
+    }
+
     const bySection = Object.fromEntries(TRADER_SECTIONS.map((s) => [s.id, []]));
     const indexByRow = new Map();
     for (let i = 0; i < stock.length; i++) {
