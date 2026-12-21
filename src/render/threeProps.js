@@ -123,6 +123,19 @@ export class ThreePropLayer {
     this.doors = new Map();
     this.containers = new Map();
     this.extracts = new Map();
+    this.obstacles = new Map();
+
+    // Solid obstacle geometries & materials (barrel, pillar, lamp_post)
+    this._barrelBodyGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.68, 10);
+    this._barrelBandGeo = new THREE.CylinderGeometry(0.295, 0.295, 0.08, 10);
+    this._barrelMat = new THREE.MeshLambertMaterial({ color: 0x7c4f2d });
+    this._ironMat = new THREE.MeshLambertMaterial({ color: 0x2c3038 });
+    this._pillarColGeo = new THREE.CylinderGeometry(0.28, 0.32, WALL_HEIGHT, 8);
+    this._pillarCapGeo = new THREE.BoxGeometry(0.76, 0.18, 0.76);
+    this._pillarMat = new THREE.MeshLambertMaterial({ color: 0x626068 });
+    this._lampPoleGeo = new THREE.CylinderGeometry(0.06, 0.08, 1.85, 8);
+    this._lampHeadGeo = new THREE.OctahedronGeometry(0.2, 0);
+    this._lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
 
     // Door geometries & materials
     this._doorSlabGeo = new THREE.BoxGeometry(0.92, 1.9, 0.14);
@@ -195,7 +208,36 @@ export class ThreePropLayer {
     return g;
   }
 
-  sync(doors = [], props = [], time = 0) {
+  _buildObstacle(kind) {
+    const g = new THREE.Group();
+    if (kind === 'barrel') {
+      const body = new THREE.Mesh(this._barrelBodyGeo, this._barrelMat);
+      body.position.y = 0.34;
+      const top = new THREE.Mesh(this._barrelBandGeo, this._ironMat);
+      top.position.y = 0.56;
+      const bot = new THREE.Mesh(this._barrelBandGeo, this._ironMat);
+      bot.position.y = 0.14;
+      g.add(body, top, bot);
+    } else if (kind === 'lamp_post') {
+      const pole = new THREE.Mesh(this._lampPoleGeo, this._ironMat);
+      pole.position.y = 0.925;
+      const head = new THREE.Mesh(this._lampHeadGeo, this._lampGlowMat);
+      head.position.y = 1.92;
+      g.add(pole, head);
+    } else {
+      // pillar
+      const col = new THREE.Mesh(this._pillarColGeo, this._pillarMat);
+      col.position.y = WALL_HEIGHT / 2;
+      const base = new THREE.Mesh(this._pillarCapGeo, this._pillarMat);
+      base.position.y = 0.09;
+      const cap = new THREE.Mesh(this._pillarCapGeo, this._pillarMat);
+      cap.position.y = WALL_HEIGHT - 0.09;
+      g.add(col, base, cap);
+    }
+    return g;
+  }
+
+  sync(doors = [], props = [], time = 0, obstacles = []) {
     if (this.disposed) return;
 
     const seenDoors = new Set();
@@ -294,6 +336,29 @@ export class ThreePropLayer {
         this.extracts.delete(k);
       }
     }
+
+    const seenObs = new Set();
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (!o) continue;
+      const key = String(o.id ?? i);
+      seenObs.add(key);
+      let g = this.obstacles.get(key);
+      if (!g) {
+        g = this._buildObstacle(o.kind);
+        g.name = `obs3d:${key}`;
+        this.group.add(g);
+        this.obstacles.set(key, g);
+      }
+      const pos = worldToXZ(o.x, o.y, 0);
+      g.position.set(pos.x, 0, pos.z);
+    }
+    for (const [k, g] of this.obstacles.entries()) {
+      if (!seenObs.has(k)) {
+        this.group.remove(g);
+        this.obstacles.delete(k);
+      }
+    }
   }
 
   dispose() {
@@ -302,9 +367,21 @@ export class ThreePropLayer {
     for (const g of this.doors.values()) this.group.remove(g);
     for (const g of this.containers.values()) this.group.remove(g);
     for (const g of this.extracts.values()) this.group.remove(g);
+    for (const g of this.obstacles.values()) this.group.remove(g);
     this.doors.clear();
     this.containers.clear();
     this.extracts.clear();
+    this.obstacles.clear();
+    this._barrelBodyGeo.dispose();
+    this._barrelBandGeo.dispose();
+    this._barrelMat.dispose();
+    this._ironMat.dispose();
+    this._pillarColGeo.dispose();
+    this._pillarCapGeo.dispose();
+    this._pillarMat.dispose();
+    this._lampPoleGeo.dispose();
+    this._lampHeadGeo.dispose();
+    this._lampGlowMat.dispose();
     this._doorSlabGeo.dispose();
     this._doorFrameGeo.dispose();
     this._doorMat.dispose();
