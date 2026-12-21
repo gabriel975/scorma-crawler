@@ -89,19 +89,19 @@ export function shieldFitsLoadout(shieldItem, kit) {
   return tier <= max;
 }
 
-/** Free Loadout loaner gear issued at raid load-in (not while in the hub). */
+/** Free Loadout gear issued at raid load-in (kept on extract, stackable, sellable). */
 export function equipFreeLoadoutLoaners(inv) {
   for (const s of EQUIP_SLOTS) inv.eq[s] = null;
   inv.bag = [];
-  inv.eq.weapon1 = makeItem('gun_scrap_smg', 1, { loaner: true });
-  inv.eq.kit = makeItem('kit_basic', 1, { loaner: true });
-  const freeShield = makeItem('shield_core_0', 1, { loaner: true });
+  inv.eq.weapon1 = makeItem('gun_scrap_smg', 1);
+  inv.eq.kit = makeItem('kit_basic', 1);
+  const freeShield = makeItem('shield_core_0', 1);
   freeShield.charge = ITEMS.shield_core_0.capacity;
   inv.eq.shield = freeShield;
   inv.ensureBagSlots();
-  inv.add(makeItem('ammo_light', 36, { loaner: true }));
-  inv.eq.quick1 = makeItem('c_bandage', 2, { loaner: true });
-  inv.add(makeItem('c_flare', 1, { loaner: true }));
+  inv.add(makeItem('ammo_light', 36));
+  inv.eq.quick1 = makeItem('c_bandage', 2);
+  inv.add(makeItem('c_flare', 1));
   return inv;
 }
 
