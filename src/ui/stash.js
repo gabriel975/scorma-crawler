@@ -1896,7 +1896,7 @@ class StashScreen {
 
   sellRate() {
     const st = computeStats(this.d, this.inv);
-    return st.sellPriceBonus != null ? st.sellPriceBonus : 0.5;
+    return st.sellPriceBonus != null ? st.sellPriceBonus : 1;
   }
 
   sell(item, qty) {

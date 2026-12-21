@@ -251,7 +251,7 @@ assert.ok(Math.abs(st.ammoWeight - NODES.tech_ammo_weight_1.stats.ammoWeight) < 
 assert.ok(Math.abs(st.critMul - 1.65) < 1e-9);
 assert.ok(Math.abs(st.castMoveSpeed - 0.55) < 1e-9);
 assert.ok(Math.abs(st.reviveHpBonus - 0.4) < 1e-9);
-assert.ok(Math.abs(st.sellPriceBonus - 0.5) < 1e-9);
+assert.ok(Math.abs(st.sellPriceBonus - 1.0) < 1e-9);
 for (const key of [
   'critMul', 'fireRateMul', 'recoilMul', 'magBonus', 'gunNoiseMul', 'armorPierceBonus',
   'gunRangeMul', 'projSpeedMul', 'knockbackMul', 'chargeTimeMul', 'breachNoiseMul',

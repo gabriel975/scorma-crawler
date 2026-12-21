@@ -214,8 +214,8 @@ export function ensureGameplayStats(s) {
   addMul('turretAmmoMul', 'turretAmmo');
   addMul('droneEffMul', 'droneEff');
   addMul('reactiveShockMul', 'reactiveShock');
-  if (s.sellPriceBonus == null) s.sellPriceBonus = 0.5 + (s.sellPrice || 0);
-  if (s.sellPriceMul == null) s.sellPriceMul = (s.sellPriceBonus || 0.5) / 0.5;
+  if (s.sellPriceBonus == null) s.sellPriceBonus = 1 + (s.sellPrice || 0);
+  if (s.sellPriceMul == null) s.sellPriceMul = s.sellPriceBonus || 1;
   if (s.healUseSpeed == null) s.healUseSpeed = 1;
   if (s.magBonus == null) s.magBonus = s.magSize || s.magazine || 0;
   if (s.magSize == null) s.magSize = s.magBonus || 0;
