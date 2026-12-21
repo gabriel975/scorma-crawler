@@ -11,6 +11,8 @@ import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
 import { Effects } from '../systems/effects.js';
 import { PhaserRaidRenderer } from '../render/phaserRenderer.js';
+import { ThreeRaidRenderer } from '../render/threeRenderer.js';
+import { buildLive3dSnapshot, weaponViewmodelType } from '../render/live3dBridge.js';
 import { assertRendererContract } from '../render/renderer.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
@@ -203,9 +205,43 @@ export default class RaidScene extends Phaser.Scene {
     this.pendingTake = new Set();
     this.cameras.main.setBackgroundColor(this.biome.palette.bg);
     this.fx = new Effects(this);
+    this._threeContainer = null;
+    this._onThreeResize = null;
+    if (cfg.renderer) {
+      this.renderer = assertRendererContract(cfg.renderer);
+      this.renderer.init(this);
+    } else {
+      try {
+        const container = document.createElement('div');
+        container.id = 'game-3d';
+        container.className = 'game-3d-layer';
+        const gameRoot = document.getElementById('game') || document.body;
+        gameRoot.appendChild(container);
+        const threeR = new ThreeRaidRenderer({
+          container,
+          quality: save.data?.settings?.graphicsQuality,
+        });
+        threeR.init();
+        this.renderer = assertRendererContract(threeR);
+        this._threeContainer = container;
+        this._onThreeResize = () => {
+          threeR.resize(window.innerWidth, window.innerHeight);
+        };
+        window.addEventListener('resize', this._onThreeResize);
+      } catch (err) {
+        console.warn('3D renderer unavailable, falling back to Phaser', err);
+        this._threeContainer?.remove?.();
+        this._threeContainer = null;
+        this.renderer = assertRendererContract(new PhaserRaidRenderer(this, {
+          quality: save.data?.settings?.graphicsQuality,
+        }));
+        this.renderer.init(this);
+      }
+    }
 
     this.buildMap();
     this.buildProps();
+    this.renderer.buildWorld(this.level, this.biome);
     this.buildVision();
     this.buildPlayers();
     this.buildEnemies();
@@ -2545,6 +2581,7 @@ export default class RaidScene extends Phaser.Scene {
     this.updateCamera(dt);
     this.updateVision();
     this.updateVisibility();
+    this.sync3dRenderer(dt, delta);
     this.drawBars();
     this.objectiveText = questHudText(this.quest) || '';
     this.hud.update(me, this);
@@ -2555,6 +2592,35 @@ export default class RaidScene extends Phaser.Scene {
       this.drawMiasma();
     }
     this.cleanupTemp();
+  }
+
+  /** Sync live entity, telegraph, light, fog, viewmodel, and camera state to ThreeRaidRenderer. */
+  sync3dRenderer(dt = 0, deltaMs = 16.6) {
+    const r = this.renderer;
+    if (!r || r.id !== 'three' || !r.ready) return;
+    const me = this.me;
+    if (!me) return;
+    const w = me.weapon?.();
+    const vmType = weaponViewmodelType(w ? ITEMS[w.id] : null);
+    if (r.viewmodelType !== vmType) {
+      r.setWeaponViewmodel(vmType, { element: w ? ITEMS[w.id]?.element : undefined });
+    }
+    const snap = buildLive3dSnapshot(this);
+    r.syncEntities(snap, {
+      dt,
+      time: this.time_,
+      mods: this.mods,
+      inMiasma: !!me.inMiasma,
+    });
+    const yaw = -(me.aim || 0) - Math.PI / 2;
+    r.updateCamera({
+      x: me.x,
+      y: me.y,
+      yaw,
+      pitch: r.controls?.pitch ?? 0,
+      dt,
+      dtMs: deltaMs,
+    });
   }
 
   /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */
@@ -4314,8 +4380,16 @@ export default class RaidScene extends Phaser.Scene {
     }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
+    if (this._onThreeResize) {
+      window.removeEventListener('resize', this._onThreeResize);
+      this._onThreeResize = null;
+    }
     this.renderer?.dispose?.();
     this.renderer = null;
+    if (this._threeContainer) {
+      this._threeContainer.remove();
+      this._threeContainer = null;
+    }
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.hud?.destroy();
