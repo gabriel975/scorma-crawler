@@ -125,6 +125,13 @@ export function buildLive3dSnapshot(scene) {
       telegraphs.push(tg);
     }
   }
+  if (Array.isArray(scene._activeTelegraphs)) {
+    for (const tg of scene._activeTelegraphs) {
+      if (tg && (tg.until == null || tg.until > now)) {
+        telegraphs.push(tg);
+      }
+    }
+  }
 
   return { enemies, remotePlayers, pickups, doors, props, projectiles, lights, telegraphs };
 }

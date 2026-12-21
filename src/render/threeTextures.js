@@ -89,3 +89,165 @@ export function createTileTexture(kind, colors = {}) {
   tex.needsUpdate = true;
   return tex;
 }
+
+function makeSpriteCanvas(drawFn) {
+  const size = 16;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, size, size);
+  drawFn(ctx);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawHumanoid(ctx, body, accent, eye = '#fff3b0') {
+  // Head
+  ctx.fillStyle = body;
+  ctx.fillRect(5, 2, 6, 5);
+  ctx.fillStyle = accent;
+  ctx.fillRect(5, 1, 6, 1);
+  // Eyes
+  ctx.fillStyle = eye;
+  ctx.fillRect(6, 4, 1, 1);
+  ctx.fillRect(9, 4, 1, 1);
+  // Torso
+  ctx.fillStyle = body;
+  ctx.fillRect(4, 7, 8, 5);
+  ctx.fillStyle = accent;
+  ctx.fillRect(6, 8, 4, 2);
+  // Arms & legs
+  ctx.fillStyle = shadeHex(body, -28);
+  ctx.fillRect(2, 7, 2, 4);
+  ctx.fillRect(12, 7, 2, 4);
+  ctx.fillRect(5, 12, 2, 3);
+  ctx.fillRect(9, 12, 2, 3);
+}
+
+function drawBoss(ctx, coreExposed) {
+  // Broad horned silhouette
+  ctx.fillStyle = '#6c162e';
+  ctx.fillRect(2, 3, 12, 10);
+  ctx.fillStyle = '#9c2240';
+  ctx.fillRect(3, 4, 10, 8);
+  // Horns
+  ctx.fillStyle = '#e0c097';
+  ctx.fillRect(1, 1, 2, 3);
+  ctx.fillRect(13, 1, 2, 3);
+  // Glowing eyes
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(4, 5, 2, 2);
+  ctx.fillRect(10, 5, 2, 2);
+  // Core chest plate
+  ctx.fillStyle = coreExposed ? '#ff5c77' : '#3a0c18';
+  ctx.fillRect(6, 8, 4, 3);
+  if (coreExposed) {
+    ctx.fillStyle = '#fff0f3';
+    ctx.fillRect(7, 9, 2, 1);
+  }
+  // Base legs
+  ctx.fillStyle = '#480d1e';
+  ctx.fillRect(3, 13, 4, 2);
+  ctx.fillRect(9, 13, 4, 2);
+}
+
+/**
+ * Create a cached `textureFactory(kind, item)` for `ThreeEntityLayer`.
+ * Uses `THREE.NearestFilter` pixel-art sprites and returns null safely in Node.
+ */
+export function createEntityTextureFactory() {
+  const cache = new Map();
+  return (kind, item) => {
+    if (typeof document === 'undefined') return null;
+    let key = 'prop';
+    if (kind === 'enemies') {
+      if (item?.isBoss || item?.boss) key = item?.coreExposed ? 'boss_core' : 'boss';
+      else if (item?.isElite || item?.elite) key = 'elite';
+      else key = 'enemy';
+    } else if (kind === 'remotePlayers') {
+      key = 'player';
+    } else if (kind === 'pickups') {
+      key = item?.credits ? 'pickup_credits' : 'pickup_item';
+    } else if (kind === 'doors') {
+      key = 'door';
+    } else if (kind === 'props') {
+      if (item?.kind === 'extract') key = item?.color === 0x58c45e ? 'extract_active' : 'extract';
+      else if (item?.kind === 'vault' || item?.kind === 'armory' || item?.kind === 'arcane') key = 'container_rare';
+      else key = 'container';
+    }
+
+    if (cache.has(key)) return cache.get(key);
+
+    let tex = null;
+    if (key === 'enemy') tex = makeSpriteCanvas((ctx) => drawHumanoid(ctx, '#c94040', '#8f2626'));
+    else if (key === 'elite') tex = makeSpriteCanvas((ctx) => drawHumanoid(ctx, '#e6b83c', '#8c5e14', '#ffffff'));
+    else if (key === 'boss') tex = makeSpriteCanvas((ctx) => drawBoss(ctx, false));
+    else if (key === 'boss_core') tex = makeSpriteCanvas((ctx) => drawBoss(ctx, true));
+    else if (key === 'player') tex = makeSpriteCanvas((ctx) => drawHumanoid(ctx, '#4db8cc', '#277080', '#ffffff'));
+    else if (key === 'pickup_credits') {
+      tex = makeSpriteCanvas((ctx) => {
+        ctx.fillStyle = '#e0a82e';
+        ctx.fillRect(4, 4, 8, 8);
+        ctx.fillStyle = '#ffe07a';
+        ctx.fillRect(5, 5, 6, 6);
+        ctx.fillStyle = '#b07814';
+        ctx.fillRect(7, 6, 2, 4);
+      });
+    } else if (key === 'pickup_item') {
+      tex = makeSpriteCanvas((ctx) => {
+        ctx.fillStyle = '#47a86b';
+        ctx.fillRect(4, 5, 8, 7);
+        ctx.fillStyle = '#80ed99';
+        ctx.fillRect(5, 6, 6, 5);
+        ctx.fillStyle = '#c8f7d6';
+        ctx.fillRect(6, 7, 2, 2);
+      });
+    } else if (key === 'door') {
+      tex = makeSpriteCanvas((ctx) => {
+        ctx.fillStyle = '#5c4033';
+        ctx.fillRect(1, 0, 14, 16);
+        ctx.fillStyle = '#8d6e63';
+        ctx.fillRect(3, 2, 10, 12);
+        ctx.fillStyle = '#402c22';
+        ctx.fillRect(4, 3, 8, 4);
+        ctx.fillRect(4, 9, 8, 4);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(11, 8, 1, 2);
+      });
+    } else if (key === 'container' || key === 'container_rare') {
+      const rare = key === 'container_rare';
+      tex = makeSpriteCanvas((ctx) => {
+        ctx.fillStyle = rare ? '#8f6b18' : '#58585e';
+        ctx.fillRect(2, 5, 12, 9);
+        ctx.fillStyle = rare ? '#e0b844' : '#94949c';
+        ctx.fillRect(3, 6, 10, 7);
+        ctx.fillStyle = '#2e2e32';
+        ctx.fillRect(2, 8, 12, 1);
+        ctx.fillStyle = rare ? '#fff2a6' : '#d8d8de';
+        ctx.fillRect(7, 7, 2, 3);
+      });
+    } else if (key === 'extract' || key === 'extract_active') {
+      const active = key === 'extract_active';
+      tex = makeSpriteCanvas((ctx) => {
+        ctx.fillStyle = active ? '#2d8a34' : '#2a5f9e';
+        ctx.fillRect(2, 2, 12, 12);
+        ctx.fillStyle = active ? '#66e06e' : '#5caeff';
+        ctx.fillRect(4, 4, 8, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(7, 5, 2, 6);
+        ctx.fillRect(5, 7, 6, 2);
+      });
+    }
+
+    cache.set(key, tex);
+    return tex;
+  };
+}
+
