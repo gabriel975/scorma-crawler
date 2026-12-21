@@ -95,6 +95,112 @@ export function createTileTexture(kind, colors = {}) {
   return tex;
 }
 
+/**
+ * Create a procedural grayscale PBR bump map (`CanvasTexture`) for `floor`, `wall`, or `ceiling`.
+ * Mortar/seams are dark (recessed), stone faces are bright (raised). Safe no-op in Node.
+ */
+export function createTileBumpMap(kind) {
+  if (typeof document === 'undefined') return null;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#c8c8c8';
+  ctx.fillRect(0, 0, size, size);
+
+  if (kind === 'wall') {
+    ctx.fillStyle = '#383838';
+    ctx.fillRect(0, 0, size, 4);
+    ctx.fillRect(0, 32, size, 4);
+    ctx.fillRect(0, 60, size, 4);
+    ctx.fillRect(28, 4, 4, 28);
+    ctx.fillRect(60, 4, 4, 28);
+    ctx.fillRect(12, 36, 4, 24);
+    ctx.fillRect(44, 36, 4, 24);
+    // Raised bevel highlights
+    ctx.fillStyle = '#ececec';
+    ctx.fillRect(2, 5, 24, 3);
+    ctx.fillRect(34, 5, 24, 3);
+    ctx.fillRect(18, 37, 24, 3);
+  } else if (kind === 'floor') {
+    ctx.fillStyle = '#404040';
+    ctx.fillRect(0, 0, size, 3);
+    ctx.fillRect(0, 0, 3, size);
+    ctx.fillRect(31, 0, 2, size);
+    ctx.fillRect(0, 31, size, 2);
+    ctx.fillStyle = '#e0e0e0';
+    ctx.fillRect(5, 5, 22, 22);
+    ctx.fillRect(36, 36, 22, 22);
+  } else {
+    ctx.fillStyle = '#484848';
+    ctx.fillRect(0, 0, size, 4);
+    ctx.fillRect(0, 32, size, 4);
+    ctx.fillRect(0, 0, 4, size);
+  }
+
+  // Subtle surface grit
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  for (let i = 0; i < 64; i++) {
+    const x = (i * 19 + 7) % size;
+    const y = (i * 31 + 11) % size;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  if (kind === 'wall') {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 2);
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Create a procedural grayscale PBR roughness map (`CanvasTexture`).
+ * Lighter values = rougher/matte; darker values = slightly smoother/damp highlights.
+ */
+export function createTileRoughnessMap(kind) {
+  if (typeof document === 'undefined') return null;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = kind === 'floor' ? '#b8b8b8' : kind === 'wall' ? '#d4d4d4' : '#e6e6e6';
+  ctx.fillRect(0, 0, size, size);
+
+  if (kind === 'floor') {
+    // Slightly smoother damp patches on flagstones
+    ctx.fillStyle = '#787878';
+    ctx.fillRect(8, 10, 18, 14);
+    ctx.fillRect(38, 36, 16, 18);
+  } else if (kind === 'wall') {
+    // Rougher mortar lines
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fillRect(0, 0, size, 4);
+    ctx.fillRect(0, 32, size, 4);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  if (kind === 'wall') {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 2);
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function applyPixelOutline(ctx, size, outlineColor = '#14121a') {
   const img = ctx.getImageData(0, 0, size, size);
   const data = img.data;

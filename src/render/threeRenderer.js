@@ -20,7 +20,12 @@ import { ThreeEntityLayer } from './threeEntities.js';
 import { updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
 import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
-import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
+import {
+  createTileTexture,
+  createTileBumpMap,
+  createTileRoughnessMap,
+  createEntityTextureFactory,
+} from './threeTextures.js';
 import { ThreeOverlay } from './threeOverlay.js';
 import { populateBiomePropMeshes, ThreePropLayer } from './threeProps.js';
 import { ThreeEnemyModelLayer, ThreeRemotePlayerLayer } from './threeModels.js';
@@ -108,6 +113,8 @@ export class ThreeRaidRenderer {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap));
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = false;
+      this.renderer.toneMapping = this.quality.mode === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.15;
       this.renderer.domElement.className = 'three-canvas';
       this.container.appendChild(this.renderer.domElement);
     }
@@ -169,16 +176,27 @@ export class ThreeRaidRenderer {
     this.instanceCounts = { floors: 0, walls: 0, ceilings: 0 };
   }
 
-  _makeMaterial(hex, { doubleSide = false, unlit = false, map = null } = {}) {
+  _makeMaterial(hex, { doubleSide = false, unlit = false, map = null, bumpMap = null, roughnessMap = null, bumpScale = 0.04, roughness = 0.85, metalness = 0.08 } = {}) {
     const color = new THREE.Color(map ? '#ffffff' : hex);
     const side = doubleSide ? THREE.DoubleSide : THREE.FrontSide;
-    // Ceilings face downward; use unlit/basic so they stay visible under ambient-only lighting.
+    const isLow = this.quality.mode === 'low';
     const params = map ? { color, side, map } : { color, side };
-    const mat = (unlit || this.quality.mode === 'low')
-      ? new THREE.MeshBasicMaterial(params)
-      : new THREE.MeshLambertMaterial(params);
+    let mat;
+    if (unlit || isLow) {
+      mat = new THREE.MeshBasicMaterial(params);
+    } else {
+      mat = new THREE.MeshStandardMaterial({
+        ...params,
+        roughness,
+        metalness,
+        ...(bumpMap ? { bumpMap, bumpScale } : {}),
+        ...(roughnessMap ? { roughnessMap } : {}),
+      });
+    }
     this._disposables.push(mat);
     if (map) this._disposables.push(map);
+    if (bumpMap) this._disposables.push(bumpMap);
+    if (roughnessMap) this._disposables.push(roughnessMap);
     return mat;
   }
 
@@ -195,12 +213,19 @@ export class ThreeRaidRenderer {
 
     const { floors, walls, ceilings } = buildWorldInstances(level);
     const dummy = new THREE.Object3D();
+    const isHigh = this.quality.mode !== 'low';
 
     if (floors.length) {
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.rotateX(-Math.PI / 2);
       const map = createTileTexture('floor', this.colors);
-      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.floor, { map }), floors.length);
+      const bumpMap = isHigh ? createTileBumpMap('floor') : null;
+      const roughnessMap = isHigh ? createTileRoughnessMap('floor') : null;
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        this._makeMaterial(this.colors.floor, { map, bumpMap, roughnessMap, bumpScale: 0.035, roughness: 0.78, metalness: 0.06 }),
+        floors.length,
+      );
       for (let i = 0; i < floors.length; i++) {
         dummy.position.set(floors[i].x, 0, floors[i].z);
         dummy.rotation.set(0, 0, 0);
@@ -215,7 +240,13 @@ export class ThreeRaidRenderer {
     if (walls.length) {
       const geo = new THREE.BoxGeometry(1, WALL_HEIGHT, 1);
       const map = createTileTexture('wall', this.colors);
-      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.wall, { map }), walls.length);
+      const bumpMap = isHigh ? createTileBumpMap('wall') : null;
+      const roughnessMap = isHigh ? createTileRoughnessMap('wall') : null;
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        this._makeMaterial(this.colors.wall, { map, bumpMap, roughnessMap, bumpScale: 0.055, roughness: 0.88, metalness: 0.05 }),
+        walls.length,
+      );
       for (let i = 0; i < walls.length; i++) {
         dummy.position.set(walls[i].x, WALL_HEIGHT / 2, walls[i].z);
         dummy.rotation.set(0, 0, 0);
