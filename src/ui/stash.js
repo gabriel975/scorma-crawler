@@ -2947,25 +2947,20 @@ class StashScreen {
     const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
     const mapName = map?.name || this.biome;
 
-    // Guests see a read-only difficulty pill; host / solo configure difficulty inside Select Map.
-    if (this.biome !== 'training' && net && !net.isHost) {
-      const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
-      col.appendChild(h('div.small.muted.lobby-diff-pill', formatRaidModsLabel(preview)));
-    }
-
-    if (!net || net.isHost) {
-      const mapBtn = btn('', () => {
+    const canPickMap = !net || net.isHost;
+    const mapBtn = canPickMap
+      ? btn('', () => {
         sfx.play('ui');
         this.mapSelectOpen = true;
         this.render();
-      }, 'big lobby-action-mid');
-      mapBtn.appendChild(h('div', `Select Map · ${mapName}`));
-      if (this.biome !== 'training') {
-        const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
-        mapBtn.appendChild(h('div.tiny.muted.lobby-map-sub', formatRaidModsLabel(preview)));
-      }
-      col.appendChild(mapBtn);
+      }, 'big lobby-action-mid')
+      : h('button.big.lobby-action-mid', { type: 'button', disabled: true, title: 'Only the host can change the map' });
+    mapBtn.appendChild(h('div', canPickMap ? `Select Map · ${mapName}` : `Map · ${mapName}`));
+    if (this.biome !== 'training') {
+      const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+      mapBtn.appendChild(h('div.tiny.muted.lobby-map-sub', formatRaidModsLabel(preview)));
     }
+    col.appendChild(mapBtn);
 
     const meReady = !!net?.me()?.ready;
     if (net && meReady) {
