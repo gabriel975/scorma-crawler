@@ -22,11 +22,12 @@ export class Hud {
     root.appendChild(this.miasmaFx);
 
     // bottom-left bars
+    this.weightEl = h('div.weight');
     this.hpBar = bar('hp');
     this.shieldBar = bar('shield thin');
     this.stamBar = bar('stam thin');
     this.manaBar = bar('mana thin');
-    root.appendChild(h('div.hud-bl', this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
+    root.appendChild(h('div.hud-bl', this.weightEl, this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
 
     // bottom-right: weapon row, then crowbar + quick-use grouped together (stays on-screen)
     this.weaponBox = h('div.weapon-box.primary');
@@ -35,12 +36,10 @@ export class Hud {
     this.meleeIcon = h('div.melee-icon');
     this.quickRow = h('div.hud-quick');
     this.abilityRow = h('div.hud-abilities');
-    this.weightEl = h('div.weight');
     root.appendChild(h('div.hud-br',
       h('div.weapon-row', this.slot3, this.slot2, this.weaponBox),
       h('div.hud-tools', this.meleeIcon, this.quickRow),
       this.abilityRow,
-      this.weightEl,
     ));
 
     // top-left minimap
