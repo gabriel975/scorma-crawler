@@ -2869,8 +2869,8 @@ class StashScreen {
     this.render();
   }
 
-  openRaidModsModal() {
-    if (this.biome === 'training') return;
+  /** Difficulty + mutator picker for the currently selected map (embedded in the map screen sidebar). */
+  buildRaidModsPanel() {
     const box = h('div.raid-mods-panel');
     const draw = () => {
       clear(box);
@@ -2926,7 +2926,7 @@ class StashScreen {
       ));
     };
     draw();
-    modal('Difficulty & Modifiers', [box], [['Done', () => this.render(), 'primary']]);
+    return box;
   }
 
   renderLobbyActions(net) {
@@ -2941,7 +2941,8 @@ class StashScreen {
         const diffLabel = `Difficulty · ${formatRaidModsLabel(preview)}`;
         col.appendChild(btn(diffLabel, () => {
           sfx.play('ui');
-          this.openRaidModsModal();
+          this.mapSelectOpen = true;
+          this.render();
         }, 'small lobby-action-diff'));
       } else {
         col.appendChild(h('div.small.muted.lobby-diff-pill', formatRaidModsLabel(preview)));
@@ -2982,9 +2983,10 @@ class StashScreen {
 
   renderMapSelect(body) {
     body.classList.add('lobby-body');
-    body.style.gridTemplateColumns = '1fr';
+    body.style.gridTemplateColumns = '1fr 420px';
     const net = liveNet?.connected ? liveNet : null;
-    const wrap = h('div.map-select');
+    const wrap = h('div.map-select.stash-main');
+    const sideBar = h('div.stash-side.map-side');
     wrap.appendChild(h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } },
       h('h2', 'Select Map'),
       btn('Back', () => { this.mapSelectOpen = false; this.tab = 'lobby'; this.render(); }, 'small ghost'),
@@ -3008,9 +3010,8 @@ class StashScreen {
               net.broadcast({ t: 'trainOpts', monsters: this.trainingMonsters, ff: this.trainingFriendlyFire });
             }
           }
-          // Training stays open for Monsters / Friendly Fire toggles; other maps return to Lobby.
-          if (this.biome === 'training') this.render();
-          else finishMapSelect();
+          // Selecting a map keeps the screen open; the sidebar shows its difficulty & modifiers.
+          this.render();
         },
       }, h('div.bn', m.name), h('div.bd', m.blurb)));
     }
@@ -3061,9 +3062,21 @@ class StashScreen {
           wrap.appendChild(pick);
         }
       }
-      wrap.appendChild(h('div.actions.mt', btn('Done', finishMapSelect, 'primary')));
     }
-    body.appendChild(wrap);
+    if (this.biome !== 'training') {
+      const mapName = BIOMES[this.biome]?.name || this.biome;
+      sideBar.appendChild(h('h2', `${mapName} — Difficulty & Modifiers`));
+      if (!net || net.isHost) sideBar.appendChild(this.buildRaidModsPanel());
+      else {
+        const pv = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+        sideBar.appendChild(h('div.small.muted', `Host chooses: ${formatRaidModsLabel(pv)}`));
+      }
+    } else {
+      sideBar.appendChild(h('h2', 'Training Ground'));
+      sideBar.appendChild(h('div.small.muted', 'No difficulty or modifiers. Rewards are disabled.'));
+    }
+    sideBar.appendChild(h('div.actions.mt', btn('Done', finishMapSelect, 'primary')));
+    body.append(wrap, sideBar);
   }
 
   renderPreRaid(body) {
