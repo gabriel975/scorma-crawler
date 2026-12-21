@@ -97,6 +97,45 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   background: radial-gradient(circle at center, transparent 48%, rgba(210, 35, 45, 0.55) 100%);
   transition: opacity 0.18s ease-out;
 }
+.raid-3d-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  overflow: hidden;
+}
+.d3-dmg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.d3-dmg.crit { font-size: 18px; }
+.d3-hp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 42px;
+  height: 5px;
+  background: rgba(12, 10, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 2px;
+  overflow: hidden;
+  will-change: transform;
+}
+.d3-hp.elite { width: 52px; border-color: rgba(255, 209, 102, 0.7); }
+.d3-hp.boss { width: 84px; height: 7px; border-color: rgba(255, 92, 119, 0.85); }
+.d3-hp-fill {
+  height: 100%;
+  background: #e04f4f;
+  transition: width 0.08s linear;
+}
+.d3-hp.elite .d3-hp-fill { background: #ffd166; }
+.d3-hp.boss .d3-hp-fill { background: #ff5c77; }
 #ui { position: absolute; inset: 0; z-index: 10; pointer-events: none; font-size: 14px; line-height: 1.35; }
 #ui > * { pointer-events: auto; }
 
