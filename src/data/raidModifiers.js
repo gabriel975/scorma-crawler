@@ -3,7 +3,7 @@
 // Blueprint gating are untouched. Training Ground never uses any of this.
 
 export const TIERS = [
-  { id: 'standard', name: 'Standard', hp: 1.0, dmg: 1.0, eliteMul: 1.0, bossAdd: 0, bossForced: false, reward: 1.0, bpMul: 1.0, mutatorsMax: 0, forcedMutators: 0, desc: 'The normal raid.' },
+  { id: 'standard', name: 'Standard', hp: 1.0, dmg: 1.0, eliteMul: 1.0, bossAdd: 0, bossForced: false, reward: 1.0, bpMul: 1.0, mutatorsMax: 2, forcedMutators: 0, desc: 'The normal raid. Up to 2 mutators.' },
   { id: 'hardened', name: 'Hardened', hp: 1.25, dmg: 1.15, eliteMul: 1.5, bossAdd: 0.15, bossForced: false, reward: 1.25, bpMul: 1.0, mutatorsMax: 2, forcedMutators: 0, desc: 'Tougher enemies, more elites & bosses. Up to 2 mutators.' },
   { id: 'nightmare', name: 'Nightmare', hp: 1.6, dmg: 1.3, eliteMul: 2.5, bossAdd: 0, bossForced: true, reward: 1.6, bpMul: 1.15, mutatorsMax: 2, forcedMutators: 1, desc: 'Brutal. Boss guaranteed, 1 random mutator forced, slightly better Blueprint odds.' },
 ];
