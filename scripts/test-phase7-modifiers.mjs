@@ -3,7 +3,7 @@ import assert from 'assert';
 import {
   TIERS, MUTATORS, BASE_BOSS_CHANCE, MAX_TOTAL_REWARD_MUL, MAX_SCORE_BONUS,
   baseBossChance, tierIndex, tierById, mutatorById,
-  maxUnlockedTier, isTierUnlocked, clampTierForBiome,
+  maxUnlockedTier, isTierUnlocked, areMutatorsUnlocked, clampTierForBiome,
   normalizeRaidSetup, resolveRaidMods, formatRaidModsLabel,
   bossChanceWithTier, computeScore, rankFor, scoreBonus, finalRewardMul,
 } from '../src/data/raidModifiers.js';
@@ -59,6 +59,21 @@ const nm1 = normalizeRaidSetup({ tier: 'nightmare', mutators: [], seed: 12345 })
 const nm2 = normalizeRaidSetup({ tier: 'nightmare', mutators: [], seed: 12345 });
 assert.strictEqual(nm1.mutators.length, 1, 'Nightmare forces 1 random mutator');
 assert.deepStrictEqual(nm1, nm2, 'Nightmare forced mutator is deterministic from seed');
+assert.strictEqual(areMutatorsUnlocked({}, 'mines', 'standard'), false, 'Standard mutators locked before clearing Standard');
+assert.strictEqual(areMutatorsUnlocked({ mines: 0 }, 'mines', 'standard'), true, 'Standard mutators unlocked after clearing Standard');
+assert.strictEqual(areMutatorsUnlocked({ mines: 0 }, 'mines', 'hardened'), false, 'Hardened mutators locked when only Standard cleared');
+assert.strictEqual(areMutatorsUnlocked({ mines: 0 }, 'roots', 'standard'), false, 'Mutator unlocks are per-biome');
+assert.strictEqual(areMutatorsUnlocked({ mines: 2 }, 'training', 'standard'), false, 'Training never unlocks mutators');
+assert.deepStrictEqual(
+  normalizeRaidSetup({ tier: 'hardened', mutators: ['blackout', 'glass'], seed: 1, raidTiers: { mines: 0 }, biomeId: 'mines' }),
+  { tier: 'hardened', mutators: [] },
+  'Locked Hardened strips optional mutators when raidTiers+biomeId supplied',
+);
+assert.strictEqual(
+  normalizeRaidSetup({ tier: 'nightmare', mutators: ['blackout', 'glass'], seed: 1, raidTiers: { mines: 1 }, biomeId: 'mines' }).mutators.length,
+  1,
+  'Locked Nightmare clears optional picks but still forces 1 random mutator',
+);
 assert.strictEqual(tierIndex('standard'), 0);
 assert.strictEqual(tierIndex('hardened'), 1);
 assert.strictEqual(tierIndex('nightmare'), 2);

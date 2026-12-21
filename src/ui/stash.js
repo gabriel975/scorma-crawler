@@ -60,7 +60,7 @@ import {
   transferLoadoutToStash,
 } from '../systems/quickTransfer.js';
 import {
-  TIERS as RAID_TIERS, MUTATORS, tierById, isTierUnlocked, clampTierForBiome,
+  TIERS as RAID_TIERS, MUTATORS, tierById, isTierUnlocked, areMutatorsUnlocked, clampTierForBiome,
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
 } from '../data/raidModifiers.js';
@@ -180,6 +180,10 @@ class StashScreen {
       return;
     }
     this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, this.raidTier);
+    if (!areMutatorsUnlocked(this.d.raidTiers, this.biome, this.raidTier)) {
+      this.raidMutators = [];
+      return;
+    }
     const maxM = tierById(this.raidTier).mutatorsMax;
     this.raidMutators = (this.raidMutators || []).slice(0, maxM);
   }
@@ -2885,7 +2889,9 @@ class StashScreen {
           onClick: () => {
             if (!unlocked) { toast(`Clear the previous tier on ${mapName} to unlock ${t.name}`); return; }
             this.raidTier = t.id;
-            this.raidMutators = (this.raidMutators || []).slice(0, t.mutatorsMax);
+            this.raidMutators = areMutatorsUnlocked(this.d.raidTiers, this.biome, t.id)
+              ? (this.raidMutators || []).slice(0, t.mutatorsMax)
+              : [];
             sfx.play('ui');
             this.broadcastRaidOpts();
             draw();
@@ -2898,16 +2904,23 @@ class StashScreen {
       box.appendChild(tg);
       const curTier = tierById(this.raidTier);
       if (curTier.mutatorsMax > 0) {
-        box.appendChild(h('h3.mt', `Mutators (${this.raidMutators.length}/${curTier.mutatorsMax})`));
+        const mutUnlocked = areMutatorsUnlocked(this.d.raidTiers, this.biome, curTier.id);
+        box.appendChild(h('h3.mt', mutUnlocked
+          ? `Mutators (${this.raidMutators.length}/${curTier.mutatorsMax})`
+          : `Mutators (Locked)`));
+        if (!mutUnlocked) {
+          box.appendChild(h('div.tiny.muted', `Clear ${curTier.name} on ${mapName} to unlock mutators.`));
+        }
         const mg = h('div.mutator-grid');
         for (const m of MUTATORS) {
-          const on = this.raidMutators.includes(m.id);
-          const full = !on && this.raidMutators.length >= curTier.mutatorsMax;
+          const on = mutUnlocked && this.raidMutators.includes(m.id);
+          const full = !mutUnlocked || (!on && this.raidMutators.length >= curTier.mutatorsMax);
           mg.appendChild(h('button.mutator-chip', {
             type: 'button',
-            cls: [on ? 'active' : '', full ? 'disabled' : ''].filter(Boolean).join(' '),
-            title: m.desc,
+            cls: [on ? 'active' : '', full ? 'disabled' : '', !mutUnlocked ? 'locked' : ''].filter(Boolean).join(' '),
+            title: mutUnlocked ? m.desc : `Clear ${curTier.name} on ${mapName} to unlock`,
             onClick: () => {
+              if (!mutUnlocked) { toast(`Clear ${curTier.name} on ${mapName} to unlock mutators`); return; }
               if (on) this.raidMutators = this.raidMutators.filter((id) => id !== m.id);
               else if (this.raidMutators.length < curTier.mutatorsMax) this.raidMutators = [...this.raidMutators, m.id];
               else { toast(`Max ${curTier.mutatorsMax} mutators`); return; }

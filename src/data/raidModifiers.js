@@ -38,6 +38,13 @@ export function isTierUnlocked(raidTiers, biomeId, tierId) {
   return tierIndex(tierId) <= maxUnlockedTier(raidTiers, biomeId);
 }
 
+/** Whether optional mutators are unlocked on this biome+tier (must have cleared this tier on this map). */
+export function areMutatorsUnlocked(raidTiers, biomeId, tierId) {
+  if (!biomeId || biomeId === 'training') return false;
+  const cleared = raidTiers && Number.isInteger(raidTiers[biomeId]) ? raidTiers[biomeId] : -1;
+  return tierIndex(tierId) <= cleared;
+}
+
 /** Clamp a requested tier id to what is unlocked on this biome (Training is always standard). */
 export function clampTierForBiome(raidTiers, biomeId, tierId) {
   if (!biomeId || biomeId === 'training') return 'standard';
@@ -48,12 +55,16 @@ export function clampTierForBiome(raidTiers, biomeId, tierId) {
 
 /**
  * Sanitize a (tier, mutators) selection: unknown ids dropped, duplicates removed, capped by the tier.
+ * When `raidTiers` and `biomeId` are supplied, optional mutators are cleared unless that tier is cleared on that biome.
  * Nightmare tops up to its forced mutator count deterministically from `seed`.
  */
-export function normalizeRaidSetup({ tier = 'standard', mutators = [], seed = 0, training = false } = {}) {
+export function normalizeRaidSetup({ tier = 'standard', mutators = [], seed = 0, training = false, raidTiers = null, biomeId = null } = {}) {
   if (training) return { tier: 'standard', mutators: [] };
   const t = tierById(tier);
   let list = [...new Set((Array.isArray(mutators) ? mutators : []).filter((id) => mutatorById(id)))];
+  if (raidTiers && biomeId && !areMutatorsUnlocked(raidTiers, biomeId, t.id)) {
+    list = [];
+  }
   list = list.slice(0, t.mutatorsMax);
   if (t.forcedMutators > 0 && list.length < t.forcedMutators) {
     const pool = MUTATORS.filter((m) => !list.includes(m.id));
