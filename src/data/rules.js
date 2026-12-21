@@ -10,7 +10,7 @@ export const RULES_DEFAULTS = {
     dodgeCost: 28,
     dodgeDistMul: 1,
     baseMana: 100,
-    manaRegen: 6,
+    manaRegen: 2,
     baseLight: 40,
     torchLight: 68,
     torchLightRare: 92,
