@@ -114,7 +114,7 @@ export function populateBiomePropMeshes(parentGroup, level, biome, quality = 'st
 }
 
 /**
- * Low-poly 3D doors & loot containers synced from raid snapshots.
+ * Multi-part low-poly 3D doors, loot chests, and extraction beacons synced from raid snapshots.
  */
 export class ThreePropLayer {
   constructor() {
@@ -122,15 +122,77 @@ export class ThreePropLayer {
     this.group.name = 'three-props';
     this.doors = new Map();
     this.containers = new Map();
-    this._doorGeo = new THREE.BoxGeometry(0.96, 1.9, 0.18);
+    this.extracts = new Map();
+
+    // Door geometries & materials
+    this._doorSlabGeo = new THREE.BoxGeometry(0.92, 1.9, 0.14);
+    this._doorFrameGeo = new THREE.BoxGeometry(1.04, 2.02, 0.2);
     this._doorMat = new THREE.MeshLambertMaterial({ color: 0x6e4e37 });
-    this._boxGeo = new THREE.BoxGeometry(0.62, 0.42, 0.46);
-    this._stdMat = new THREE.MeshLambertMaterial({ color: 0x737680 });
-    this._rareMat = new THREE.MeshLambertMaterial({ color: 0xc9a227 });
+    this._frameMat = new THREE.MeshLambertMaterial({ color: 0x3b3532 });
+
+    // Chest geometries & materials
+    this._chestBaseGeo = new THREE.BoxGeometry(0.62, 0.3, 0.44);
+    this._chestLidGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.62, 8, 1, false, 0, Math.PI);
+    this._chestLidGeo.rotateZ(Math.PI / 2);
+    this._latchGeo = new THREE.BoxGeometry(0.1, 0.12, 0.06);
+    this._stdMat = new THREE.MeshLambertMaterial({ color: 0x6c727d });
+    this._rareMat = new THREE.MeshLambertMaterial({ color: 0xb88b1e });
+    this._supplyMat = new THREE.MeshLambertMaterial({ color: 0x4c7852 });
+    this._latchMat = new THREE.MeshLambertMaterial({ color: 0xf2d16b });
+
+    // Extract beacon geometries & materials
+    this._padGeo = new THREE.CylinderGeometry(0.62, 0.72, 0.16, 10);
+    this._padMat = new THREE.MeshLambertMaterial({ color: 0x2c3440 });
+    this._beaconGeo = new THREE.OctahedronGeometry(0.26, 0);
+    this._ringGeo = new THREE.TorusGeometry(0.55, 0.045, 6, 14);
+    this._ringGeo.rotateX(Math.PI / 2);
+    this._extractIdleMat = new THREE.MeshBasicMaterial({ color: 0x4aa3ff });
+    this._extractActiveMat = new THREE.MeshBasicMaterial({ color: 0x58c45e });
     this.disposed = false;
   }
 
-  sync(doors = [], props = []) {
+  _buildChest(kind) {
+    const g = new THREE.Group();
+    const rare = kind === 'vault' || kind === 'armory' || kind === 'arcane';
+    const supply = kind === 'supply' || kind === 'med' || kind === 'crate';
+    const mat = rare ? this._rareMat : supply ? this._supplyMat : this._stdMat;
+    const base = new THREE.Mesh(this._chestBaseGeo, mat);
+    base.position.y = 0.15;
+    const lid = new THREE.Mesh(this._chestLidGeo, mat);
+    lid.position.y = 0.3;
+    const latch = new THREE.Mesh(this._latchGeo, this._latchMat);
+    latch.position.set(0, 0.28, 0.23);
+    g.add(base, lid, latch);
+    return g;
+  }
+
+  _buildDoor() {
+    const g = new THREE.Group();
+    const frame = new THREE.Mesh(this._doorFrameGeo, this._frameMat);
+    frame.position.y = 1.01;
+    const slab = new THREE.Mesh(this._doorSlabGeo, this._doorMat);
+    slab.position.y = 0.95;
+    g.add(frame, slab);
+    return g;
+  }
+
+  _buildExtract(active) {
+    const g = new THREE.Group();
+    const pad = new THREE.Mesh(this._padGeo, this._padMat);
+    pad.position.y = 0.08;
+    const mat = active ? this._extractActiveMat : this._extractIdleMat;
+    const crystal = new THREE.Mesh(this._beaconGeo, mat);
+    crystal.position.y = 0.85;
+    crystal.name = 'crystal';
+    const ring = new THREE.Mesh(this._ringGeo, mat);
+    ring.position.y = 0.22;
+    ring.name = 'ring';
+    g.add(pad, crystal, ring);
+    g.userData.active = active;
+    return g;
+  }
+
+  sync(doors = [], props = [], time = 0) {
     if (this.disposed) return;
 
     const seenDoors = new Set();
@@ -139,46 +201,79 @@ export class ThreePropLayer {
       if (!d || d.open) continue;
       const key = String(d.id ?? i);
       seenDoors.add(key);
-      let mesh = this.doors.get(key);
-      if (!mesh) {
-        mesh = new THREE.Mesh(this._doorGeo, this._doorMat);
-        mesh.name = `door3d:${key}`;
-        this.group.add(mesh);
-        this.doors.set(key, mesh);
+      let g = this.doors.get(key);
+      if (!g) {
+        g = this._buildDoor();
+        g.name = `door3d:${key}`;
+        this.group.add(g);
+        this.doors.set(key, g);
       }
-      const pos = worldToXZ(d.x, d.y, 0.95);
-      mesh.position.set(pos.x, pos.y, pos.z);
+      const pos = worldToXZ(d.x, d.y, 0);
+      g.position.set(pos.x, 0, pos.z);
     }
-    for (const [k, mesh] of this.doors.entries()) {
+    for (const [k, g] of this.doors.entries()) {
       if (!seenDoors.has(k)) {
-        this.group.remove(mesh);
+        this.group.remove(g);
         this.doors.delete(k);
       }
     }
 
     const seenBoxes = new Set();
+    const seenExtracts = new Set();
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      if (!p || p.kind === 'extract') continue;
+      if (!p) continue;
       const key = String(p.id ?? i);
-      seenBoxes.add(key);
-      let mesh = this.containers.get(key);
-      const rare = p.kind === 'vault' || p.kind === 'armory' || p.kind === 'arcane';
-      if (!mesh) {
-        mesh = new THREE.Mesh(this._boxGeo, rare ? this._rareMat : this._stdMat);
-        mesh.name = `box3d:${key}`;
-        this.group.add(mesh);
-        this.containers.set(key, mesh);
+      if (p.kind === 'extract') {
+        seenExtracts.add(key);
+        const active = p.color === 0x58c45e;
+        let g = this.extracts.get(key);
+        if (!g) {
+          g = this._buildExtract(active);
+          g.name = `extract3d:${key}`;
+          this.group.add(g);
+          this.extracts.set(key, g);
+        }
+        const pos = worldToXZ(p.x, p.y, 0);
+        g.position.set(pos.x, 0, pos.z);
+        const crystal = g.getObjectByName?.('crystal');
+        const ring = g.getObjectByName?.('ring');
+        const mat = active ? this._extractActiveMat : this._extractIdleMat;
+        if (crystal) {
+          crystal.material = mat;
+          crystal.position.y = 0.85 + Math.sin(time * 3.5) * 0.12;
+          crystal.rotation.y = time * 1.8;
+        }
+        if (ring) {
+          ring.material = mat;
+          const pulse = 1 + Math.sin(time * 4) * 0.08;
+          ring.scale.set(pulse, pulse, 1);
+        }
+        continue;
       }
-      const pos = worldToXZ(p.x, p.y, 0.21);
-      mesh.position.set(pos.x, pos.y, pos.z);
+      seenBoxes.add(key);
+      let g = this.containers.get(key);
+      if (!g) {
+        g = this._buildChest(p.kind);
+        g.name = `box3d:${key}`;
+        this.group.add(g);
+        this.containers.set(key, g);
+      }
+      const pos = worldToXZ(p.x, p.y, 0);
+      g.position.set(pos.x, 0, pos.z);
       const s = Number(p.scale) || 1;
-      mesh.scale.set(s, s, s);
+      g.scale.set(s, s, s);
     }
-    for (const [k, mesh] of this.containers.entries()) {
+    for (const [k, g] of this.containers.entries()) {
       if (!seenBoxes.has(k)) {
-        this.group.remove(mesh);
+        this.group.remove(g);
         this.containers.delete(k);
+      }
+    }
+    for (const [k, g] of this.extracts.entries()) {
+      if (!seenExtracts.has(k)) {
+        this.group.remove(g);
+        this.extracts.delete(k);
       }
     }
   }
@@ -186,14 +281,28 @@ export class ThreePropLayer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    for (const m of this.doors.values()) this.group.remove(m);
-    for (const m of this.containers.values()) this.group.remove(m);
+    for (const g of this.doors.values()) this.group.remove(g);
+    for (const g of this.containers.values()) this.group.remove(g);
+    for (const g of this.extracts.values()) this.group.remove(g);
     this.doors.clear();
     this.containers.clear();
-    this._doorGeo.dispose();
+    this.extracts.clear();
+    this._doorSlabGeo.dispose();
+    this._doorFrameGeo.dispose();
     this._doorMat.dispose();
-    this._boxGeo.dispose();
+    this._frameMat.dispose();
+    this._chestBaseGeo.dispose();
+    this._chestLidGeo.dispose();
+    this._latchGeo.dispose();
     this._stdMat.dispose();
     this._rareMat.dispose();
+    this._supplyMat.dispose();
+    this._latchMat.dispose();
+    this._padGeo.dispose();
+    this._padMat.dispose();
+    this._beaconGeo.dispose();
+    this._ringGeo.dispose();
+    this._extractIdleMat.dispose();
+    this._extractActiveMat.dispose();
   }
 }

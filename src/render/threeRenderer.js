@@ -23,6 +23,7 @@ import { createPerfMonitor } from './threePerf.js';
 import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
 import { ThreeOverlay } from './threeOverlay.js';
 import { populateBiomePropMeshes, ThreePropLayer } from './threeProps.js';
+import { ThreeEnemyModelLayer } from './threeModels.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -39,6 +40,7 @@ export class ThreeRaidRenderer {
       headBob: this.quality.headBob,
     });
     this.entities = new ThreeEntityLayer({ textureFactory: createEntityTextureFactory() });
+    this.enemyModels = new ThreeEnemyModelLayer();
     this.props = new ThreePropLayer();
     this.lightingRig = null;
     this.viewmodel = null;
@@ -61,7 +63,14 @@ export class ThreeRaidRenderer {
     this.worldGroup = new THREE.Group();
     this.biomePropsGroup = new THREE.Group();
     this.telegraphGroup = new THREE.Group();
-    this.scene.add(this.worldGroup, this.biomePropsGroup, this.telegraphGroup, this.entities.group, this.props.group);
+    this.scene.add(
+      this.worldGroup,
+      this.biomePropsGroup,
+      this.telegraphGroup,
+      this.entities.group,
+      this.enemyModels.group,
+      this.props.group,
+    );
 
     const width = this.container?.clientWidth || 1280;
     const height = this.container?.clientHeight || 720;
@@ -271,8 +280,13 @@ export class ThreeRaidRenderer {
     const time = opts.time ?? this._lastTime;
     this._lastTime = time;
 
-    this.entities.syncEntities(snapshot, { quality: this.quality.mode });
-    this.props?.sync?.(snapshot.doors || [], snapshot.props || []);
+    const isStandard = this.quality.mode !== 'low';
+    const spriteSnap = isStandard
+      ? { ...snapshot, enemies: [], doors: [], props: [] }
+      : snapshot;
+    this.entities.syncEntities(spriteSnap, { quality: this.quality.mode });
+    this.enemyModels?.sync?.(snapshot.enemies || [], { quality: this.quality.mode, time });
+    this.props?.sync?.(snapshot.doors || [], snapshot.props || [], time);
     if (dt > 0) this.entities.update(dt);
 
     if (this.telegraphGroup && Array.isArray(snapshot.telegraphs)) {
@@ -390,6 +404,7 @@ export class ThreeRaidRenderer {
       this.telegraphGroup = null;
     }
     this.entities?.dispose?.();
+    this.enemyModels?.dispose?.();
     this.props?.dispose?.();
     this.lightingRig?.dispose?.();
     this.lightingRig = null;
