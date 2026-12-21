@@ -7,7 +7,7 @@ import { bindLabel } from '../systems/keybinds.js';
 import { RULES } from '../data/rules.js';
 import { iconUrl } from '../gen/textures.js';
 import { abilityHudSlots } from '../systems/abilities.js';
-import { formatRaidModsLabel } from '../data/raidModifiers.js';
+import { mutatorById } from '../data/raidModifiers.js';
 
 export class Hud {
   constructor(scene) {
@@ -42,19 +42,19 @@ export class Hud {
       this.abilityRow,
     ));
 
-    // top-left minimap
+    // top-left minimap + modifiers (if any) + quests/objective
     this.mini = h('canvas.minimap', { width: 150, height: 150 });
     this.miniCtx = this.mini.getContext('2d');
     this.mapCanvas = document.createElement('canvas');
-    root.appendChild(h('div.hud-tl', this.mini));
+    this.modsEl = h('div.hud-mods', { style: { display: 'none' } }, '');
+    this.objEl = h('div.small', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
+    root.appendChild(h('div.hud-tl', this.mini, this.modsEl, this.objEl));
     this.squad = h('div.squad');
     root.appendChild(this.squad);
 
-    // top-right raid modifiers / hazard / objective
-    this.modsEl = h('div.hud-mods', { style: { display: 'none' } }, '');
+    // top-right hazard
     this.hazardEl = h('div.hazard', '');
-    this.objEl = h('div.small', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
-    root.appendChild(h('div.hud-tr', this.modsEl, this.hazardEl, this.objEl));
+    root.appendChild(h('div.hud-tr', this.hazardEl));
 
     // top center: countdown timer, boss bar directly under it
     this.timerEl = h('div.timer', '10:00');
@@ -232,9 +232,10 @@ export class Hud {
     this.timerEl.className = 'timer' + (warn ? ' warn' : '') + (left <= 0 ? ' dead' : '');
 
     if (this.modsEl) {
-      if (raid.mods?.active) {
+      const mutNames = (raid.mods?.mutators || []).map((id) => mutatorById(id)?.name).filter(Boolean);
+      if (mutNames.length) {
         this.modsEl.style.display = '';
-        this.modsEl.textContent = formatRaidModsLabel(raid.mods);
+        this.modsEl.textContent = mutNames.join(', ');
       } else {
         this.modsEl.style.display = 'none';
         this.modsEl.textContent = '';
