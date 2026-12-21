@@ -100,6 +100,10 @@ export class Player {
     this.sprite.body.setMaxVelocity(400, 400);
     this.sprite.player = this;
     this.onEquipChanged();
+    if (this.inv.eq.shield && this.shieldMax > 0) {
+      this.shield = this.shieldMax;
+      this.inv.eq.shield.charge = this.shieldMax;
+    }
     // load magazines
     for (const slot of WEAPON_SLOTS) {
       const w = inv.eq[slot];
