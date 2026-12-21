@@ -644,7 +644,7 @@ export default class RaidScene extends Phaser.Scene {
     this.suppressUseClick = false;
     this.input.mouse?.disableContextMenu();
     this.input.on('wheel', (p, objs, dx, dy) => {
-      if (dy !== 0 && !this.isRaidUiBlocking()) this.me.swap();
+      if (dy !== 0 && !this.isRaidUiBlocking()) this.me.cycleSlot(dy > 0 ? 1 : -1);
     });
     this._onRaidKeyDown = (e) => this.onRaidKeyDown(e);
     window.addEventListener('keydown', this._onRaidKeyDown, true);

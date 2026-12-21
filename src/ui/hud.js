@@ -164,13 +164,22 @@ export class Hud {
 
     const slots = p.weaponSlots();
     const active = p.activeSlot;
-    const activeBind = active === 'crowbar' ? 'crowbar' : active;
-    this.fillWeaponSlot(this.weaponBox, slots.active, { active: true, bind: bindLabel(activeBind) });
-    this.fillWeaponSlot(this.slot2, slots.second, { bind: bindLabel(slots.secondBind) });
-    this.fillWeaponSlot(this.slot3, slots.third, { bind: bindLabel(slots.thirdBind) });
+    const heldUid = p.heldQuickUid || null;
+    const holdingCrowbar = active === 'crowbar' && !heldUid;
+    const holdingWeapon = !holdingCrowbar && !heldUid;
+    if (holdingCrowbar) {
+      this.fillWeaponSlot(this.weaponBox, p.inv.eq.weapon1 || null, { active: false, bind: bindLabel('weapon1') });
+      this.fillWeaponSlot(this.slot2, p.inv.eq.weapon2 || null, { bind: bindLabel('weapon2') });
+      this.fillWeaponSlot(this.slot3, p.inv.eq.weapon3 || null, { bind: bindLabel('weapon3') });
+    } else {
+      this.fillWeaponSlot(this.weaponBox, slots.active, { active: holdingWeapon, bind: bindLabel(active) });
+      this.fillWeaponSlot(this.slot2, slots.second, { bind: bindLabel(slots.secondBind) });
+      this.fillWeaponSlot(this.slot3, slots.third, { bind: bindLabel(slots.thirdBind) });
+    }
 
     // Crowbar: V to wield, F to bash — always available
     clear(this.meleeIcon);
+    this.meleeIcon.classList.toggle('held', holdingCrowbar);
     const crowbar = ITEMS.melee_crowbar;
     this.meleeIcon.appendChild(h('img', { src: iconUrl(crowbar.icon, 2), alt: crowbar.name }));
     this.meleeIcon.appendChild(h('span.melee-key', `${bindLabel('crowbar')}/${bindLabel('melee')}`));
@@ -180,7 +189,6 @@ export class Hud {
     const qSlots = p.inv.activeQuickSlots();
     this.quickRow.className = 'hud-quick' + (qSlots.length > 6 ? ' many' : '');
     const qBinds = ['quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6'];
-    const heldUid = p.heldQuickUid || null;
     for (let i = 0; i < qSlots.length; i++) {
       const it = p.inv.eq[qSlots[i]];
       const box = h('div.quick-slot', { cls: it && it.uid === heldUid ? 'held' : '' });
