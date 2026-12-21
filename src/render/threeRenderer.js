@@ -23,7 +23,7 @@ import { createPerfMonitor } from './threePerf.js';
 import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
 import { ThreeOverlay } from './threeOverlay.js';
 import { populateBiomePropMeshes, ThreePropLayer } from './threeProps.js';
-import { ThreeEnemyModelLayer } from './threeModels.js';
+import { ThreeEnemyModelLayer, ThreeRemotePlayerLayer } from './threeModels.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -41,6 +41,7 @@ export class ThreeRaidRenderer {
     });
     this.entities = new ThreeEntityLayer({ textureFactory: createEntityTextureFactory() });
     this.enemyModels = new ThreeEnemyModelLayer();
+    this.remoteModels = new ThreeRemotePlayerLayer();
     this.props = new ThreePropLayer();
     this.lightingRig = null;
     this.viewmodel = null;
@@ -69,6 +70,7 @@ export class ThreeRaidRenderer {
       this.telegraphGroup,
       this.entities.group,
       this.enemyModels.group,
+      this.remoteModels.group,
       this.props.group,
     );
 
@@ -282,10 +284,11 @@ export class ThreeRaidRenderer {
 
     const isStandard = this.quality.mode !== 'low';
     const spriteSnap = isStandard
-      ? { ...snapshot, enemies: [], doors: [], props: [] }
+      ? { ...snapshot, enemies: [], remotePlayers: [], doors: [], props: [] }
       : snapshot;
     this.entities.syncEntities(spriteSnap, { quality: this.quality.mode });
     this.enemyModels?.sync?.(snapshot.enemies || [], { quality: this.quality.mode, time });
+    this.remoteModels?.sync?.(snapshot.remotePlayers || [], { quality: this.quality.mode, time });
     this.props?.sync?.(snapshot.doors || [], snapshot.props || [], time);
     if (dt > 0) this.entities.update(dt);
 
@@ -325,6 +328,15 @@ export class ThreeRaidRenderer {
   spawnFx(kind, x, y, opts = {}) {
     if (kind === 'damage') {
       this.overlay?.spawnDamageNumber?.(x, y, opts.text ?? '', opts.color ?? '#ffffff', Boolean(opts.crit));
+      return;
+    }
+    if (kind === 'tracer' && opts.toX != null && opts.toY != null) {
+      const fromPos = worldToXZ(x, y, opts.elevation ?? 0.9);
+      const toPos = worldToXZ(opts.toX, opts.toY, opts.elevation ?? 0.9);
+      this.entities.spawnTracer(fromPos, toPos, {
+        color: opts.color ?? 0xffe066,
+        life: opts.life ?? (this.quality.mode === 'low' ? 0.06 : 0.09),
+      });
       return;
     }
     if (kind === 'particles' || kind === 'spark' || kind === 'blood' || kind === 'explosion') {
@@ -405,6 +417,7 @@ export class ThreeRaidRenderer {
     }
     this.entities?.dispose?.();
     this.enemyModels?.dispose?.();
+    this.remoteModels?.dispose?.();
     this.props?.dispose?.();
     this.lightingRig?.dispose?.();
     this.lightingRig = null;

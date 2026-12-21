@@ -240,3 +240,86 @@ export class ThreeEnemyModelLayer {
     this.clear();
   }
 }
+
+/**
+ * Build a low-poly 3D teammate character rig holding a simple weapon silhouette.
+ */
+export function buildRemotePlayerModel({ quality = 'standard' } = {}) {
+  const low = quality === 'low';
+  const group = new THREE.Group();
+  group.name = 'model_remote_player';
+  // Suit torso & shoulders
+  addPart(group, new THREE.CylinderGeometry(0.22, 0.2, 0.62, low ? 6 : 8), 0x3b8ea5, 0, 0.72, 0, low, { name: 'torso' });
+  // Helmet & glowing visor
+  addPart(group, new THREE.SphereGeometry(0.2, low ? 6 : 10, 8), 0x4db8cc, 0, 1.24, 0, low, { name: 'head' });
+  addPart(group, new THREE.BoxGeometry(0.26, 0.09, 0.08), 0x9cf6ff, 0, 1.26, 0.16, low, { name: 'visor' });
+  // Arms & legs
+  addPart(group, new THREE.BoxGeometry(0.11, 0.42, 0.11), 0x2c6e80, -0.27, 0.72, 0, low, { name: 'arm_l' });
+  addPart(group, new THREE.BoxGeometry(0.11, 0.42, 0.11), 0x2c6e80, 0.27, 0.76, 0.08, low, { name: 'arm_r', rx: -0.5 });
+  addPart(group, new THREE.CylinderGeometry(0.08, 0.08, 0.44, 6), 0x243440, -0.1, 0.22, 0, low);
+  addPart(group, new THREE.CylinderGeometry(0.08, 0.08, 0.44, 6), 0x243440, 0.1, 0.22, 0, low);
+  // Held weapon bar
+  addPart(group, new THREE.BoxGeometry(0.07, 0.09, 0.46), 0x2c3036, 0.28, 0.84, 0.3, low, { name: 'weapon' });
+  return group;
+}
+
+/** Manages live 3D teammate models synced from RaidScene snapshots. */
+export class ThreeRemotePlayerLayer {
+  constructor() {
+    this.group = new THREE.Group();
+    this.group.name = 'remote-models-3d';
+    this.models = new Map();
+    this.disposed = false;
+  }
+
+  sync(players = [], { quality = 'standard', time = 0 } = {}) {
+    if (this.disposed) return;
+    if (quality === 'low') {
+      this.clear();
+      return;
+    }
+    const seen = new Set();
+    for (let i = 0; i < players.length; i++) {
+      const rp = players[i];
+      if (!rp) continue;
+      const key = String(rp.id ?? i);
+      seen.add(key);
+      let model = this.models.get(key);
+      if (!model) {
+        model = buildRemotePlayerModel({ quality });
+        model.name = `remote3d:${key}`;
+        this.group.add(model);
+        this.models.set(key, model);
+      }
+      const pos = worldToXZ(rp.x, rp.y, 0);
+      model.position.x = pos.x;
+      model.position.z = pos.z;
+      model.position.y = Math.abs(Math.sin(time * 3.5 + i)) * 0.03;
+      if (typeof rp.aim === 'number') {
+        model.rotation.y = Math.PI / 2 - rp.aim;
+      }
+    }
+    for (const [k, model] of this.models.entries()) {
+      if (!seen.has(k)) {
+        this.group.remove(model);
+        disposeEnemyModel(model);
+        this.models.delete(k);
+      }
+    }
+  }
+
+  clear() {
+    for (const model of this.models.values()) {
+      this.group.remove(model);
+      disposeEnemyModel(model);
+    }
+    this.models.clear();
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clear();
+  }
+}
+

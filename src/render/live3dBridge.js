@@ -41,6 +41,7 @@ export function buildLive3dSnapshot(scene) {
       id: rp.id,
       x: rp.x,
       y: rp.y,
+      aim: rp.aim ?? 0,
       name: rp.name,
     });
   }
@@ -57,10 +58,10 @@ export function buildLive3dSnapshot(scene) {
     });
   }
 
-  // Loot containers rendered as prop billboards so players can see them in FPS.
+  // Loot containers rendered as 3D chests (opened lids stay tilted open in 3D).
   const props = [];
   for (const c of scene.containers?.values?.() || []) {
-    if (!c || c.opened) continue;
+    if (!c) continue;
     const cx = c.wx ?? ((c.x ?? 0) * 16 + 8);
     const cy = c.wy ?? ((c.y ?? 0) * 16 + 8);
     props.push({
@@ -68,6 +69,7 @@ export function buildLive3dSnapshot(scene) {
       x: cx,
       y: cy,
       kind: c.kind || 'container',
+      opened: !!c.opened,
       color: c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' ? 0xc9a227 : 0x9e9e9e,
       scale: c.kind === 'vault' ? 1.15 : 1,
     });
@@ -87,7 +89,7 @@ export function buildLive3dSnapshot(scene) {
 
   const doors = [];
   for (const [id, d] of scene.doors?.entries?.() || []) {
-    if (!d || d.open) continue;
+    if (!d) continue;
     doors.push({
       id,
       x: d.wx ?? ((d.tx ?? 0) * 16 + 8),

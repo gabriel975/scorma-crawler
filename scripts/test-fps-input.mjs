@@ -70,10 +70,10 @@ assert.equal(normalizeGraphicsMode('auto'), '2d');
     time_: 0,
     boss: null,
   });
-  assert.equal(snap.props.length, 2);
+  assert.equal(snap.props.length, 3);
   assert.ok(snap.props.some((p) => p.id === 'cont_c1'));
   assert.ok(snap.props.some((p) => p.id === 'extract_e1'));
-  assert.ok(!snap.props.some((p) => p.id === 'cont_c2'));
+  assert.ok(snap.props.some((p) => p.id === 'cont_c2' && p.opened === true));
   assert.ok(!snap.props.some((p) => p.id === 'extract_e2'));
 }
 
