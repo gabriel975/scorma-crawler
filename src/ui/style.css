@@ -902,3 +902,5 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .quest-row.selected { outline: 2px solid #d9a441; }
 .quest-row.ready { border-color: #6c6; }
 .quest-list .quest-card { margin-bottom: 6px; }
+.lobby-action-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.2; padding: 10px 14px; }
+.lobby-map-sub { font-weight: 400; font-size: 11px; white-space: normal; text-align: center; }
