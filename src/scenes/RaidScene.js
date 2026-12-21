@@ -2655,6 +2655,9 @@ export default class RaidScene extends Phaser.Scene {
       this.renderer.controls?.requestPointerLock?.();
     };
     window.addEventListener('pointerdown', this._onThreeClickLock, true);
+    // Automatically lock cursor when entering a 3D raid (safe no-op if browser requires a click).
+    threeR.controls.requestPointerLock();
+    this._wasUiBlocking = this.isRaidUiBlocking();
   }
 
   _teardownFpsControls() {
@@ -2675,10 +2678,14 @@ export default class RaidScene extends Phaser.Scene {
     if (!r || r.id !== 'three' || !r.ready) return;
     const me = this.me;
     if (!me) return;
-    // Drop pointer lock whenever a UI overlay is open.
-    if (r.controls?.locked && this.isRaidUiBlocking()) {
+    const uiBlocking = this.isRaidUiBlocking();
+    // Drop pointer lock whenever a UI overlay is open; auto-relock when it closes.
+    if (r.controls?.locked && uiBlocking) {
       r.controls.releasePointerLock();
+    } else if (this._wasUiBlocking && !uiBlocking && !this.finished && !me.dead && !me.extracted && !this.spectating) {
+      r.controls?.requestPointerLock?.();
     }
+    this._wasUiBlocking = uiBlocking;
     const w = me.weapon?.();
     const vmType = weaponViewmodelType(w ? ITEMS[w.id] : null);
     if (r.viewmodelType !== vmType) {
@@ -2745,6 +2752,7 @@ export default class RaidScene extends Phaser.Scene {
     if (fired) this._vmRecoil = 1;
     this.crosshair.sync({
       raidActive: true,
+      centered: this.renderer?.id === 'three',
       finished: !!this.finished,
       spectating: !!this.spectating,
       paused: !!this.paused,
