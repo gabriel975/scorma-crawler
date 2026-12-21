@@ -8,11 +8,11 @@
 import * as THREE from 'three';
 import { DEFAULT_QUALITY, createQualityConfig, worldToXZ } from './renderer.js';
 import {
-  WALL_HEIGHT,
-  CEILING_HEIGHT,
   resolveBiomeColors,
   buildWorldInstances,
   computeFogRange,
+  getCeilingHeightForBiome,
+  buildElevationMap,
 } from './threeWorld.js';
 import { FirstPersonControls } from './firstPersonControls.js';
 import { buildWeaponViewmodel, updateViewmodelAnim, disposeViewmodel } from './viewmodels.js';
@@ -237,8 +237,12 @@ export class ThreeRaidRenderer {
       this._disposables.push(geo);
     }
 
+    const ceilH = getCeilingHeightForBiome(biome);
+    this.ceilingHeight = ceilH;
+    this.elevationMap = buildElevationMap(level);
+
     if (walls.length) {
-      const geo = new THREE.BoxGeometry(1, WALL_HEIGHT, 1);
+      const geo = new THREE.BoxGeometry(1, ceilH, 1);
       const map = createTileTexture('wall', this.colors);
       const bumpMap = isHigh ? createTileBumpMap('wall') : null;
       const roughnessMap = isHigh ? createTileRoughnessMap('wall') : null;
@@ -248,7 +252,7 @@ export class ThreeRaidRenderer {
         walls.length,
       );
       for (let i = 0; i < walls.length; i++) {
-        dummy.position.set(walls[i].x, WALL_HEIGHT / 2, walls[i].z);
+        dummy.position.set(walls[i].x, ceilH / 2, walls[i].z);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
@@ -269,7 +273,7 @@ export class ThreeRaidRenderer {
         ceilings.length,
       );
       for (let i = 0; i < ceilings.length; i++) {
-        dummy.position.set(ceilings[i].x, CEILING_HEIGHT, ceilings[i].z);
+        dummy.position.set(ceilings[i].x, ceilH, ceilings[i].z);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
@@ -290,7 +294,7 @@ export class ThreeRaidRenderer {
       const maxH = Math.max(8, level?.h || 40);
       for (let i = 0; i < count; i++) {
         positions[i * 3] = Math.random() * maxW;
-        positions[i * 3 + 1] = 0.2 + Math.random() * (CEILING_HEIGHT - 0.35);
+        positions[i * 3 + 1] = 0.2 + Math.random() * (ceilH - 0.35);
         positions[i * 3 + 2] = Math.random() * maxH;
       }
       const pGeo = new THREE.BufferGeometry();
