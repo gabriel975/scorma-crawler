@@ -125,10 +125,12 @@ class StashScreen {
     this.sellMode = false;
     this.sellPick = new Set();
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
-    // Preserve last selected map across raid → lobby remounts (and page reloads).
+    // Preserve last selected map, difficulty, and mutators across raid → lobby remounts (and page reloads).
     this.biome = resolveDeployMapId(this.d.selectedMap);
-    this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, 'standard');
-    this.raidMutators = [];
+    this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, this.d.selectedTier || 'standard');
+    this.raidMutators = areMutatorsUnlocked(this.d.raidTiers, this.biome, this.raidTier) && Array.isArray(this.d.selectedMutators)
+      ? this.d.selectedMutators.slice(0, tierById(this.raidTier).mutatorsMax)
+      : [];
     this.joinCode = '';
     this.joinOpen = false;
     this.profileOpen = false;
@@ -189,6 +191,11 @@ class StashScreen {
   }
 
   broadcastRaidOpts() {
+    if (!liveNet?.connected || liveNet.isHost) {
+      this.d.selectedTier = this.raidTier;
+      this.d.selectedMutators = [...(this.raidMutators || [])];
+      save.commit();
+    }
     if (liveNet?.connected && liveNet.isHost) {
       liveNet.broadcast({ t: 'raidOpts', tier: this.raidTier, mutators: this.raidMutators });
     }

@@ -71,6 +71,8 @@ function defaults() {
     settings: { sound: true, shake: true },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
     selectedMap: 'mines',
+    selectedTier: 'standard',
+    selectedMutators: [],
     traderDay: -1,
     traderStock: null,
     questProgress: {},
@@ -275,6 +277,8 @@ export function migrateSave(data) {
   }
 
   data.selectedMap = resolveDeployMapId(data.selectedMap);
+  if (typeof data.selectedTier !== 'string') data.selectedTier = 'standard';
+  if (!Array.isArray(data.selectedMutators)) data.selectedMutators = [];
   data.version = SAVE_VERSION;
   return data;
 }
