@@ -68,7 +68,7 @@ function defaults() {
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: true, shake: true, graphicsQuality: 'standard' },
+    settings: { sound: true, shake: true, graphicsQuality: 'standard', graphicsMode: '3d' },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
     selectedMap: 'mines',
     traderDay: -1,

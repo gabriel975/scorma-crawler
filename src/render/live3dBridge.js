@@ -15,7 +15,7 @@ export function weaponViewmodelType(def) {
  */
 export function buildLive3dSnapshot(scene) {
   if (!scene) {
-    return { enemies: [], remotePlayers: [], pickups: [], doors: [], projectiles: [], lights: [], telegraphs: [] };
+    return { enemies: [], remotePlayers: [], pickups: [], doors: [], props: [], projectiles: [], lights: [], telegraphs: [] };
   }
 
   const enemies = [];
@@ -54,6 +54,34 @@ export function buildLive3dSnapshot(scene) {
       y: pk.y,
       credits: pk.credits || 0,
       itemId: pk.item?.id || null,
+    });
+  }
+
+  // Loot containers rendered as prop billboards so players can see them in FPS.
+  const props = [];
+  for (const c of scene.containers?.values?.() || []) {
+    if (!c || c.opened) continue;
+    const cx = c.wx ?? ((c.x ?? 0) * 16 + 8);
+    const cy = c.wy ?? ((c.y ?? 0) * 16 + 8);
+    props.push({
+      id: `cont_${c.id}`,
+      x: cx,
+      y: cy,
+      kind: c.kind || 'container',
+      color: c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' ? 0xc9a227 : 0x9e9e9e,
+      scale: c.kind === 'vault' ? 1.15 : 1,
+    });
+  }
+  for (const e of scene.extractPoints || []) {
+    if (!e || e.used) continue;
+    props.push({
+      id: `extract_${e.id}`,
+      x: e.x,
+      y: e.y,
+      kind: 'extract',
+      color: e.active ? 0x58c45e : 0x4aa3ff,
+      scale: 1.4,
+      elevation: 0.2,
     });
   }
 
@@ -98,5 +126,5 @@ export function buildLive3dSnapshot(scene) {
     }
   }
 
-  return { enemies, remotePlayers, pickups, doors, projectiles, lights, telegraphs };
+  return { enemies, remotePlayers, pickups, doors, props, projectiles, lights, telegraphs };
 }

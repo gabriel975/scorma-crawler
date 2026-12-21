@@ -200,4 +200,10 @@ export class FirstPersonControls {
     this._isOverlayOpen = null;
     this.locked = false;
   }
+
+  /** Alias used by ThreeRaidRenderer.dispose(). */
+  detach() {
+    this.releasePointerLock();
+    this.detachPointerLock();
+  }
 }
