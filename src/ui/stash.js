@@ -472,16 +472,44 @@ class StashScreen {
   }
 
   confirmLeaveParty() {
-    const isHost = !!liveNet?.isHost;
+    const net = liveNet;
+    const isHost = !!net?.isHost;
+    const others = isHost ? (net.roster || []).filter((p) => p.id !== net.myId) : [];
     const title = isHost ? 'Close room?' : 'Leave room?';
     const body = isHost
-      ? 'Everyone will be disconnected.'
+      ? (others.length
+        ? `Close the room for everyone, or transfer host to ${others[0].name || 'another player'} and leave?`
+        : 'Everyone will be disconnected.')
       : 'You will leave this multiplayer room.';
     const okLabel = isHost ? 'Close room' : 'Leave room';
-    modal(title, [h('p', body)], [['Cancel'], [okLabel, () => {
+    const buttons = [['Cancel']];
+    if (isHost && others.length) {
+      const next = others[0];
+      buttons.push(['Transfer & Leave', () => {
+        const name = save.data.name;
+        const level = save.data.level;
+        this.peerMenu = null;
+        this.partyStatus = 'Transferring host…';
+        this.render();
+        net.transferHostAndBecomeClient(next.id, { name, level }).then(() => {
+          getOpenRoomsDirectory()?.stopPublishing?.().catch?.(() => {});
+          this.leaveParty();
+          this.partyStatus = '';
+          this.goLobby();
+          toast(`Host transferred to ${next.name || 'player'}`);
+        }).catch((e) => {
+          toast(e?.message || 'Host transfer failed — closed room');
+          this.leaveParty();
+          this.partyStatus = '';
+          this.goLobby();
+        });
+      }, 'primary']);
+    }
+    buttons.push([okLabel, () => {
       this.leaveParty();
       this.goLobby();
-    }, 'danger']]);
+    }, 'danger']);
+    modal(title, [h('p', body)], buttons);
   }
 
   promotePeer(p) {
