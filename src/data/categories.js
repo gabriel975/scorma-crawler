@@ -21,7 +21,7 @@ export const TRADER_SECTIONS = [
 
 /** Crafting section order. */
 export const CRAFT_CATS = [
-  'Quick Use', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
+  'Quick Use', 'Drones', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
   'Attachments', 'Runes', 'Keys', 'Other',
 ];
 
@@ -94,7 +94,7 @@ export function craftCategoryForRecipe(recipe, outDef) {
 }
 
 /** Legacy / granular craft categories that now live under the single Quick Use section. */
-const QUICK_USE_CRAFT = new Set(['Supplies', 'Throwables', 'Tools', 'Drones', 'Quick Use']);
+const QUICK_USE_CRAFT = new Set(['Supplies', 'Throwables', 'Tools', 'Quick Use']);
 
 function craftCategoryRaw(recipe, outDef) {
   const legacy = { Kits: 'Loadouts', Mods: 'Attachments', Weapons: outDef?.type === 'magic' ? 'Magic' : 'Guns', Gear: null };
