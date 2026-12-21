@@ -10,6 +10,8 @@ import { generateTrainingLevel } from '../gen/training.js';
 import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
 import { Effects } from '../systems/effects.js';
+import { PhaserRaidRenderer } from '../render/phaserRenderer.js';
+import { assertRendererContract } from '../render/renderer.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
@@ -4312,6 +4314,8 @@ export default class RaidScene extends Phaser.Scene {
     }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
+    this.renderer?.dispose?.();
+    this.renderer = null;
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.hud?.destroy();
