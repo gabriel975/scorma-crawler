@@ -64,9 +64,21 @@ assert.ok(tr.instanceCounts.walls > 0);
 assert.strictEqual(tr.worldGroup.children.length, 3, 'exactly 3 instanced meshes (floors, walls, ceilings)');
 assert.ok(tr.scene.fog, 'biome fog configured');
 
-tr.updateCamera({ x: 32, y: 48, yaw: 0.5, pitch: -0.1 });
+tr.updateCamera({ x: 32, y: 48, yaw: 0.5, pitch: -0.1, dtMs: 16.6 });
 assert.strictEqual(tr.camera.position.x, 2);
 assert.strictEqual(tr.camera.position.z, 3);
+assert.ok(tr.perf.getAvgFps() > 0, 'perf monitor recorded frame');
+
+// Step F integration: weapon viewmodel, entities, telegraphs, lights, modifier fog, FX
+const vm = tr.setWeaponViewmodel('gun', { tier: 3 });
+assert.ok(vm && tr.camera.children.includes(vm), 'viewmodel attached to camera');
+tr.syncEntities({
+  enemies: [{ id: 'e1', x: 64, y: 64, isElite: true }],
+  telegraphs: [{ id: 't1', shape: 'circle', x: 64, y: 64, radius: 32, progress: 0.5 }],
+  lights: [{ x: 32, y: 48, color: 0xffaa44, intensity: 1.5, distance: 8 }],
+}, { dt: 0.016, time: 1.0, mods: { visionMul: 0.6, toxicAir: true }, inMiasma: false });
+assert.strictEqual(tr.telegraphGroup.children.length, 1, 'telegraph mesh added');
+tr.spawnFx('explosion', 64, 64, { count: 8 });
 
 // Training Ground world builds cleanly
 const trainingLevel = generateTrainingLevel();
@@ -75,9 +87,10 @@ assert.ok(tr.instanceCounts.floors > 0);
 assert.strictEqual(tr.instanceCounts.floors, tr.instanceCounts.ceilings);
 assert.ok(tr.instanceCounts.walls > 0);
 
-// Low-quality 3D mode drops dynamic lights & shortens fog
+// Low-quality 3D mode drops dynamic lights, disables head-bob, shortens fog
 tr.setQuality('low');
 assert.strictEqual(tr.quality.mode, 'low');
+assert.strictEqual(tr.controls.headBob, false);
 assert.strictEqual(tr.hemiLight, null);
 assert.strictEqual(tr.headlamp, null);
 assert.strictEqual(tr.scene.fog.far, lowFog.far);
@@ -86,5 +99,6 @@ tr.dispose();
 assert.strictEqual(tr.ready, false);
 assert.strictEqual(tr.disposed, true);
 assert.strictEqual(tr.scene, null);
+assert.strictEqual(tr.viewmodel, null);
 
 console.log('test-three-world ok');

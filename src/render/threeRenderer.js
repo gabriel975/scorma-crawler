@@ -1,6 +1,9 @@
-// 3D Phase Step B — Three.js core & instanced world renderer implementing the Step A Renderer contract.
-// Supports Standard (hemisphere + headlamp point light) and Low-quality 3D mode (unlit basic materials,
-// pixelRatioCap <= 1.0, shorter fog/draw distance). Flat single-height rooms (verticality comes in Phase 5).
+// 3D Phase Step F — Integrated Three.js first-person renderer uniting Steps B–E:
+//   - Step B: instanced floors/walls/ceilings + biome palettes (`threeWorld.js`)
+//   - Step C: pointer-lock first-person controls + low-poly 3D weapon viewmodels
+//   - Step D: billboarded entity sprites, pooled projectiles/particles, boss telegraphs
+//   - Step E: pooled dynamic lights (max 6 standard / 0 low), modifier fog, perf monitor
+// Default quality is always `standard`; `low` is manually toggled in Settings.
 
 import * as THREE from 'three';
 import { DEFAULT_QUALITY, createQualityConfig, worldToXZ } from './renderer.js';
@@ -11,6 +14,12 @@ import {
   buildWorldInstances,
   computeFogRange,
 } from './threeWorld.js';
+import { FirstPersonControls } from './firstPersonControls.js';
+import { buildWeaponViewmodel, updateViewmodelAnim, disposeViewmodel } from './viewmodels.js';
+import { ThreeEntityLayer } from './threeEntities.js';
+import { buildTelegraphMesh, updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
+import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
+import { createPerfMonitor } from './threePerf.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -21,25 +30,46 @@ export class ThreeRaidRenderer {
     this.camera = null;
     this.renderer = null;
     this.worldGroup = null;
+    this.telegraphGroup = null;
+    this.controls = new FirstPersonControls({
+      quality: this.quality.mode,
+      headBob: this.quality.headBob,
+    });
+    this.entities = new ThreeEntityLayer();
+    this.lightingRig = null;
+    this.viewmodel = null;
+    this.viewmodelType = null;
+    this.perf = createPerfMonitor();
     this.headlamp = null;
     this.hemiLight = null;
+    this.biome = null;
     this.colors = resolveBiomeColors(null);
     this.instanceCounts = { floors: 0, walls: 0, ceilings: 0 };
     this.ready = false;
     this.disposed = false;
     this._disposables = [];
+    this._lastTime = 0;
   }
 
   init() {
     if (this.ready) return;
     this.scene = new THREE.Scene();
     this.worldGroup = new THREE.Group();
-    this.scene.add(this.worldGroup);
+    this.telegraphGroup = new THREE.Group();
+    this.scene.add(this.worldGroup, this.telegraphGroup, this.entities.group);
 
     const width = this.container?.clientWidth || 1280;
     const height = this.container?.clientHeight || 720;
-    this.camera = new THREE.PerspectiveCamera(75, width / Math.max(1, height), 0.1, this.quality.drawDistanceTiles + 4);
+    this.camera = new THREE.PerspectiveCamera(
+      this.controls.fov,
+      width / Math.max(1, height),
+      0.1,
+      this.quality.drawDistanceTiles + 4,
+    );
     this.camera.position.set(1, 1.35, 1);
+    this.scene.add(this.camera);
+
+    this.lightingRig = new ThreeLightingRig(this.scene, { quality: this.quality.mode });
 
     if (typeof document !== 'undefined' && this.container) {
       this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.mode !== 'low', powerPreference: 'default' });
@@ -71,6 +101,12 @@ export class ThreeRaidRenderer {
       this.headlamp.position.copy(this.camera.position);
       this.scene.add(this.hemiLight, this.headlamp);
     }
+    this.lightingRig?.update?.({
+      cameraPos: this.camera?.position,
+      sources: [],
+      quality: this.quality.mode,
+      time: this._lastTime,
+    });
   }
 
   _clearWorld() {
@@ -97,6 +133,7 @@ export class ThreeRaidRenderer {
   buildWorld(level, biome) {
     if (!this.scene || !this.worldGroup) this.init();
     this._clearWorld();
+    this.biome = biome || null;
     this.colors = resolveBiomeColors(biome);
 
     const bg = new THREE.Color(this.colors.bg);
@@ -158,31 +195,112 @@ export class ThreeRaidRenderer {
     };
   }
 
-  syncEntities() {
-    // Populated in Step D (billboarded enemies, elites, bosses, pickups, projectiles).
+  /** Equip/replace the low-poly 3D first-person weapon viewmodel attached to the camera. */
+  setWeaponViewmodel(itemType = 'gun', opts = {}) {
+    if (!this.camera) return null;
+    if (this.viewmodel) {
+      this.camera.remove(this.viewmodel);
+      disposeViewmodel(this.viewmodel);
+      this.viewmodel = null;
+    }
+    this.viewmodelType = itemType;
+    this.viewmodel = buildWeaponViewmodel(itemType, {
+      ...opts,
+      lowQuality: this.quality.mode === 'low',
+    });
+    this.camera.add(this.viewmodel);
+    return this.viewmodel;
   }
 
-  spawnFx() {
-    // Populated in Step D (3D hit particles, muzzle flashes, boss telegraph decals).
+  /** Sync billboarded entities, projectiles, boss telegraphs, pooled lights, and modifier fog. */
+  syncEntities(snapshot = {}, opts = {}) {
+    if (!this.ready) return;
+    const dt = opts.dt ?? 0.016;
+    const time = opts.time ?? this._lastTime;
+    this._lastTime = time;
+
+    this.entities.syncEntities(snapshot, { quality: this.quality.mode });
+    if (dt > 0) this.entities.update(dt);
+
+    if (this.telegraphGroup && Array.isArray(snapshot.telegraphs)) {
+      while (this.telegraphGroup.children.length) {
+        const child = this.telegraphGroup.children[0];
+        this.telegraphGroup.remove(child);
+      }
+      for (const tg of snapshot.telegraphs) {
+        const mesh = buildTelegraphMesh(tg);
+        if (mesh) this.telegraphGroup.add(mesh);
+      }
+      updateTelegraphs(this.telegraphGroup, snapshot.telegraphs, time);
+    }
+
+    if (Array.isArray(snapshot.lights) && this.lightingRig) {
+      this.lightingRig.update({
+        cameraPos: this.camera?.position,
+        sources: snapshot.lights,
+        quality: this.quality.mode,
+        time,
+      });
+    }
+
+    if (this.scene?.fog && (opts.mods || opts.inMiasma != null)) {
+      const env = computeEnvironmentFog({
+        biome: this.biome,
+        quality: this.quality.mode,
+        mods: opts.mods,
+        inMiasma: !!opts.inMiasma,
+      });
+      this.scene.fog.color.set(env.color);
+      this.scene.fog.near = env.near;
+      this.scene.fog.far = env.far;
+      if (this.scene.background && typeof this.scene.background.set === 'function') {
+        this.scene.background.set(env.color);
+      }
+    }
+  }
+
+  spawnFx(kind, x, y, opts = {}) {
+    if (kind === 'particles' || kind === 'spark' || kind === 'blood' || kind === 'explosion') {
+      const pos = worldToXZ(x, y, opts.elevation ?? 0.8);
+      this.entities.spawnParticles(pos, {
+        count: opts.count ?? (kind === 'explosion' ? 16 : 6),
+        color: opts.color ?? (kind === 'blood' ? 0x8c1f2e : 0xffaa44),
+        life: opts.life ?? 0.35,
+      });
+    }
   }
 
   updateCamera(state = {}) {
     if (!this.camera) return;
+    if (typeof state.dtMs === 'number') this.perf.recordFrame(state.dtMs);
     if (typeof state.x === 'number' && typeof state.y === 'number') {
       const pos = worldToXZ(state.x, state.y, state.eyeHeight ?? 1.35);
       this.camera.position.set(pos.x, pos.y, pos.z);
     }
-    if (typeof state.yaw === 'number') {
-      this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = state.yaw;
-      if (typeof state.pitch === 'number') this.camera.rotation.x = state.pitch;
+    const yaw = typeof state.yaw === 'number' ? state.yaw : this.controls.yaw;
+    const pitch = typeof state.pitch === 'number' ? state.pitch : this.controls.pitch;
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y = yaw;
+    this.camera.rotation.x = pitch;
+
+    if (this.viewmodel) {
+      updateViewmodelAnim(this.viewmodel, {
+        recoil: state.recoil ?? 0,
+        reloadT: state.reloadT ?? 0,
+        bobX: state.bobX ?? 0,
+        bobY: state.bobY ?? 0,
+        dt: state.dt ?? 0.016,
+      });
     }
+
     if (this.headlamp) this.headlamp.position.copy(this.camera.position);
     if (this.renderer && this.scene) this.renderer.render(this.scene, this.camera);
   }
 
   setQuality(mode) {
     this.quality = createQualityConfig(mode);
+    this.controls.headBob = this.quality.headBob;
+    this.controls.quality = this.quality.mode;
     if (this.camera) {
       this.camera.far = this.quality.drawDistanceTiles + 4;
       this.camera.updateProjectionMatrix();
@@ -207,6 +325,20 @@ export class ThreeRaidRenderer {
   }
 
   dispose() {
+    this.controls?.releasePointerLock?.();
+    this.controls?.detach?.();
+    if (this.viewmodel) {
+      this.camera?.remove(this.viewmodel);
+      disposeViewmodel(this.viewmodel);
+      this.viewmodel = null;
+    }
+    if (this.telegraphGroup) {
+      disposeTelegraphs(this.telegraphGroup);
+      this.telegraphGroup = null;
+    }
+    this.entities?.dispose?.();
+    this.lightingRig?.dispose?.();
+    this.lightingRig = null;
     this._clearWorld();
     if (this.renderer) {
       this.renderer.domElement?.remove?.();
