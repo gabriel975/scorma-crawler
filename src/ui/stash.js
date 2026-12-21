@@ -115,6 +115,8 @@ class StashScreen {
     this.treeSearchFocus = false;
     this.treeSearchCaret = 0;
     ensureSkillSave(this.d);
+    this.sellMode = false;
+    this.sellPick = new Set();
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
     // Preserve last selected map across raid → lobby remounts (and page reloads).
     this.biome = resolveDeployMapId(this.d.selectedMap);
@@ -127,7 +129,6 @@ class StashScreen {
     this.stashFilter = 'all';
     this.sellFilter = 'all';
     this.craftCatFilter = 'all';
-    this.craftUnlockFilter = 'all'; // all | unlocked | locked
     this.traderBuyIndex = null; // selected stock row index in traderStock()
     this.buyQty = 1;
     this.trainingMonsters = false;
@@ -354,7 +355,15 @@ class StashScreen {
       },
     }, label)));
     const topRight = h('div.top-right',
-      credits(d.credits),
+      h('button.credits-btn', {
+        type: 'button', title: 'Open Trader',
+        onClick: () => {
+          sfx.play('ui');
+          this.tab = 'trader'; this.preRaid = false; this.mapSelectOpen = false;
+          this.setJoinOpen(false); this.peerMenu = null; this.profileOpen = false;
+          this.render();
+        },
+      }, credits(d.credits)),
       this.renderProfileChip(partyNet),
       btn('Settings', () => showSettings(() => this.render()), 'small ghost'),
     );
@@ -689,6 +698,7 @@ class StashScreen {
   applyPlayerName(raw) {
     const clean = String(raw ?? '').trim().slice(0, 14) || 'Crawler';
     save.data.name = clean;
+    save.data.nameSet = true;
     this.d = save.data;
     save.commit();
     if (liveNet?.connected) {
@@ -993,6 +1003,11 @@ class StashScreen {
     const stashTitle = h('div.pane-title');
     stashTitle.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
     stashTitle.appendChild(h('span.stash-value', credits(stashValue)));
+    stashTitle.appendChild(btn(this.sellMode ? 'Done selling' : 'Sell…', () => {
+      this.sellMode = !this.sellMode;
+      this.sellPick = new Set();
+      this.render();
+    }, `small${this.sellMode ? ' primary' : ' ghost'}`));
     stashPane.appendChild(stashTitle);
     stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     stashPane.appendChild(this.filterRow(
@@ -1007,6 +1022,12 @@ class StashScreen {
         dragPayload: { uid: it.uid, from: 'stash' },
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash', ontoUid: it.uid }),
         onClick: (e) => {
+          if (this.sellMode) {
+            if (!this.isSellable(it)) { toast('Not sellable'); return; }
+            if (this.sellPick.has(it.uid)) this.sellPick.delete(it.uid); else this.sellPick.add(it.uid);
+            this.render();
+            return;
+          }
           if (e?.shiftKey) {
             this.shiftClickItem({ uid: it.uid, where: 'stash' });
             return;
@@ -1014,7 +1035,9 @@ class StashScreen {
           this.selected = { uid: it.uid, where: 'stash' }; this.render();
         },
       }));
+      if (this.sellMode && this.sellPick.has(it.uid)) grid.lastChild.classList.add('sell-picked');
     }
+    if (this.sellMode) stashPane.appendChild(this.renderSellBar(filtered));
     stashPane.appendChild(grid);
     stashPane.appendChild(itemDropZone('Drop here → stash', (payload) => this.handleDragDrop(payload, { type: 'stash' })));
     if (!this.d.stash.length) stashPane.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
@@ -1148,6 +1171,10 @@ class StashScreen {
         actions.appendChild(btn(`Sell ${item.qty > 1 ? '1 ' : ''}for ${Math.floor(price / item.qty) || 0}`, () => this.sell(item, 1), 'small primary'));
         if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
       }
+    }
+    if (context === 'loadout' && where === 'stash' && !this.sellMode && this.isSellable(item)) {
+      const unitPrice = Math.floor(itemValue({ ...item, qty: 1 }) * this.sellRate());
+      actions.appendChild(btn(`Sell${item.qty > 1 ? ' all' : ''} for ${unitPrice * item.qty}`, () => this.confirmSell([item.uid]), 'small'));
     }
     // Learn Blueprints only in Stash (lobby) — never mid-raid.
     if (d.type === 'blueprint' && context === 'loadout' && where === 'stash') {
@@ -1738,6 +1765,62 @@ class StashScreen {
     side.append(sellPane, this.renderTraderPurchasePanel(buyStock));
   }
 
+  isSellable(item) {
+    return !!item && !item.loaner && item.id !== CROWBAR_ID && !ITEMS[item.id]?.fixed;
+  }
+
+  sellTotal(uids) {
+    const rate = this.sellRate();
+    let total = 0;
+    for (const uid of uids) {
+      const it = this.d.stash.find((i) => i.uid === uid);
+      if (it && this.isSellable(it)) total += Math.floor(itemValue({ ...it, qty: 1 }) * rate * it.qty);
+    }
+    return total;
+  }
+
+  renderSellBar(filtered) {
+    const picked = [...this.sellPick].filter((u) => this.d.stash.some((i) => i.uid === u));
+    const bar = h('div.sell-bar', h('span.small', `${picked.length} selected · `, credits(this.sellTotal(picked))));
+    bar.appendChild(btn('Select all shown', () => {
+      for (const it of filtered) if (this.isSellable(it)) this.sellPick.add(it.uid);
+      this.render();
+    }, 'small ghost'));
+    if (picked.length) {
+      bar.appendChild(btn('Clear', () => { this.sellPick = new Set(); this.render(); }, 'small ghost'));
+      bar.appendChild(btn('Sell selected', () => this.confirmSell(picked), 'small primary'));
+    }
+    return bar;
+  }
+
+  /** Confirm then sell whole stacks for the given stash uids (Stash-tab selling; same rate as Trader). */
+  confirmSell(uids) {
+    const items = uids.map((u) => this.d.stash.find((i) => i.uid === u)).filter((i) => this.isSellable(i));
+    if (!items.length) return;
+    const total = this.sellTotal(items.map((i) => i.uid));
+    const names = items.slice(0, 6).map((i) => h('div.small', `${i.qty > 1 ? i.qty + '× ' : ''}${ITEMS[i.id]?.name || i.id}`));
+    if (items.length > 6) names.push(h('div.small.muted', `…and ${items.length - 6} more`));
+    modal('Sell items?', [
+      h('p', `Sell ${items.length} stack${items.length === 1 ? '' : 's'} for ${total} credits? This cannot be undone.`),
+      ...names,
+    ], [['Cancel'], ['Sell', () => this.sellStacks(items.map((i) => i.uid)), 'primary']]);
+  }
+
+  sellStacks(uids) {
+    const total = this.sellTotal(uids);
+    const set = new Set(uids.filter((u) => this.isSellable(this.d.stash.find((i) => i.uid === u))));
+    this.d.stash = this.d.stash.filter((i) => !set.has(i.uid));
+    this.d.credits += total;
+    this.d.stats.creditsEarned += total;
+    this.sellPick = new Set();
+    if (this.selected && set.has(this.selected.uid)) this.selected = null;
+    sfx.play('coin');
+    toast(`Sold for ${total} credits`);
+    this.normalize();
+    save.commit();
+    this.render();
+  }
+
   sellRate() {
     const st = computeStats(this.d, this.inv);
     return st.sellPriceBonus != null ? st.sellPriceBonus : 0.5;
@@ -1769,25 +1852,14 @@ class StashScreen {
     const main = h('div.stash-main', { 'data-scroll': 'craft' });
     const side = h('div.stash-side', { 'data-scroll': 'craft-side' });
     body.append(main, side);
-    const unlockedBp = countUnlockedBlueprints(this.d.unlockedBlueprints);
     main.appendChild(h('h2', 'Workbench'));
-    main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Epic/Legendary recipes need Blueprints found in raids.'));
-    main.appendChild(h('div.bp-progress', `Blueprints: ${unlockedBp} / ${BLUEPRINT_TOTAL}`));
+    main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Learn Blueprints from raids to unlock more recipes.'));
 
     const catFilters = [{ id: 'all', label: 'All' }, ...CRAFT_CATS.map((c) => ({ id: c, label: c }))];
     main.appendChild(this.filterRow(catFilters, this.craftCatFilter, (id) => {
       this.craftCatFilter = id;
       this.render();
     }));
-    main.appendChild(this.filterRow(
-      [
-        { id: 'all', label: 'All' },
-        { id: 'unlocked', label: 'Unlocked' },
-        { id: 'locked', label: 'Locked' },
-      ],
-      this.craftUnlockFilter,
-      (id) => { this.craftUnlockFilter = id; this.render(); },
-    ));
 
     const byCat = Object.fromEntries(CRAFT_CATS.map((c) => [c, []]));
     for (const r of RECIPES) {
@@ -1804,10 +1876,7 @@ class StashScreen {
     for (const cat of catsToShow) {
       let recipes = byCat[cat] || [];
       recipes = recipes.filter((r) => {
-        const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
-        if (this.craftUnlockFilter === 'unlocked') return unlocked;
-        if (this.craftUnlockFilter === 'locked') return !unlocked;
-        return true;
+        return recipeIsUnlocked(r, this.d.unlockedBlueprints);
       });
       if (!recipes.length) continue;
       shownRecipes += recipes.length;
@@ -1841,11 +1910,7 @@ class StashScreen {
       main.appendChild(list);
     }
     if (!shownRecipes) {
-      const emptyMsg = this.craftUnlockFilter === 'locked'
-        ? (this.craftCatFilter === 'all' ? 'All blueprints unlocked!' : 'No locked blueprints in this category.')
-        : this.craftUnlockFilter === 'unlocked'
-          ? 'No unlocked recipes in this category yet.'
-          : 'No recipes in this category.';
+      const emptyMsg = 'No unlocked recipes in this category yet.';
       main.appendChild(h('div.muted.small.mt', emptyMsg));
     }
     side.appendChild(h('h2', 'Materials'));

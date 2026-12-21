@@ -48,6 +48,7 @@ function defaults() {
   return {
     version: SAVE_VERSION,
     name: 'Crawler',
+    nameSet: false,
     credits: RULES.economy.startingCredits,
     xp: 0,
     level: 1,

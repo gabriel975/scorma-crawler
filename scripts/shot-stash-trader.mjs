@@ -55,7 +55,7 @@ await page.locator('.side-tab', { hasText: 'Trader' }).click();
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(OUT, 'round2_trader.png') });
 // scroll trader for throwables/smoke
-await page.locator('h3', { hasText: 'Throwables' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await page.locator('h3', { hasText: 'Quick Use' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(200);
 await page.screenshot({ path: path.join(OUT, 'round2_trader_throwables.png') });
 

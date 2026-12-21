@@ -194,41 +194,26 @@ async function main() {
     assert('no Common/Heart Seed recipes', craftStats.commonsWithRecipes.length === 0, JSON.stringify(craftStats.commonsWithRecipes));
     assert('Hatch Key unlocked', craftStats.hatchUnlocked === true);
     assert('91 Blueprint items registered', craftStats.bpCount === 91, String(craftStats.bpCount));
-    assert('progress shows 0 / 91', /Blueprints:\s*0\s*\/\s*91/.test(craftStats.progress), craftStats.progress);
+    assert('no Blueprint progress counter in Workbench', craftStats.progress === '', craftStats.progress);
 
     // Materials category filter
     const matsBtn = page.locator('.filter-row .btn', { hasText: 'Materials' }).first();
     await matsBtn.click();
     await page.waitForTimeout(200);
     const matListCount = await page.locator('.stash-main .list-item').count();
-    assert('Materials filter shows 17 recipes', matListCount === 17, String(matListCount));
+    assert('Materials filter shows 15 unlocked recipes only', matListCount === 15, String(matListCount));
 
-    // Locked filter (exact — avoid matching "Unlocked")
+    // Locked recipes are hidden entirely: no Locked/Unlocked filter, no locked cards.
     await page.locator('.filter-row .btn', { hasText: /^All$/ }).first().click();
-    await page.locator('.filter-row .btn', { hasText: /^Locked$/ }).click();
     await page.waitForTimeout(200);
     const lockedCount = await page.locator('.stash-main .list-item.bp-locked').count();
-    assert('Locked filter shows Blueprint-gated cards', lockedCount === 91, String(lockedCount));
-    const craftDisabled = await page.evaluate(() => {
-      const btn = [...document.querySelectorAll('button.btn')].find((b) => b.textContent.trim() === 'Craft');
-      // Select first locked if none selected detail
-      return true;
-    });
-
-    // Select a locked recipe and verify Craft is disabled + blocked
-    await page.locator('.stash-main .list-item.bp-locked').first().click();
-    await page.waitForTimeout(150);
-    const lockedDetail = await page.evaluate(() => {
-      const badge = !!document.querySelector('.bp-req-badge');
-      const craft = [...document.querySelectorAll('button.btn')].find((b) => b.textContent.trim() === 'Craft');
-      return { badge, disabled: craft ? craft.disabled : null, label: craft?.textContent };
-    });
-    assert('locked card shows Blueprint Required badge', lockedDetail.badge === true);
-    assert('Craft button disabled when locked', lockedDetail.disabled === true);
+    assert('Workbench shows no locked recipe cards', lockedCount === 0, String(lockedCount));
+    const lockedFilterBtn = await page.locator('.filter-row .btn', { hasText: /^(Locked|Unlocked)$/ }).count();
+    assert('Locked/Unlocked filter removed', lockedFilterBtn === 0, String(lockedFilterBtn));
+    const allCards = await page.locator('.stash-main .list-item').count();
+    assert('Workbench lists exactly the 153 unlocked recipes', allCards === 153, String(allCards));
 
     // Unlocked filter + craft a material recipe
-    await page.locator('.filter-row .btn', { hasText: /^Unlocked$/ }).click();
-    await page.waitForTimeout(150);
     await page.locator('.filter-row .btn', { hasText: /^Materials$/ }).first().click();
     await page.waitForTimeout(150);
     // Click Blast Powder recipe
