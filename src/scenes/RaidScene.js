@@ -17,6 +17,9 @@ import { assertRendererContract } from '../render/renderer.js';
 import {
   aimPointFromYaw, yawFromAim, moveAxesFromLook, normalizeGraphicsMode,
 } from '../render/fpsInput.js';
+import {
+  createVerticalBody, stepVerticalBody, sampleElevation, EYE_HEIGHT_BASE,
+} from '../render/threePhysics.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
@@ -2793,9 +2796,14 @@ export default class RaidScene extends Phaser.Scene {
     this._vmRecoil = isSpec ? 0 : Math.max(0, (this._vmRecoil || 0) - dt * 8);
     const isSprinting = !isSpec && Boolean(me.sprinting);
     const roll = (!isSpec && me.dodging > 0) ? 0.09 : 0;
+    if (!this._vbody) this._vbody = createVerticalBody(0);
+    const groundY = sampleElevation(r.elevationMap, camActor.x, camActor.y);
+    stepVerticalBody(this._vbody, dt, groundY, false);
+    const eyeHeight = EYE_HEIGHT_BASE + this._vbody.y;
     r.updateCamera({
       x: camActor.x,
       y: camActor.y,
+      eyeHeight,
       yaw,
       pitch,
       roll,
