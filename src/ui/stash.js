@@ -2665,6 +2665,23 @@ class StashScreen {
     return list;
   }
 
+  renderDailyButtons() {
+    const list = h('div.quest-cards');
+    for (const c of ensureDailyContracts(this.d)) {
+      const def = DAILY_BY_ID[c.id];
+      if (!def) continue;
+      const prog = Math.min(c.target, c.progress || 0);
+      const status = c.claimed ? 'CLAIMED' : prog >= c.target ? 'READY' : `${prog}/${c.target}`;
+      const card = h('div.quest-card.quest-row' + (!c.claimed && prog >= c.target ? '.ready' : ''),
+        h('div.quest-card-title', def.title),
+        h('div.tiny.muted', status));
+      card.style.cursor = 'pointer';
+      card.onclick = () => { sfx.play('ui'); this.selectedQuestId = c.id; this.tab = 'quests'; this.render(); };
+      list.appendChild(card);
+    }
+    return list;
+  }
+
   renderLobby(body) {
     body.classList.add('lobby-body');
     body.style.gridTemplateColumns = '1fr';
@@ -2723,8 +2740,8 @@ class StashScreen {
     root.appendChild(topActions);
 
     root.appendChild(h('div.lobby-quests',
-      h('h3', 'Quests'),
-      this.renderQuestCards(false),
+      h('h3', 'Daily Quests'),
+      this.renderDailyButtons(),
     ));
 
     const bottom = h('div.lobby-bottom', { cls: net ? '' : 'solo' });
