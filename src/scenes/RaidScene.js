@@ -1454,6 +1454,25 @@ export default class RaidScene extends Phaser.Scene {
     sfx.play('hit');
   }
 
+  /** Return true when no wall tile blocks the segment between two world coordinates. */
+  hasClearWallLOS(x1, y1, x2, y2) {
+    const lvl = this.level;
+    if (!lvl?.grid) return true;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    const steps = Math.max(1, Math.ceil(dist / 4));
+    for (let i = 1; i < steps; i++) {
+      const f = i / steps;
+      const tx = Math.floor((x1 + dx * f) / TILE);
+      const ty = Math.floor((y1 + dy * f) / TILE);
+      if (tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h || blocksSight(lvl.grid[ty * lvl.w + tx])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   meleeHit(p, range, arc, dmg, knock, element) {
     let hit = false;
     for (const e of this.enemies.values()) {
@@ -1466,6 +1485,7 @@ export default class RaidScene extends Phaser.Scene {
       while (da > Math.PI) da -= Math.PI * 2;
       while (da < -Math.PI) da += Math.PI * 2;
       if (Math.abs(da) > arc / 2) continue;
+      if (!this.hasClearWallLOS(p.x, p.y, e.x, e.y)) continue;
       hit = true;
       this.damageEnemy(e, { amount: dmg, element, isBullet: false, ap: 0.5, knock, angle: Math.atan2(dy, dx), from: p.id, crit: Math.random() < p.stats.crit });
     }
@@ -1474,6 +1494,7 @@ export default class RaidScene extends Phaser.Scene {
       if (c.opened || c.sealed || c.vineLocked) continue;
       if (c.kind !== 'crate' && c.kind !== 'main_small') continue;
       if (Math.hypot(c.wx - p.x, c.wy - p.y) > range + 8) continue;
+      if (!this.hasClearWallLOS(p.x, p.y, c.wx, c.wy)) continue;
       this.requestOpen(c);
       hit = true;
     }
@@ -1487,6 +1508,7 @@ export default class RaidScene extends Phaser.Scene {
         while (da > Math.PI) da -= Math.PI * 2;
         while (da < -Math.PI) da += Math.PI * 2;
         if (Math.abs(da) > arc / 2) continue;
+        if (!this.hasClearWallLOS(p.x, p.y, o.x, o.y)) continue;
         this.hitRival(o, o.downed ? 999 : dmg, element, dx, dy);
         hit = true;
       }
