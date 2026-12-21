@@ -2056,7 +2056,25 @@ class StashScreen {
         det.appendChild(h('div.desc', out.desc || ''));
       }
       for (const [id, q] of Object.entries(r.in)) {
-        det.appendChild(statRow(ITEMS[id].name, `${this.countInStash(id)} / ${q}`, this.countInStash(id) >= q ? 'green' : 'red'));
+        const have = this.countInStash(id);
+        const row = statRow(ITEMS[id].name, `${have} / ${q}`, have >= q ? 'green' : 'red');
+        const subRecipe = RECIPES.find((x) => x.out.id === id);
+        if (subRecipe) {
+          const go = btn('Craft →', () => {
+            sfx.play('ui');
+            const subCat = craftCategoryForRecipe(subRecipe, ITEMS[subRecipe.out.id]);
+            if (this.craftCatFilter !== 'all' && this.craftCatFilter !== subCat) {
+              this.craftCatFilter = subCat;
+            }
+            this.selectedRecipe = subRecipe.id;
+            this.render();
+          }, 'small ghost');
+          go.style.marginLeft = '6px';
+          go.style.padding = '1px 6px';
+          go.style.fontSize = '11px';
+          row.appendChild(go);
+        }
+        det.appendChild(row);
       }
       const craftBtn = btn('Craft', () => {
         if (!recipeIsUnlocked(r, this.d.unlockedBlueprints)) {
