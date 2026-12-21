@@ -308,8 +308,22 @@ export class ThreeEntityLayer {
     }
   }
 
+  /** Spawn a short-lived 3D tracer streak between two world XZ points. */
+  spawnTracer(fromPos, toPos, { color = 0xffe066, life = 0.09 } = {}) {
+    if (this.disposed || !fromPos || !toPos) return;
+    if (!this._tracers) this._tracers = [];
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(fromPos.x, fromPos.y ?? 0.9, fromPos.z),
+      new THREE.Vector3(toPos.x, toPos.y ?? 0.9, toPos.z),
+    ]);
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
+    const line = new THREE.Line(geo, mat);
+    this.group.add(line);
+    this._tracers.push({ line, life, maxLife: life });
+  }
+
   /**
-   * Advance active particles and recycle expired meshes into the pool.
+   * Advance active particles & tracers and recycle expired meshes into the pool.
    */
   update(dt = 0) {
     if (this.disposed || dt <= 0) return;
@@ -331,6 +345,20 @@ export class ThreeEntityLayer {
       p.mesh.material.opacity = ratio;
       p.mesh.scale.set(ratio, ratio, ratio);
     }
+    if (this._tracers) {
+      for (let i = this._tracers.length - 1; i >= 0; i--) {
+        const t = this._tracers[i];
+        t.life -= dt;
+        if (t.life <= 0) {
+          this.group.remove(t.line);
+          t.line.geometry?.dispose?.();
+          t.line.material?.dispose?.();
+          this._tracers.splice(i, 1);
+          continue;
+        }
+        t.line.material.opacity = Math.max(0, t.life / t.maxLife);
+      }
+    }
   }
 
   /** Free all geometries, materials, and tracked textures. */
@@ -351,6 +379,15 @@ export class ThreeEntityLayer {
       p.mesh.material?.dispose();
     }
     this.particles = [];
+
+    if (this._tracers) {
+      for (const t of this._tracers) {
+        this.group.remove(t.line);
+        t.line.geometry?.dispose?.();
+        t.line.material?.dispose?.();
+      }
+      this._tracers = [];
+    }
 
     for (const mesh of this._particlePool) {
       mesh.material?.dispose();

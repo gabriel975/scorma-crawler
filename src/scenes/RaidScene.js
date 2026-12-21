@@ -1278,8 +1278,22 @@ export default class RaidScene extends Phaser.Scene {
       const mx = m.x + Math.cos(m.angle) * 4;
       const my = m.y + Math.sin(m.angle) * 4;
       if (inView) this.fx.muzzle(mx, my, m.angle, m.big);
-      if (is3d) this.renderer?.spawnFx?.('spark', mx, my, { count: 4, color: 0xffe066, life: 0.14 });
-      sfx.play({ pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol', { vol: 0.5 });
+      if (is3d) {
+        this.renderer?.spawnFx?.('spark', mx, my, { count: 4, color: 0xffe066, life: 0.14 });
+        const trLen = m.range || (m.tex === 'shotgun' ? 96 : 160);
+        this.renderer?.spawnFx?.('tracer', mx, my, {
+          toX: mx + Math.cos(m.angle || 0) * trLen,
+          toY: my + Math.sin(m.angle || 0) * trLen,
+          color: m.color ?? 0xffe066,
+        });
+      }
+      const snd = { pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol';
+      if (is3d && this.me) {
+        const yaw = this.renderer?.controls?.yaw ?? 0;
+        sfx.playAt(snd, mx, my, this.me.x, this.me.y, yaw, { vol: 0.65 });
+      } else {
+        sfx.play(snd, { vol: 0.5 });
+      }
       // Spawn visual-only bullet so remote shots visibly travel on both instances.
       this._vfSeq = (this._vfSeq || 0) + 1;
       this.spawnProjectile({

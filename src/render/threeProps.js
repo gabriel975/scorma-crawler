@@ -160,8 +160,10 @@ export class ThreePropLayer {
     base.position.y = 0.15;
     const lid = new THREE.Mesh(this._chestLidGeo, mat);
     lid.position.y = 0.3;
+    lid.name = 'lid';
     const latch = new THREE.Mesh(this._latchGeo, this._latchMat);
     latch.position.set(0, 0.28, 0.23);
+    latch.name = 'latch';
     g.add(base, lid, latch);
     return g;
   }
@@ -172,6 +174,7 @@ export class ThreePropLayer {
     frame.position.y = 1.01;
     const slab = new THREE.Mesh(this._doorSlabGeo, this._doorMat);
     slab.position.y = 0.95;
+    slab.name = 'slab';
     g.add(frame, slab);
     return g;
   }
@@ -198,7 +201,7 @@ export class ThreePropLayer {
     const seenDoors = new Set();
     for (let i = 0; i < doors.length; i++) {
       const d = doors[i];
-      if (!d || d.open) continue;
+      if (!d) continue;
       const key = String(d.id ?? i);
       seenDoors.add(key);
       let g = this.doors.get(key);
@@ -210,6 +213,12 @@ export class ThreePropLayer {
       }
       const pos = worldToXZ(d.x, d.y, 0);
       g.position.set(pos.x, 0, pos.z);
+      // Smoothly slide door slab upward when open.
+      const slab = g.getObjectByName?.('slab');
+      if (slab) {
+        const targetY = d.open ? 2.85 : 0.95;
+        slab.position.y += (targetY - slab.position.y) * 0.18;
+      }
     }
     for (const [k, g] of this.doors.entries()) {
       if (!seenDoors.has(k)) {
@@ -263,6 +272,14 @@ export class ThreePropLayer {
       g.position.set(pos.x, 0, pos.z);
       const s = Number(p.scale) || 1;
       g.scale.set(s, s, s);
+      // Smoothly tilt lid open when container has been looted.
+      const lid = g.getObjectByName?.('lid');
+      if (lid) {
+        const targetRot = p.opened ? -1.1 : 0;
+        lid.rotation.x += (targetRot - lid.rotation.x) * 0.2;
+      }
+      const latch = g.getObjectByName?.('latch');
+      if (latch) latch.visible = !p.opened;
     }
     for (const [k, g] of this.containers.entries()) {
       if (!seenBoxes.has(k)) {
