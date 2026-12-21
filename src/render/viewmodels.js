@@ -80,10 +80,11 @@ export function buildWeaponViewmodel(itemType = 'gun', opts = {}) {
     addPart(group, new THREE.BoxGeometry(0.048, 0.048, 0.16), 0x1d1f23, [0, -0.015, 0.14], [0.1, 0, 0], low);
   }
 
-  const basePos = { x: 0.26, y: -0.22, z: -0.45 };
+  const basePos = { x: 0.28, y: -0.24, z: -0.48 };
   const baseRot = { x: 0, y: 0, z: 0 };
   group.position.set(basePos.x, basePos.y, basePos.z);
   group.rotation.set(baseRot.x, baseRot.y, baseRot.z);
+  group.scale.setScalar(0.62);
   group.userData = {
     itemType: type,
     tier: opts.tier ?? 1,

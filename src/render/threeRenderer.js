@@ -20,6 +20,7 @@ import { ThreeEntityLayer } from './threeEntities.js';
 import { buildTelegraphMesh, updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
 import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
+import { createTileTexture } from './threeTextures.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -147,14 +148,16 @@ export class ThreeRaidRenderer {
     this.instanceCounts = { floors: 0, walls: 0, ceilings: 0 };
   }
 
-  _makeMaterial(hex, { doubleSide = false, unlit = false } = {}) {
-    const color = new THREE.Color(hex);
+  _makeMaterial(hex, { doubleSide = false, unlit = false, map = null } = {}) {
+    const color = new THREE.Color(map ? '#ffffff' : hex);
     const side = doubleSide ? THREE.DoubleSide : THREE.FrontSide;
     // Ceilings face downward; use unlit/basic so they stay visible under ambient-only lighting.
+    const params = map ? { color, side, map } : { color, side };
     const mat = (unlit || this.quality.mode === 'low')
-      ? new THREE.MeshBasicMaterial({ color, side })
-      : new THREE.MeshLambertMaterial({ color, side });
+      ? new THREE.MeshBasicMaterial(params)
+      : new THREE.MeshLambertMaterial(params);
     this._disposables.push(mat);
+    if (map) this._disposables.push(map);
     return mat;
   }
 
@@ -175,7 +178,8 @@ export class ThreeRaidRenderer {
     if (floors.length) {
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.rotateX(-Math.PI / 2);
-      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.floor), floors.length);
+      const map = createTileTexture('floor', this.colors);
+      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.floor, { map }), floors.length);
       for (let i = 0; i < floors.length; i++) {
         dummy.position.set(floors[i].x, 0, floors[i].z);
         dummy.rotation.set(0, 0, 0);
@@ -189,7 +193,8 @@ export class ThreeRaidRenderer {
 
     if (walls.length) {
       const geo = new THREE.BoxGeometry(1, WALL_HEIGHT, 1);
-      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.wall), walls.length);
+      const map = createTileTexture('wall', this.colors);
+      const mesh = new THREE.InstancedMesh(geo, this._makeMaterial(this.colors.wall, { map }), walls.length);
       for (let i = 0; i < walls.length; i++) {
         dummy.position.set(walls[i].x, WALL_HEIGHT / 2, walls[i].z);
         dummy.rotation.set(0, 0, 0);
@@ -204,10 +209,11 @@ export class ThreeRaidRenderer {
     if (ceilings.length) {
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.rotateX(Math.PI / 2);
+      const map = createTileTexture('ceiling', this.colors);
       // Unlit + double-sided so downward-facing ceilings never go pitch black.
       const mesh = new THREE.InstancedMesh(
         geo,
-        this._makeMaterial(this.colors.ceiling, { doubleSide: true, unlit: true }),
+        this._makeMaterial(this.colors.ceiling, { doubleSide: true, unlit: true, map }),
         ceilings.length,
       );
       for (let i = 0; i < ceilings.length; i++) {
