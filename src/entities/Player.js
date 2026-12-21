@@ -255,6 +255,33 @@ export class Player {
     this.selectWeapon(order[(i + 1) % order.length]);
   }
 
+  /** Reversible mouse-wheel cycle: weapon1-3 → filled quick-use slots → crowbar. Never touches abilities. */
+  cycleSlot(dir = 1) {
+    const entries = [];
+    for (const s of WEAPON_SLOTS) {
+      if (this.inv.eq[s]) entries.push({ kind: 'weapon', slot: s });
+    }
+    for (const s of this.inv.activeQuickSlots()) {
+      const it = this.inv.eq[s];
+      if (it) entries.push({ kind: 'quick', slot: s, item: it });
+    }
+    entries.push({ kind: 'weapon', slot: 'crowbar' });
+    if (!entries.length) return;
+    const heldUid = this.heldQuickUid;
+    let cur = -1;
+    if (heldUid) {
+      cur = entries.findIndex((e) => e.kind === 'quick' && e.item.uid === heldUid);
+    }
+    if (cur < 0) {
+      cur = entries.findIndex((e) => e.kind === 'weapon' && e.slot === this.activeSlot);
+    }
+    const step = dir >= 0 ? 1 : -1;
+    const nextIdx = cur < 0 ? 0 : (cur + step + entries.length) % entries.length;
+    const next = entries[nextIdx];
+    if (next.kind === 'quick') this.holdQuickItem(next.item);
+    else this.selectWeapon(next.slot);
+  }
+
   speedMul() {
     const inv = this.inv;
     const over = inv.overweight();
