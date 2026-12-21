@@ -877,6 +877,11 @@ export class Player {
       sfx.play('deny');
       return false;
     }
+    if (u.heal && !u.shield && !u.mana && !u.stamina && !u.regen && !u.speed && !u.buff && this.hp >= this.hpMax) {
+      s.hud.message('Already at full health', 'muted');
+      sfx.play('deny');
+      return false;
+    }
     if (u.useTime) {
       if (this.usingItem > 0) return false;
       this.usingItem = Math.max(0.08, u.useTime * (this.stats.healUseSpeed || 1));
