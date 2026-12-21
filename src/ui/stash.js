@@ -2947,19 +2947,10 @@ class StashScreen {
     const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
     const mapName = map?.name || this.biome;
 
-    // Host / solo: Difficulty & Select Map above Ready Up. Guests: read-only difficulty pill + Ready Up.
-    if (this.biome !== 'training') {
+    // Guests see a read-only difficulty pill; host / solo configure difficulty inside Select Map.
+    if (this.biome !== 'training' && net && !net.isHost) {
       const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
-      if (!net || net.isHost) {
-        const diffLabel = `Difficulty · ${formatRaidModsLabel(preview)}`;
-        col.appendChild(btn(diffLabel, () => {
-          sfx.play('ui');
-          this.mapSelectOpen = true;
-          this.render();
-        }, 'small lobby-action-diff'));
-      } else {
-        col.appendChild(h('div.small.muted.lobby-diff-pill', formatRaidModsLabel(preview)));
-      }
+      col.appendChild(h('div.small.muted.lobby-diff-pill', formatRaidModsLabel(preview)));
     }
 
     if (!net || net.isHost) {
