@@ -167,7 +167,12 @@ export class FirstPersonControls {
   requestPointerLock() {
     if (!this._el || this._overlayActive()) return false;
     if (typeof this._el.requestPointerLock === 'function') {
-      this._el.requestPointerLock();
+      try {
+        const res = this._el.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {
+        return false;
+      }
       return true;
     }
     return false;
