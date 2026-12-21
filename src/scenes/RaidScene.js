@@ -1393,6 +1393,7 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (immune) {
       this.fx.number(e.x, e.y, 'IMMUNE', '#8d899c');
+      this.renderer?.spawnFx?.('damage', e.x, e.y, { text: 'IMMUNE', color: '#8d899c', crit: false });
       sfx.play('hit_armor');
       return;
     }
@@ -1402,7 +1403,9 @@ export default class RaidScene extends Phaser.Scene {
     }
     this.fx.flash(e.sprite, 0xffffff, 60);
     const col = mult > 1.2 ? '#ffd35a' : mult < 0.8 ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
-    this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, mult > 1.2 ? `${amount}!` : amount, col, crit || mult > 1.2);
+    const label = mult > 1.2 ? `${amount}!` : amount;
+    this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, label, col, crit || mult > 1.2);
+    this.renderer?.spawnFx?.('damage', e.x, e.y, { text: label, color: col, crit: crit || mult > 1.2 });
     const fam = e.def.family;
     const hitCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8;
     this.fx.blood(e.x, e.y, hitCol, angle || 0);

@@ -21,6 +21,7 @@ import { updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
 import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
 import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
+import { ThreeOverlay } from './threeOverlay.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -98,6 +99,7 @@ export class ThreeRaidRenderer {
     }
 
     this._applyLighting();
+    this.overlay = new ThreeOverlay(this.container);
     this.ready = true;
     this.disposed = false;
   }
@@ -288,9 +290,17 @@ export class ThreeRaidRenderer {
         this.scene.background.set(env.color);
       }
     }
+    if (this.overlay) {
+      this._lastEnemies = snapshot.enemies || [];
+      this.overlay.update(dt, this.camera, this._lastEnemies);
+    }
   }
 
   spawnFx(kind, x, y, opts = {}) {
+    if (kind === 'damage') {
+      this.overlay?.spawnDamageNumber?.(x, y, opts.text ?? '', opts.color ?? '#ffffff', Boolean(opts.crit));
+      return;
+    }
     if (kind === 'particles' || kind === 'spark' || kind === 'blood' || kind === 'explosion') {
       const pos = worldToXZ(x, y, opts.elevation ?? 0.8);
       this.entities.spawnParticles(pos, {
@@ -370,6 +380,8 @@ export class ThreeRaidRenderer {
     this.entities?.dispose?.();
     this.lightingRig?.dispose?.();
     this.lightingRig = null;
+    this.overlay?.dispose?.();
+    this.overlay = null;
     this._clearWorld();
     if (this.renderer) {
       this.renderer.domElement?.remove?.();
