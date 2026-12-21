@@ -251,6 +251,30 @@ export class ThreeRaidRenderer {
     const propDisposables = populateBiomePropMeshes(this.biomePropsGroup, level, biome, this.quality.mode);
     this._disposables.push(...propDisposables);
 
+    // Ambient floating dust / spores / embers (High quality only).
+    if (this.quality.mode !== 'low' && this.biomePropsGroup) {
+      const count = 220;
+      const positions = new Float32Array(count * 3);
+      const maxW = Math.max(8, level?.w || 40);
+      const maxH = Math.max(8, level?.h || 40);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = Math.random() * maxW;
+        positions[i * 3 + 1] = 0.2 + Math.random() * (CEILING_HEIGHT - 0.35);
+        positions[i * 3 + 2] = Math.random() * maxH;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const bId = biome?.id || 'mines';
+      const pCol = bId === 'roots' ? 0x7ef092 : bId === 'tombs' ? 0xc8c0e8 : 0xffbe63;
+      const pMat = new THREE.PointsMaterial({ color: pCol, size: 0.08, transparent: true, opacity: 0.65, depthWrite: false });
+      this._ambientDust = new THREE.Points(pGeo, pMat);
+      this._ambientDust.name = 'ambient_dust';
+      this.biomePropsGroup.add(this._ambientDust);
+      this._disposables.push(pGeo, pMat);
+    } else {
+      this._ambientDust = null;
+    }
+
     this.instanceCounts = {
       floors: floors.length,
       walls: walls.length,
@@ -287,7 +311,7 @@ export class ThreeRaidRenderer {
       ? { ...snapshot, enemies: [], remotePlayers: [], doors: [], props: [] }
       : snapshot;
     this.entities.syncEntities(spriteSnap, { quality: this.quality.mode });
-    this.enemyModels?.sync?.(snapshot.enemies || [], { quality: this.quality.mode, time });
+    this.enemyModels?.sync?.(snapshot.enemies || [], { quality: this.quality.mode, time, dt });
     this.remoteModels?.sync?.(snapshot.remotePlayers || [], { quality: this.quality.mode, time });
     this.props?.sync?.(snapshot.doors || [], snapshot.props || [], time);
     if (dt > 0) this.entities.update(dt);
@@ -326,6 +350,10 @@ export class ThreeRaidRenderer {
   }
 
   spawnFx(kind, x, y, opts = {}) {
+    if (kind === 'enemyHit' && opts.id != null) {
+      this.enemyModels?.triggerHit?.(opts.id);
+      return;
+    }
     if (kind === 'damage') {
       this.overlay?.spawnDamageNumber?.(x, y, opts.text ?? '', opts.color ?? '#ffffff', Boolean(opts.crit));
       return;
@@ -361,6 +389,19 @@ export class ThreeRaidRenderer {
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = yaw;
     this.camera.rotation.x = pitch;
+    this.camera.rotation.z = typeof state.roll === 'number' ? state.roll : 0;
+
+    // Sprint FOV kick (smooth lerp)
+    const baseFov = this.controls.fov || 72;
+    const targetFov = baseFov + (state.sprinting ? 8 : 0);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * 0.14;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (this._ambientDust) {
+      this._ambientDust.position.y = Math.sin(this._lastTime * 0.6) * 0.18;
+    }
 
     if (this.viewmodel) {
       updateViewmodelAnim(this.viewmodel, {

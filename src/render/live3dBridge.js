@@ -88,13 +88,25 @@ export function buildLive3dSnapshot(scene) {
   }
 
   const doors = [];
+  const lvl = scene.level;
+  const solidAt = (tx, ty) => {
+    if (!lvl?.grid || tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h) return false;
+    return lvl.grid[ty * lvl.w + tx] === 1;
+  };
   for (const [id, d] of scene.doors?.entries?.() || []) {
     if (!d) continue;
+    const dx = d.wx ?? ((d.tx ?? 0) * 16 + 8);
+    const dy = d.wy ?? ((d.ty ?? 0) * 16 + 8);
+    const tx = d.tx ?? Math.floor(dx / 16);
+    const ty = d.ty ?? Math.floor(dy / 16);
+    // Rotate 90deg when walls are to the north/south (corridor runs east/west).
+    const rotated = (solidAt(tx, ty - 1) || solidAt(tx, ty + 1)) && !(solidAt(tx - 1, ty) || solidAt(tx + 1, ty));
     doors.push({
       id,
-      x: d.wx ?? ((d.tx ?? 0) * 16 + 8),
-      y: d.wy ?? ((d.ty ?? 0) * 16 + 8),
+      x: dx,
+      y: dy,
       open: !!d.open,
+      rotated,
     });
   }
 

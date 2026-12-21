@@ -177,8 +177,8 @@ export function showSettings(onClose) {
   );
   modeSel.value = d.settings.graphicsMode === '3d' ? '3d' : '2d';
   const qualitySel = h('select.field.normal', { value: d.settings.graphicsQuality === 'low' ? 'low' : 'standard' },
-    h('option', { value: 'standard' }, 'Standard'),
-    h('option', { value: 'low' }, 'Low (weak GPUs)'),
+    h('option', { value: 'standard' }, 'High'),
+    h('option', { value: 'low' }, 'Low'),
   );
   qualitySel.value = d.settings.graphicsQuality === 'low' ? 'low' : 'standard';
   qualitySel.disabled = modeSel.value === '2d';

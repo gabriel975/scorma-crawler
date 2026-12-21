@@ -1423,6 +1423,7 @@ export default class RaidScene extends Phaser.Scene {
     const fam = e.def.family;
     const hitCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8;
     this.fx.blood(e.x, e.y, hitCol, angle || 0);
+    this.renderer?.spawnFx?.('enemyHit', e.x, e.y, { id: e.id });
     this.renderer?.spawnFx?.('blood', e.x, e.y, { color: hitCol, count: crit ? 10 : 6 });
     sfx.play(mult < 0.8 ? 'hit_armor' : 'hit');
     if (shatter) {
@@ -2790,11 +2791,15 @@ export default class RaidScene extends Phaser.Scene {
     if (r.viewmodel) r.viewmodel.visible = !isSpec;
     if (isSpec && r.controls?.locked) r.controls.releasePointerLock();
     this._vmRecoil = isSpec ? 0 : Math.max(0, (this._vmRecoil || 0) - dt * 8);
+    const isSprinting = !isSpec && Boolean(me.sprinting);
+    const roll = (!isSpec && me.dodging) ? 0.09 : 0;
     r.updateCamera({
       x: camActor.x,
       y: camActor.y,
       yaw,
       pitch,
+      roll,
+      sprinting: isSprinting,
       bobX: bob.x,
       bobY: bob.y,
       recoil: this._vmRecoil,
