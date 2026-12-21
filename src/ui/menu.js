@@ -171,11 +171,11 @@ export function showSettings(onClose) {
   try { turn = JSON.parse(localStorage.getItem('scorma.turn') || '{}') || {}; } catch (e) { turn = {}; }
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
-  const modeSel = h('select.field.normal', { value: d.settings.graphicsMode === '2d' ? '2d' : '3d' },
-    h('option', { value: '3d' }, '3D first-person'),
-    h('option', { value: '2d' }, '2D top-down'),
+  const modeSel = h('select.field.normal', { value: d.settings.graphicsMode === '3d' ? '3d' : '2d' },
+    h('option', { value: '2d' }, '2D top-down (Default)'),
+    h('option', { value: '3d' }, '3D first-person (Optional)'),
   );
-  modeSel.value = d.settings.graphicsMode === '2d' ? '2d' : '3d';
+  modeSel.value = d.settings.graphicsMode === '3d' ? '3d' : '2d';
   const qualitySel = h('select.field.normal', { value: d.settings.graphicsQuality === 'low' ? 'low' : 'standard' },
     h('option', { value: 'standard' }, 'Standard'),
     h('option', { value: 'low' }, 'Low (weak GPUs)'),
@@ -213,7 +213,7 @@ export function showSettings(onClose) {
     teardown();
     d.settings.sound = sound.checked;
     d.settings.shake = shake.checked;
-    d.settings.graphicsMode = modeSel.value === '2d' ? '2d' : '3d';
+    d.settings.graphicsMode = modeSel.value === '3d' ? '3d' : '2d';
     d.settings.graphicsQuality = qualitySel.value === 'low' ? 'low' : 'standard';
     sfx.setEnabled(d.settings.sound);
     saveBinds(draft);

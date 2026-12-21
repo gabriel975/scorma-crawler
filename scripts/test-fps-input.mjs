@@ -46,8 +46,8 @@ const approx = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉
 
 assert.equal(normalizeGraphicsMode('2d'), '2d');
 assert.equal(normalizeGraphicsMode('3d'), '3d');
-assert.equal(normalizeGraphicsMode(undefined), '3d');
-assert.equal(normalizeGraphicsMode('auto'), '3d');
+assert.equal(normalizeGraphicsMode(undefined), '2d');
+assert.equal(normalizeGraphicsMode('auto'), '2d');
 
 // Snapshot includes containers + extract props
 {

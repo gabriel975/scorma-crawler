@@ -42,7 +42,7 @@ export function aimPointFromYaw(x, y, yaw, dist = 120) {
   };
 }
 
-/** Normalize graphics mode from save/settings. Default is live 3D. */
+/** Normalize graphics mode from save/settings. Default is 2D top-down; 3D is optional. */
 export function normalizeGraphicsMode(mode) {
-  return mode === '2d' ? '2d' : '3d';
+  return mode === '3d' ? '3d' : '2d';
 }
