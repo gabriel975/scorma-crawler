@@ -2,7 +2,8 @@
 
 Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
-**Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)
+**Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
+**Version:** `2.9.8`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
 
@@ -12,34 +13,40 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 |-------|--------|
 | **WASD** / arrows | Move |
 | **Mouse** | Aim |
-| **Left click** | Fire / cast |
-| **Right click** or **F** | Melee |
+| **Mouse wheel** | Cycle weapon 1–3 → quick-use slots → crowbar (reversible) |
+| **Left click** | Fire / cast / use held quick-use item |
+| **Right click** or **F** | Melee (crowbar) |
 | **Hold E + melee** | Force a jammed door (loud) |
 | **Shift** | Sprint (noisy, drains stamina) |
 | **Space** | Dodge |
 | **E** | Interact (loot, doors, quest objects, extracts, revive) |
 | **Hold Q** | Consumable / trap radial wheel |
+| **4–9** | Select quick-use slot |
 | **R** | Reload |
-| **1 / 2** | Swap primary / secondary |
-| **Tab** | Raid inventory |
+| **1 / 2 / 3** | Select weapon slots |
+| **Tab** | Raid inventory + always-open **Field Craft** panel |
 | **M** | Full map |
 | **Esc** | Pause (solo) / menu (multiplayer) |
 
 ## How to play
 
-1. **Title → Stash.** Take the free starter kit once, or build a loadout from stash gear.
-2. **Deploy** solo into Collapsing Mines, Overgrown Roots, or Ancient Tombs — or **Host a room** / **Join** with a 5-character code.
-3. In the raid: manage noise and light, open containers, force jammed doors, unlock vaults with map-specific keys, progress the biome quest, and extract via **waypoint** (loud countdown) or **escape hatch** (needs a Hatch Key; opens 30s for anyone).
-4. **Extract** to keep bag loot (auto-stashed) and equipped gear. **Die** and everything drops except the Safe Pocket.
-5. Between raids: Trader, Crafting, Attributes, and Field Journal (codex + lore).
+1. **Title → Stash.** Take the Free Kit (10 bag slots, kept on extract, or trade it in at the Trader for any Common loadout), or build a loadout from your stash.
+2. **Select Map → Difficulty & Modifiers.** Choose Collapsing Mines, Overgrown Roots, Ancient Tombs, or Training Ground. Standard, Hardened, and Nightmare tiers unlock per map by clearing the previous tier; up to 2 optional **mutators** unlock per map+difficulty once you clear that tier on that map. Your map, difficulty, and mutators persist between raids.
+3. **Multiplayer.** Host a room or join with a 5-character code. Everyone sees the selected map, difficulty, and mutators in the lobby (only the host can change them). When leaving as host, you can either **Close room** or **Transfer & Leave** to hand host to another player.
+4. **In the raid:** manage noise and light, open containers, force jammed doors, unlock vaults with map-specific keys, complete the biome quest, use **Field Craft** (always open beside your inventory; higher cost / lower yield than stash crafting), and extract via **waypoint** or **escape hatch** (needs a Hatch Key). Equipped shields always start at 100% on spawn, flares reveal enemies in their radius, and pure-heal items (bandages, medkits) cannot be used at full health.
+5. **Extract** to keep bag loot (auto-stashed) and equipped gear. **Die** and everything drops except the Safe Pocket.
+6. **Between raids:** **Trader** (items sell for 100% of their listed value), **Crafting** (dedicated **Drones** category, plus **Craft →** buttons on craftable ingredients), **Stash** (drag-to-stack, auto-merge, and **Type / Rarity / Value / Name / Custom** sorting), **Quests**, **Attributes**, and **Field Journal**.
 
 Solo deaths are instant at 0 HP. Squads can revive downed teammates; rivals on other team colors can PvP and loot bodies.
 
-### Quests (every raid)
+### Quests
 
-- **Mines — Restart the Ore Line:** flip 3 power switches (loud). Reward cart appears in the Foreman’s Office.
-- **Roots — Feed the Heart:** collect 3 Heart Seeds (nests/pods), plant them at the Heart Tree. Reward pod; rarely (~12%) includes **Heartbloom** (2 HP/s for 60s).
-- **Tombs — Light the Seals:** press 3 seal plates in the order shown on a plaque. Wrong press wakes enemies and resets. Correct order unlocks the Reliquary inner vault.
+- **Daily Contracts:** 3 rotating contracts per day (shown in the top-left of the lobby and in the **Quests** tab). Clicking a lobby contract jumps straight to it in the Quests tab.
+- **Story Quests:** 15 multi-raid quests across 3 biome tracks (Mines / Roots / Tombs, 5 quests each).
+- **In-Raid Biome Quests:**
+  - **Mines — Restart the Ore Line:** flip 3 power switches (loud). Reward cart appears in the Foreman’s Office.
+  - **Roots — Feed the Heart:** collect 3 Heart Seeds (nests/pods), plant them at the Heart Tree. Reward pod; rarely (~12%) includes **Heartbloom** (2 HP/s for 60s).
+  - **Tombs — Light the Seals:** press 3 seal plates in the order shown on a plaque. Wrong press wakes enemies and resets. Correct order unlocks the Reliquary inner vault.
 
 ### Containers
 
