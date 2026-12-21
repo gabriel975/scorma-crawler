@@ -2792,7 +2792,7 @@ export default class RaidScene extends Phaser.Scene {
     if (isSpec && r.controls?.locked) r.controls.releasePointerLock();
     this._vmRecoil = isSpec ? 0 : Math.max(0, (this._vmRecoil || 0) - dt * 8);
     const isSprinting = !isSpec && Boolean(me.sprinting);
-    const roll = (!isSpec && me.dodging) ? 0.09 : 0;
+    const roll = (!isSpec && me.dodging > 0) ? 0.09 : 0;
     r.updateCamera({
       x: camActor.x,
       y: camActor.y,
