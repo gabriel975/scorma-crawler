@@ -114,7 +114,7 @@ export class ThreeRaidRenderer {
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = false;
       this.renderer.toneMapping = this.quality.mode === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.15;
+      this.renderer.toneMappingExposure = 1.25;
       this.renderer.domElement.className = 'three-canvas';
       this.container.appendChild(this.renderer.domElement);
     }
@@ -140,10 +140,10 @@ export class ThreeRaidRenderer {
       this.headlamp = null;
     }
     if (this.quality.mode === 'standard') {
-      // Bright enough for school-laptop SwiftShader / software WebGL — avoid pitch-black ceilings.
-      this.ambientLight = new THREE.AmbientLight(0xa8a4b4, 0.85);
-      this.hemiLight = new THREE.HemisphereLight(0xe8e4f0, 0x6a6678, 1.15);
-      this.headlamp = new THREE.PointLight(0xfff1d6, 3.2, 22, 1.35);
+      // Stronger dark-dungeon contrast so PBR bump/roughness maps clearly pop under the headlamp.
+      this.ambientLight = new THREE.AmbientLight(0x8a869c, 0.52);
+      this.hemiLight = new THREE.HemisphereLight(0xdcd8ec, 0x524e62, 0.85);
+      this.headlamp = new THREE.PointLight(0xffe8c0, 5.2, 24, 1.3);
       this.headlamp.position.copy(this.camera.position);
       this.scene.add(this.ambientLight, this.hemiLight, this.headlamp);
     } else {
@@ -223,7 +223,7 @@ export class ThreeRaidRenderer {
       const roughnessMap = isHigh ? createTileRoughnessMap('floor') : null;
       const mesh = new THREE.InstancedMesh(
         geo,
-        this._makeMaterial(this.colors.floor, { map, bumpMap, roughnessMap, bumpScale: 0.035, roughness: 0.78, metalness: 0.06 }),
+        this._makeMaterial(this.colors.floor, { map, bumpMap, roughnessMap, bumpScale: 0.09, roughness: 0.72, metalness: 0.08 }),
         floors.length,
       );
       for (let i = 0; i < floors.length; i++) {
@@ -248,7 +248,7 @@ export class ThreeRaidRenderer {
       const roughnessMap = isHigh ? createTileRoughnessMap('wall') : null;
       const mesh = new THREE.InstancedMesh(
         geo,
-        this._makeMaterial(this.colors.wall, { map, bumpMap, roughnessMap, bumpScale: 0.055, roughness: 0.88, metalness: 0.05 }),
+        this._makeMaterial(this.colors.wall, { map, bumpMap, roughnessMap, bumpScale: 0.14, roughness: 0.85, metalness: 0.06 }),
         walls.length,
       );
       for (let i = 0; i < walls.length; i++) {

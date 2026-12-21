@@ -2703,6 +2703,13 @@ export default class RaidScene extends Phaser.Scene {
       this.renderer.controls?.requestPointerLock?.();
     };
     window.addEventListener('pointerdown', this._onThreeClickLock, true);
+    this._onThreeJumpKey = (e) => {
+      if (this.renderer?.id !== 'three' || e.repeat) return;
+      if (e.code === 'KeyC' && !this.isRaidUiBlocking() && !this.finished && !this.spectating && !this.me?.dead) {
+        this._jumpQueued = true;
+      }
+    };
+    window.addEventListener('keydown', this._onThreeJumpKey);
     // Automatically lock cursor when entering a 3D raid (safe no-op if browser requires a click).
     threeR.controls.requestPointerLock();
     this._wasUiBlocking = this.isRaidUiBlocking();
@@ -2726,6 +2733,10 @@ export default class RaidScene extends Phaser.Scene {
     if (this._onThreeClickLock) {
       window.removeEventListener('pointerdown', this._onThreeClickLock, true);
       this._onThreeClickLock = null;
+    }
+    if (this._onThreeJumpKey) {
+      window.removeEventListener('keydown', this._onThreeJumpKey);
+      this._onThreeJumpKey = null;
     }
     this._lockHintEl?.remove?.();
     this._lockHintEl = null;
@@ -2798,7 +2809,9 @@ export default class RaidScene extends Phaser.Scene {
     const roll = (!isSpec && me.dodging > 0) ? 0.09 : 0;
     if (!this._vbody) this._vbody = createVerticalBody(0);
     const groundY = sampleElevation(r.elevationMap, camActor.x, camActor.y);
-    stepVerticalBody(this._vbody, dt, groundY, false);
+    const jumpNow = !isSpec && Boolean(this._jumpQueued);
+    this._jumpQueued = false;
+    stepVerticalBody(this._vbody, dt, groundY, jumpNow);
     const eyeHeight = EYE_HEIGHT_BASE + this._vbody.y;
     r.updateCamera({
       x: camActor.x,
