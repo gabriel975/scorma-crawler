@@ -104,7 +104,7 @@ export function buildLive3dSnapshot(scene) {
       id: p.netId ?? `p_${pi++}`,
       x: p.x,
       y: p.y,
-      color: p.color,
+      color: p.color ?? p.tint ?? 0xffe066,
     });
   }
 

@@ -1246,6 +1246,10 @@ export default class RaidScene extends Phaser.Scene {
   // ================================================================ combat
   spawnProjectile(o) {
     const p = new Projectile(this, o);
+    if (!p.netId) {
+      this._projSeq = (this._projSeq || 0) + 1;
+      p.netId = `lp_${this._projSeq}`;
+    }
     this.projectiles.push(p);
     if (o.light) p.lightR = 22;
     return p;
@@ -1260,7 +1264,7 @@ export default class RaidScene extends Phaser.Scene {
     return p;
   }
 
-  // Visual replication of another player's shot.
+  // Visual replication of another player's shot (including visible bullet projectile in 2D & 3D).
   visualFire(m) {
     if (m.tex === 'melee') {
       const rp = this.remote.get(m.from);
@@ -1268,9 +1272,31 @@ export default class RaidScene extends Phaser.Scene {
       sfx.play('melee', { vol: 0.4 });
       return;
     }
-    if (!this.cameras.main.worldView.contains(m.x, m.y)) return;
-    this.fx.muzzle(m.x + Math.cos(m.angle) * 4, m.y + Math.sin(m.angle) * 4, m.angle, m.big);
-    sfx.play({ pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol', { vol: 0.5 });
+    const is3d = this.renderer?.id === 'three';
+    const inView = this.cameras.main.worldView.contains(m.x, m.y);
+    if (inView || is3d) {
+      const mx = m.x + Math.cos(m.angle) * 4;
+      const my = m.y + Math.sin(m.angle) * 4;
+      if (inView) this.fx.muzzle(mx, my, m.angle, m.big);
+      if (is3d) this.renderer?.spawnFx?.('spark', mx, my, { count: 4, color: 0xffe066, life: 0.14 });
+      sfx.play({ pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol', { vol: 0.5 });
+      // Spawn visual-only bullet so remote shots visibly travel on both instances.
+      this._vfSeq = (this._vfSeq || 0) + 1;
+      this.spawnProjectile({
+        x: mx,
+        y: my,
+        angle: m.angle || 0,
+        speed: m.speed || (m.tex === 'shotgun' ? 320 : m.tex === 'rocket' ? 180 : 380),
+        range: m.range || (m.tex === 'shotgun' ? 140 : 280),
+        dmg: 0,
+        visualOnly: true,
+        owner: m.from || 'remote',
+        isBullet: true,
+        texture: m.tex || 'pistol',
+        color: m.color ?? 0xffe066,
+        netId: `vf_${this._vfSeq}`,
+      });
+    }
     const rp = this.remote.get(m.from);
     if (rp) rp.avatar.kick = 2;
   }
@@ -2597,6 +2623,7 @@ export default class RaidScene extends Phaser.Scene {
       this.updateSpecialRooms(dt);
       this.updatePickups(dt);
       this.updateCamera(dt);
+      this.sync3dRenderer(dt, delta);
       this.updateVision();
       this.updateVisibility();
       this.drawBars();
@@ -2733,19 +2760,23 @@ export default class RaidScene extends Phaser.Scene {
       mods: this.mods,
       inMiasma: !!me.inMiasma,
     });
-    const yaw = r.controls?.yaw ?? yawFromAim(me.aim || 0);
-    const pitch = (r.controls?.pitch ?? 0) + (this._vmRecoil || 0) * 0.025;
-    const bob = r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 };
-    this._vmRecoil = Math.max(0, (this._vmRecoil || 0) - dt * 8);
+    const isSpec = !!(this.spectating || (me.dead && !this.solo));
+    const camActor = isSpec ? (this.spectateTarget() || me) : me;
+    const yaw = isSpec ? yawFromAim(camActor.aim || 0) : (r.controls?.yaw ?? yawFromAim(me.aim || 0));
+    const pitch = isSpec ? 0 : ((r.controls?.pitch ?? 0) + (this._vmRecoil || 0) * 0.025);
+    const bob = isSpec ? { x: 0, y: 0 } : (r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 });
+    if (r.viewmodel) r.viewmodel.visible = !isSpec;
+    if (isSpec && r.controls?.locked) r.controls.releasePointerLock();
+    this._vmRecoil = isSpec ? 0 : Math.max(0, (this._vmRecoil || 0) - dt * 8);
     r.updateCamera({
-      x: me.x,
-      y: me.y,
+      x: camActor.x,
+      y: camActor.y,
       yaw,
       pitch,
       bobX: bob.x,
       bobY: bob.y,
       recoil: this._vmRecoil,
-      reloadT: me.reloadProgress?.() || 0,
+      reloadT: isSpec ? 0 : (me.reloadProgress?.() || 0),
       dt,
       dtMs: deltaMs,
     });
