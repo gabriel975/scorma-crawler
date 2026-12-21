@@ -22,6 +22,7 @@ import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
 import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
 import { ThreeOverlay } from './threeOverlay.js';
+import { populateBiomePropMeshes, ThreePropLayer } from './threeProps.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -38,6 +39,7 @@ export class ThreeRaidRenderer {
       headBob: this.quality.headBob,
     });
     this.entities = new ThreeEntityLayer({ textureFactory: createEntityTextureFactory() });
+    this.props = new ThreePropLayer();
     this.lightingRig = null;
     this.viewmodel = null;
     this.viewmodelType = null;
@@ -57,8 +59,9 @@ export class ThreeRaidRenderer {
     if (this.ready) return;
     this.scene = new THREE.Scene();
     this.worldGroup = new THREE.Group();
+    this.biomePropsGroup = new THREE.Group();
     this.telegraphGroup = new THREE.Group();
-    this.scene.add(this.worldGroup, this.telegraphGroup, this.entities.group);
+    this.scene.add(this.worldGroup, this.biomePropsGroup, this.telegraphGroup, this.entities.group, this.props.group);
 
     const width = this.container?.clientWidth || 1280;
     const height = this.container?.clientHeight || 720;
@@ -142,6 +145,11 @@ export class ThreeRaidRenderer {
     if (!this.worldGroup) return;
     while (this.worldGroup.children.length) {
       this.worldGroup.remove(this.worldGroup.children[0]);
+    }
+    if (this.biomePropsGroup) {
+      while (this.biomePropsGroup.children.length) {
+        this.biomePropsGroup.remove(this.biomePropsGroup.children[0]);
+      }
     }
     for (const d of this._disposables) {
       try { d.dispose(); } catch (_) { /* ignore */ }
@@ -229,6 +237,9 @@ export class ThreeRaidRenderer {
       this._disposables.push(geo);
     }
 
+    const propDisposables = populateBiomePropMeshes(this.biomePropsGroup, level, biome, this.quality.mode);
+    this._disposables.push(...propDisposables);
+
     this.instanceCounts = {
       floors: floors.length,
       walls: walls.length,
@@ -261,6 +272,7 @@ export class ThreeRaidRenderer {
     this._lastTime = time;
 
     this.entities.syncEntities(snapshot, { quality: this.quality.mode });
+    this.props?.sync?.(snapshot.doors || [], snapshot.props || []);
     if (dt > 0) this.entities.update(dt);
 
     if (this.telegraphGroup && Array.isArray(snapshot.telegraphs)) {
@@ -378,6 +390,7 @@ export class ThreeRaidRenderer {
       this.telegraphGroup = null;
     }
     this.entities?.dispose?.();
+    this.props?.dispose?.();
     this.lightingRig?.dispose?.();
     this.lightingRig = null;
     this.overlay?.dispose?.();
