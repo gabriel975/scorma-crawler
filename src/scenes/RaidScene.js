@@ -2291,6 +2291,8 @@ export default class RaidScene extends Phaser.Scene {
     const Ex = RULES.extract;
     e.active = true;
     e.used = false;
+    e.phase = e.type === 'waypoint' ? 'charging' : 'open';
+    e.halfwaySpawned = false;
     const st = this.me?.stats || {};
     if (e.type === 'waypoint') {
       e.timer = (this.solo ? Ex.waypointSolo : Ex.waypointMp) * (st.extractTimerMul || 1);
@@ -2299,17 +2301,58 @@ export default class RaidScene extends Phaser.Scene {
     }
     e.waveT = 0;
     if (e.type === 'hatch' || e.type === 'exit_small') this.hatchOpenUntil = this.time_ + e.timer;
-    this.applyExtractState({ id, active: true, timer: e.timer });
-    this.ev('extract', { id, active: true, timer: e.timer });
+    this.applyExtractState({ id, active: true, timer: e.timer, phase: e.phase });
+    this.ev('extract', { id, active: true, timer: e.timer, phase: e.phase });
     if (e.type === 'waypoint') {
-      this.noise(e.x, e.y, (Ex.activateNoise?.waypoint ?? 520) * (this.me?.stats?.extractNoiseMul || 1));
-      const c = this.randomFloorFarFromPlayers(10, 22);
-      if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 3);
-      for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 400) en.hear(e.x, e.y, 999);
+      const noiseR = (Ex.activateNoise?.waypoint ?? 220) * (this.me?.stats?.extractNoiseMul || 1);
+      const pullR = Ex.waypointPullRadius ?? 180;
+      this.noise(e.x, e.y, noiseR);
+      for (const en of this.enemies.values()) {
+        if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < pullR) en.hear(e.x, e.y, pullR);
+      }
     } else {
       this.noise(e.x, e.y, (Ex.activateNoise?.hatch ?? 180) * (this.me?.stats?.extractNoiseMul || 1));
       void by;
     }
+  }
+
+  /** Return true if a world point is hidden from every live player's line of sight and camera. */
+  isPointHiddenFromPlayers(wx, wy) {
+    const view = this.cameras?.main?.worldView;
+    if (view && view.contains(wx, wy)) return false;
+    const tx = Math.floor(wx / TILE);
+    const ty = Math.floor(wy / TILE);
+    for (const p of this.livePlayers()) {
+      const ptx = Math.floor(p.x / TILE);
+      const pty = Math.floor(p.y / TILE);
+      if (Math.hypot(tx - ptx, ty - pty) < 8) return false;
+      if (hasLOS(this.level, ptx, pty, tx, ty)) return false;
+    }
+    return true;
+  }
+
+  /** Pick a walkable floor tile far from players and strictly out of sight. */
+  randomFloorOutOfSight(minTiles = 10, maxTiles = 22) {
+    const players = this.livePlayers();
+    const lvl = this.level;
+    if (!lvl?.grid || !players.length) return null;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const tx = 1 + Math.floor(Math.random() * Math.max(1, lvl.w - 2));
+      const ty = 1 + Math.floor(Math.random() * Math.max(1, lvl.h - 2));
+      if (isSolid(lvl.grid[ty * lvl.w + tx])) continue;
+      let ok = true;
+      let minD = Infinity;
+      for (const p of players) {
+        const d = Math.hypot(p.x / TILE - tx, p.y / TILE - ty);
+        minD = Math.min(minD, d);
+        if (d < minTiles) { ok = false; break; }
+      }
+      if (!ok || minD > maxTiles) continue;
+      const wx = tx * TILE + 8;
+      const wy = ty * TILE + 8;
+      if (this.isPointHiddenFromPlayers(wx, wy)) return [tx, ty];
+    }
+    return null;
   }
 
   isHatchLike(e) {
@@ -2322,12 +2365,17 @@ export default class RaidScene extends Phaser.Scene {
     e.active = m.active;
     e.used = !!m.used;
     e.timer = m.timer;
+    e.phase = m.phase || (this.isHatchLike(e) ? 'open' : 'charging');
     e.startT = this.time_;
     if (m.active) {
       if (this.isHatchLike(e)) this.hatchOpenUntil = this.time_ + m.timer;
-      sfx.play(e.type === 'waypoint' ? 'siren' : 'generator');
-      // No loud floating popup (Round 4); hatch timer still shows in the HUD hazard line.
-      e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0xffd35a);
+      if (e.phase === 'open') {
+        sfx.play('generator');
+        e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0x58c45e);
+      } else {
+        sfx.play('siren');
+        e.sprite.setTint(0xffd35a);
+      }
     } else {
       e.sprite.clearTint();
       if (e.type === 'exit_small') e.sprite.setTint(0xa0d0ff);
@@ -2342,13 +2390,20 @@ export default class RaidScene extends Phaser.Scene {
       this.closeHatch(id, fromNet);
       return;
     }
-    // Waypoint: extract anyone still in the zone, then reset to reusable.
-    const me = this.me;
-    const r = RULES.extract.radiusWaypoint ?? 26;
-    if (!me.dead && !me.extracted && !me.downed && Math.hypot(me.x - e.x, me.y - e.y) < r) {
-      this.extractLocal('Waypoint');
+    // Waypoint: when charging finishes, open for 15s (players interact with E to extract).
+    if (e.phase !== 'open') {
+      const openDur = RULES.extract.waypointOpen ?? 15;
+      e.phase = 'open';
+      e.timer = openDur;
+      e.startT = this.time_;
+      e.sprite.setTint(0x58c45e);
+      sfx.play('generator');
+      if (!fromNet && this.isAuthority) {
+        this.ev('extract', { id, active: true, timer: openDur, phase: 'open' });
+      }
+      return;
     }
-    // Authority broadcasts extractDone so peers extract+reset together.
+    // Open window expired — reset to reusable.
     this.resetExtract(id, true);
     if (!fromNet && this.isAuthority) this.ev('extractDone', { id });
   }
@@ -2359,6 +2414,8 @@ export default class RaidScene extends Phaser.Scene {
     if (!e) return;
     e.active = false;
     e.used = false;
+    e.phase = null;
+    e.halfwaySpawned = false;
     e.timer = 0;
     e.waveT = 0;
     e.sprite.clearTint();
@@ -2929,8 +2986,11 @@ export default class RaidScene extends Phaser.Scene {
         if (this.isHatchLike(e)) {
           prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
           action = () => this.extractLocal('escape hatch');
+        } else if (e.phase === 'open') {
+          prompt = `<b>Waypoint open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
+          action = () => this.extractLocal('Waypoint');
         } else {
-          prompt = `<b>Waypoint</b> · stay in the zone · ${left.toFixed(1)}s`;
+          prompt = `<b>Waypoint charging</b> · ${left.toFixed(1)}s`;
         }
         break;
       }
@@ -3494,16 +3554,28 @@ export default class RaidScene extends Phaser.Scene {
     // extraction timers
     for (const e of this.extractPoints) {
       if (!e.active) continue;
-      if (e.type === 'waypoint') {
+      if (e.type === 'waypoint' && e.phase !== 'open') {
+        const elapsed = t - e.startT;
+        if (!e.halfwaySpawned && elapsed >= e.timer * 0.5) {
+          e.halfwaySpawned = true;
+          const packSize = RULES.extract.waypointWavePackSize ?? 3;
+          const c = this.randomFloorOutOfSight(10, 22);
+          if (c) {
+            const wx = c[0] * TILE + 8;
+            const wy = c[1] * TILE + 8;
+            this.spawnPack(wx, wy, packSize);
+          }
+        }
         e.waveT += dt;
-        const waveIv = RULES.extract.waypointWaveInterval ?? 4;
+        const waveIv = RULES.extract.waypointWaveInterval ?? 10;
         if (e.waveT > waveIv) {
           e.waveT = 0;
-          this.noise(e.x, e.y, 450);
-          for (const en of this.enemies.values()) if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < 450) en.hear(e.x, e.y, 999);
+          const pullR = RULES.extract.waypointPullRadius ?? 180;
+          this.noise(e.x, e.y, pullR);
+          for (const en of this.enemies.values()) {
+            if (!en.dead && Math.hypot(en.x - e.x, en.y - e.y) < pullR) en.hear(e.x, e.y, pullR);
+          }
         }
-        const inZone = this.allPlayers().filter((p) => !p.dead && !p.extracted && Math.hypot(p.x - e.x, p.y - e.y) < (RULES.extract.radiusWaypoint ?? 26)).length;
-        if (!this.solo && inZone >= 2) e.timer -= dt * 0.5; // squads speed it up a little
       }
       if (t - e.startT >= e.timer) {
         if (this.isHatchLike(e)) this.closeHatch(e.id);
