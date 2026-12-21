@@ -2320,13 +2320,28 @@ export default class RaidScene extends Phaser.Scene {
   isPointHiddenFromPlayers(wx, wy) {
     const view = this.cameras?.main?.worldView;
     if (view && view.contains(wx, wy)) return false;
+    const lvl = this.level;
+    if (!lvl?.grid) return true;
     const tx = Math.floor(wx / TILE);
     const ty = Math.floor(wy / TILE);
     for (const p of this.livePlayers()) {
       const ptx = Math.floor(p.x / TILE);
       const pty = Math.floor(p.y / TILE);
-      if (Math.hypot(tx - ptx, ty - pty) < 8) return false;
-      if (hasLOS(this.level, ptx, pty, tx, ty)) return false;
+      const dist = Math.hypot(tx - ptx, ty - pty);
+      if (dist < 8) return false;
+      // Raycast along grid tiles using blocksSight (no external hasLOS import needed).
+      const steps = Math.max(1, Math.ceil(dist * 2));
+      let blocked = false;
+      for (let i = 1; i < steps; i++) {
+        const f = i / steps;
+        const cx = Math.floor(ptx + (tx - ptx) * f);
+        const cy = Math.floor(pty + (ty - pty) * f);
+        if (cx < 0 || cy < 0 || cx >= lvl.w || cy >= lvl.h || blocksSight(lvl.grid[cy * lvl.w + cx])) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return false;
     }
     return true;
   }
