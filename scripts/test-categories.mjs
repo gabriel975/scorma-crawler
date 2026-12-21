@@ -31,7 +31,7 @@ assert.ok(matchesStashFilter(ITEMS.c_bandage, 'quickUse'));
 assert.ok(matchesStashFilter(ITEMS.mat_scrap, 'materials'));
 assert.ok(matchesStashFilter(ITEMS.kit_basic, 'kits'));
 
-assert.strictEqual(traderSection(ITEMS.c_smoke), 'throwables');
+assert.strictEqual(traderSection(ITEMS.c_smoke), 'quickUse');
 assert.strictEqual(traderSection(ITEMS.key_hatch), null, 'keys never on trader');
 assert.strictEqual(traderSection(ITEMS.drone_epic), null, 'drones never on trader');
 
@@ -42,6 +42,6 @@ assert.ok(!RECIPES.some((r) => ITEMS[r.out.id]?.tier === 'special'), 'no Special
 
 const rBandage = RECIPES.find((r) => r.out.id === 'c_bandage');
 assert.ok(rBandage);
-assert.strictEqual(craftCategoryForRecipe(rBandage, ITEMS.c_bandage), 'Supplies');
+assert.strictEqual(craftCategoryForRecipe(rBandage, ITEMS.c_bandage), 'Quick Use');
 
 console.log('test-categories: ok');

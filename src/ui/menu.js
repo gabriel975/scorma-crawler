@@ -6,7 +6,48 @@ import {
   BIND_ACTIONS, getBinds, saveBinds, resetBinds, reloadBinds, formatBind, eventToBindName, bindLabel,
 } from '../systems/keybinds.js';
 
+/** One-time "choose your name" screen (also shown once to existing saves, prefilled). */
+export function needsNameScreen(d = save.data) {
+  if (!d || d.nameSet) return false;
+  // Automated browsers (E2E/runtime scripts) skip it unless ?namescreen=1 forces it.
+  try {
+    if (/[?&]namescreen=1/.test(location.search)) return true;
+    if (navigator.webdriver) return false;
+  } catch { /* non-browser */ }
+  return true;
+}
+
+export function showNameScreen(onDone) {
+  const root = overlayRoot('scanlines');
+  root.appendChild(h('h1.title', 'SCORMA CRAWLER'));
+  const panel = h('div.panel.name-screen', { style: { width: '380px' } });
+  const input = h('input', {
+    type: 'text', maxlength: '14', id: 'name-input', autocomplete: 'off', spellcheck: 'false',
+    value: save.data.name && save.data.name !== 'Crawler' ? save.data.name : (save.data.name || ''),
+    placeholder: 'Your name',
+  });
+  const err = h('div.small.muted', '1–14 letters, numbers or spaces. You can change it later from your profile.');
+  const submit = () => {
+    const clean = String(input.value || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > 14 || !/^[\p{L}\p{N} _-]+$/u.test(clean)) {
+      err.textContent = 'Please enter 1–14 letters, numbers or spaces.';
+      err.style.color = '#e07070';
+      return;
+    }
+    save.data.name = clean;
+    save.data.nameSet = true;
+    save.commit();
+    onDone();
+  };
+  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+  panel.append(h('h2', 'Welcome, Crawler'), h('p', 'What should we call you?'), input, err,
+    h('div.actions', btn('Continue', submit, 'primary big')));
+  root.appendChild(panel);
+  setTimeout(() => input.focus(), 0);
+}
+
 export function showMenu() {
+  if (needsNameScreen()) { showNameScreen(() => { closeAllUi(); showMenu(); }); return; }
   const root = overlayRoot('scanlines');
   root.appendChild(h('h1.title', 'SCORMA CRAWLER'));
   const menu = h('div.menu');

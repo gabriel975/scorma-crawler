@@ -12,9 +12,7 @@ export const STASH_FILTERS = [
 
 export const TRADER_SECTIONS = [
   { id: 'ammo', label: 'Ammo' },
-  { id: 'consumables', label: 'Consumables' },
-  { id: 'throwables', label: 'Throwables' },
-  { id: 'tools', label: 'Tools' },
+  { id: 'quickUse', label: 'Quick Use' },
   { id: 'weapons', label: 'Weapons' },
   { id: 'shields', label: 'Shields' },
   { id: 'kits', label: 'Loadouts' },
@@ -23,8 +21,8 @@ export const TRADER_SECTIONS = [
 
 /** Crafting section order. */
 export const CRAFT_CATS = [
-  'Supplies', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
-  'Attachments', 'Runes', 'Drones', 'Throwables', 'Tools', 'Keys', 'Other',
+  'Quick Use', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
+  'Attachments', 'Runes', 'Keys', 'Other',
 ];
 
 /**
@@ -83,12 +81,22 @@ export function traderSection(def) {
   // Trader never sells keys, drones, or Blueprints.
   if (cat === 'keys' || cat === 'drones' || cat === 'blueprints') return null;
   if (cat === 'mods' || cat === 'runes') return 'weapons';
+  if (def?.type === 'melee') return 'weapons';
+  if (cat === 'consumables' || cat === 'throwables' || cat === 'tools') return 'quickUse';
   if (TRADER_SECTIONS.some((s) => s.id === cat)) return cat;
   return null;
 }
 
 /** Crafting category for a recipe, from its output item when cat is missing/legacy Gear. */
 export function craftCategoryForRecipe(recipe, outDef) {
+  const c = craftCategoryRaw(recipe, outDef);
+  return QUICK_USE_CRAFT.has(c) ? 'Quick Use' : c;
+}
+
+/** Legacy / granular craft categories that now live under the single Quick Use section. */
+const QUICK_USE_CRAFT = new Set(['Supplies', 'Throwables', 'Tools', 'Drones', 'Quick Use']);
+
+function craftCategoryRaw(recipe, outDef) {
   const legacy = { Kits: 'Loadouts', Mods: 'Attachments', Weapons: outDef?.type === 'magic' ? 'Magic' : 'Guns', Gear: null };
   if (recipe.cat && recipe.cat !== 'Gear') return legacy[recipe.cat] || recipe.cat;
   const cat = itemCategory(outDef);
@@ -96,7 +104,7 @@ export function craftCategoryForRecipe(recipe, outDef) {
   if (outDef?.type === 'gun') return 'Guns';
   if (outDef?.type === 'magic') return 'Magic';
   if (cat === 'throwables') return 'Throwables';
-  if (cat === 'tools') return 'Tools';
+  if (cat === 'tools') return outDef?.type === 'melee' ? 'Guns' : 'Tools';
   if (cat === 'mods') return 'Attachments';
   if (cat === 'runes') return 'Runes';
   if (cat === 'kits') return 'Loadouts';

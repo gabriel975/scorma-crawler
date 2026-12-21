@@ -53,7 +53,7 @@ await seedAndStart();
 await page.locator('.side-tab', { hasText: 'Crafting' }).click();
 await page.waitForTimeout(400);
 await page.screenshot({ path: path.join(OUT, 'round4_crafting.png') });
-await page.locator('h3', { hasText: 'Throwables' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await page.locator('h3', { hasText: 'Quick Use' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(200);
 await page.screenshot({ path: path.join(OUT, 'round4_crafting_throwables.png') });
 await page.locator('h3', { hasText: 'Other' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
