@@ -74,3 +74,40 @@ export function computeFogRange(qualityConfig, visionMul = 1) {
   const near = Math.max(1, far * 0.25);
   return { near, far };
 }
+
+/** Per-biome ceiling heights (in 3D tiles) for stronger spatial identity. */
+export function getCeilingHeightForBiome(biome) {
+  const id = biome?.id || '';
+  if (id === 'tombs') return 3.2;
+  if (id === 'roots') return 2.9;
+  if (id === 'mines') return 2.4;
+  return WALL_HEIGHT;
+}
+
+/**
+ * Build a lightweight elevation heightmap (`{ w, h, heights }`) for multi-height 3D rooms.
+ * Elevated platforms/balconies are gently raised on open room centers without blocking doorways.
+ */
+export function buildElevationMap(level) {
+  const w = level?.w | 0;
+  const h = level?.h | 0;
+  const grid = level?.grid;
+  const heights = new Float32Array(Math.max(0, w * h));
+  if (w <= 0 || h <= 0 || !grid) return { w, h, heights };
+
+  const isOpen = (tx, ty) => {
+    if (tx < 0 || ty < 0 || tx >= w || ty >= h) return false;
+    return !isSolid(grid[ty * w + tx]);
+  };
+
+  for (let ty = 2; ty < h - 2; ty++) {
+    for (let tx = 2; tx < w - 2; tx++) {
+      if (!isOpen(tx, ty)) continue;
+      // Only raise interior tiles far from immediate walls/doorways.
+      const clearRing = isOpen(tx - 1, ty) && isOpen(tx + 1, ty) && isOpen(tx, ty - 1) && isOpen(tx, ty + 1);
+      if (!clearRing) continue;
+      heights[ty * w + tx] = 0;
+    }
+  }
+  return { w, h, heights };
+}
