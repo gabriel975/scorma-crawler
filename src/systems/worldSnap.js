@@ -1,4 +1,6 @@
 import { serializeQuest, applyQuestSnapshot } from './quests.js';
+import { resolveRaidMods } from '../data/raidModifiers.js';
+import { setBlueprintChanceMul, setHealDropMul } from './loot.js';
 
 /**
  * Compact multiplayer world snapshot for host migration.
@@ -97,6 +99,10 @@ export function buildWorldSnapshot(scene) {
     generatorOn: !!scene.generatorOn,
     altarUsed: !!scene.altarUsed,
     hatchOpenUntil: scene.hatchOpenUntil || 0,
+    tier: scene.mods?.tier || 'standard',
+    mutators: [...(scene.mods?.mutators || [])],
+    eliteKills: scene.eliteKills || 0,
+    bossKilled: !!scene.bossKilled,
     quest: serializeQuest(scene.quest),
     enemies,
     containers,
@@ -128,6 +134,20 @@ export function applyWorldSnapshot(scene, snap) {
   if (snap.generatorOn != null) scene.generatorOn = snap.generatorOn;
   if (snap.altarUsed != null) scene.altarUsed = snap.altarUsed;
   if (snap.hatchOpenUntil != null) scene.hatchOpenUntil = snap.hatchOpenUntil;
+  if (snap.tier != null || Array.isArray(snap.mutators)) {
+    scene.mods = resolveRaidMods({
+      tier: snap.tier || 'standard',
+      mutators: Array.isArray(snap.mutators) ? snap.mutators : [],
+      seed: snap.seed ?? scene.seed ?? 0,
+      training: !!scene.training,
+    });
+    if (scene.isAuthority) {
+      setBlueprintChanceMul(scene.mods.bpMul);
+      setHealDropMul(scene.mods.famine ? 0.5 : 1);
+    }
+  }
+  if (typeof snap.eliteKills === 'number') scene.eliteKills = snap.eliteKills;
+  if (snap.bossKilled) scene.bossKilled = true;
 
   if (snap.quest && scene.quest) {
     applyQuestSnapshot(scene.quest, snap.quest);
