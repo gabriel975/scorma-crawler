@@ -167,6 +167,14 @@ export class ThreeEntityLayer {
     sprite.userData.isElite = isElite;
     sprite.userData.isBoss = kind === 'enemies' && Boolean(item?.isBoss || item?.boss);
     sprite.userData.coreExposed = Boolean(item?.coreExposed);
+    if (kind === 'pickups') {
+      const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.004;
+      sprite.position.y = pos.y + Math.sin(t + pos.x * 2 + pos.z * 2) * 0.06;
+    } else if (kind === 'props' && item?.kind === 'extract' && item?.color === 0x58c45e) {
+      const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.005;
+      const pulse = 1 + Math.sin(t) * 0.07;
+      sprite.scale.set(scale.x * pulse, scale.y * pulse, scale.z);
+    }
   }
 
   _removeEntity(key) {

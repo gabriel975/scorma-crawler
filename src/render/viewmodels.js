@@ -66,9 +66,15 @@ export function buildWeaponViewmodel(itemType = 'gun', opts = {}) {
     addPart(group, new THREE.CylinderGeometry(0.022, 0.022, 0.28, 6), darkMetal, [0, 0.025, -0.32], [Math.PI / 2, 0, 0], low);
     // Grip
     addPart(group, new THREE.BoxGeometry(0.07, 0.16, 0.09), darkMetal, [0, -0.11, 0.12], [-0.22, 0, 0], low);
+    // Muzzle flash (hidden until firing; uses makeMat to stay within material & draw-call invariants)
+    const flash = addPart(group, new THREE.OctahedronGeometry(0.08, 0), 0xffe066, [0, 0.025, -0.49], null, low);
+    flash.visible = false;
+    flash.name = 'muzzle_flash';
   } else if (type === 'magic') {
     // Staff shaft
     addPart(group, new THREE.CylinderGeometry(0.02, 0.026, 0.62, 6), 0x4b3b2c, [0, -0.06, -0.08], [0.25, 0, 0], low);
+    // Metal collar
+    addPart(group, new THREE.CylinderGeometry(0.045, 0.032, 0.05, 6), darkMetal, [0, 0.19, -0.14], [0.25, 0, 0], low);
     // Glowing crystal head
     addPart(group, new THREE.BoxGeometry(0.09, 0.14, 0.09), accent, [0, 0.26, -0.16], [0.35, Math.PI / 4, 0.15], low);
   } else {
@@ -76,8 +82,9 @@ export function buildWeaponViewmodel(itemType = 'gun', opts = {}) {
     addPart(group, new THREE.BoxGeometry(0.038, 0.038, 0.56), accent, [0, 0, -0.08], [0.1, 0, 0], low);
     // Bent prying hook
     addPart(group, new THREE.BoxGeometry(0.038, 0.12, 0.06), darkMetal, [0, 0.04, -0.35], [-0.5, 0, 0], low);
-    // Grip wrap
+    // Grip wrap & collar
     addPart(group, new THREE.BoxGeometry(0.048, 0.048, 0.16), 0x1d1f23, [0, -0.015, 0.14], [0.1, 0, 0], low);
+    addPart(group, new THREE.BoxGeometry(0.052, 0.052, 0.03), darkMetal, [0, -0.005, 0.05], [0.1, 0, 0], low);
   }
 
   const basePos = { x: 0.28, y: -0.24, z: -0.48 };
@@ -96,7 +103,7 @@ export function buildWeaponViewmodel(itemType = 'gun', opts = {}) {
 }
 
 /**
- * Applies crisp recoil kick, reload dip/tilt, and head-bob offsets to a viewmodel group.
+ * Applies crisp recoil kick, reload dip/tilt, muzzle flash pulse, and head-bob offsets to a viewmodel group.
  */
 export function updateViewmodelAnim(group, { recoil = 0, reloadT = 0, bobX = 0, bobY = 0 } = {}) {
   if (!group || !group.userData?.basePos || !group.userData?.baseRot) return;
@@ -117,6 +124,17 @@ export function updateViewmodelAnim(group, { recoil = 0, reloadT = 0, bobX = 0, 
     baseRot.y,
     baseRot.z - reloadWave * 0.25,
   );
+
+  const flash = group.getObjectByName?.('muzzle_flash');
+  if (flash) {
+    const show = r > 0.68;
+    flash.visible = show;
+    if (show) {
+      const s = 0.7 + (r - 0.68) * 2.2;
+      flash.scale.setScalar(s);
+      flash.rotation.z = r * 12;
+    }
+  }
 }
 
 /**
