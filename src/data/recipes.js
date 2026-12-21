@@ -307,3 +307,20 @@ export function blueprintDropHint(recipe) {
   if (out?.tier === 'legendary') return 'Found in vaults, bosses & high-tier containers';
   return 'Found in raid chests, vaults & bosses';
 }
+
+/** Field-crafting recipes available inside a raid (worse yield / higher cost than stash crafting). */
+export const FIELD_RECIPES = [
+  { id: 'fr_bandage', name: 'Bandage ×2', in: { mat_cloth: 3 }, out: { id: 'c_bandage', qty: 2 }, cat: 'Supplies' },
+  { id: 'fr_cell', name: 'Shield Cell', in: { mat_scrap: 2, mat_crystal: 1 }, out: { id: 'c_cell_s', qty: 1 }, cat: 'Supplies' },
+  { id: 'fr_cell_l', name: 'Heavy Shield Cell', in: { mat_alloy: 3, mat_crystal: 2, mat_circuit: 1 }, out: { id: 'c_cell_l', qty: 1 }, cat: 'Supplies' },
+  { id: 'fr_stim', name: 'Stim Shot', in: { mat_med: 2, mat_fiber: 2 }, out: { id: 'c_stim', qty: 1 }, cat: 'Supplies' },
+  { id: 'fr_trap', name: 'Spike Trap', in: { mat_scrap: 4, mat_bone: 4 }, out: { id: 'tool_trap', qty: 1 }, cat: 'Tools' },
+  { id: 'fr_light', name: 'Light Rounds ×28', in: { mat_scrap: 2, mat_powder: 1 }, out: { id: 'ammo_light', qty: 28 }, cat: 'Ammo' },
+  { id: 'fr_rifle', name: 'Rifle Rounds ×20', in: { mat_scrap: 3, mat_powder: 2 }, out: { id: 'ammo_rifle', qty: 20 }, cat: 'Ammo' },
+  { id: 'fr_shell', name: 'Shells ×12', in: { mat_scrap: 2, mat_powder: 2 }, out: { id: 'ammo_shell', qty: 12 }, cat: 'Ammo' },
+  { id: 'fr_heavy', name: 'Heavy Ammo ×7', in: { mat_scrap: 3, mat_powder: 3, mat_alloy: 1 }, out: { id: 'ammo_heavy', qty: 7 }, cat: 'Ammo' },
+  { id: 'fr_fuel', name: 'Fuel Canister ×56', in: { mat_volatile_oil: 2, mat_scrap: 1 }, out: { id: 'ammo_fuel', qty: 56 }, cat: 'Ammo' },
+  { id: 'fr_grenade_ammo', name: 'Launcher Shells ×3', in: { mat_scrap: 3, mat_powder: 3, mat_volatile_oil: 1 }, out: { id: 'ammo_grenade', qty: 3 }, cat: 'Ammo' },
+  { id: 'fr_mat_med', name: 'Med-Compound', in: { mat_cloth: 3, mat_fiber: 2, mat_bone: 1 }, out: { id: 'mat_med', qty: 1 }, cat: 'Materials' },
+  { id: 'fr_medkit', name: 'Medkit', in: { mat_cloth: 4, mat_med: 2 }, out: { id: 'c_medkit', qty: 1 }, cat: 'Supplies' },
+];

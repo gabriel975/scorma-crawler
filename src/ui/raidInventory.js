@@ -15,6 +15,7 @@ import {
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
 import { sfx } from '../systems/sfx.js';
+import { FIELD_RECIPES } from '../data/recipes.js';
 
 // Tab inventory during a raid. The game keeps running underneath.
 export class RaidInventory {
@@ -26,6 +27,7 @@ export class RaidInventory {
     /** Optional external loot list (container / corpse panel). */
     this.lootItems = null;
     this.lootTitle = 'Loot';
+    this.craftOpen = false;
   }
 
   /** Open/update a loot container or corpse panel beside inventory. */
@@ -354,8 +356,19 @@ export class RaidInventory {
     this.el.append(main, side);
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
-    main.appendChild(h('h2', 'Inventory'));
+    const titleRow = h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } },
+      h('h2', 'Inventory'),
+      btn(this.craftOpen ? 'Close Craft' : 'Field Craft', () => {
+        sfx.play('ui');
+        this.craftOpen = !this.craftOpen;
+        this.render();
+      }, `small${this.craftOpen ? ' primary' : ''}`),
+    );
+    main.appendChild(titleRow);
     main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
+    if (this.craftOpen) {
+      this.renderFieldCraft(main, inv);
+    }
 
     main.appendChild(h('div.loadout-label', 'Weapons'));
     const wrow = h('div.loadout');
@@ -525,5 +538,73 @@ export class RaidInventory {
     side.appendChild(det);
     if (d.type === 'key') side.appendChild(h('div.small.muted.mt', h('img', { src: iconUrl('key', 2), style: { verticalAlign: 'middle' } }), ' Opens a vault on its own map only.'));
     requestAnimationFrame(() => this.restoreScroll(savedScroll));
+  }
+
+  countInBag(inv, id) {
+    let n = 0;
+    for (const it of inv.bag) if (it && it.id === id) n += it.qty || 1;
+    for (const s of inv.activeSafeSlots()) {
+      const it = inv.eq[s];
+      if (it && it.id === id) n += it.qty || 1;
+    }
+    return n;
+  }
+
+  removeFromBag(inv, id, qty) {
+    let left = qty;
+    for (let i = inv.bag.length - 1; i >= 0 && left > 0; i--) {
+      const it = inv.bag[i];
+      if (!it || it.id !== id) continue;
+      const take = Math.min(it.qty || 1, left);
+      it.qty = (it.qty || 1) - take;
+      left -= take;
+      if (it.qty <= 0) inv.bag[i] = null;
+    }
+    for (const s of inv.activeSafeSlots()) {
+      if (left <= 0) break;
+      const it = inv.eq[s];
+      if (!it || it.id !== id) continue;
+      const take = Math.min(it.qty || 1, left);
+      it.qty = (it.qty || 1) - take;
+      left -= take;
+      if (it.qty <= 0) inv.eq[s] = null;
+    }
+  }
+
+  renderFieldCraft(parent, inv) {
+    const panel = h('div.field-craft.mt');
+    panel.style.cssText = 'border:1px solid #333;border-radius:6px;padding:8px;margin-bottom:10px;max-height:240px;overflow-y:auto;background:rgba(0,0,0,0.28)';
+    panel.appendChild(h('div.tiny.muted', 'Field recipes cost more / yield less than stash crafting. Uses bag & safe pocket items.'));
+    for (const r of FIELD_RECIPES) {
+      const out = ITEMS[r.out.id];
+      if (!out) continue;
+      const can = Object.entries(r.in).every(([id, q]) => this.countInBag(inv, id) >= q);
+      const reqText = Object.entries(r.in).map(([id, q]) => `${ITEMS[id]?.name || id} ${this.countInBag(inv, id)}/${q}`).join(' · ');
+      const row = h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
+        h('div',
+          h('div.small', r.name),
+          h('div.tiny.muted', reqText)),
+        btn('Craft', () => {
+          if (!Object.entries(r.in).every(([id, q]) => this.countInBag(inv, id) >= q)) {
+            sfx.play('deny');
+            return;
+          }
+          for (const [id, q] of Object.entries(r.in)) this.removeFromBag(inv, id, q);
+          const crafted = makeItem(r.out.id, r.out.qty);
+          const res = inv.add ? inv.add(crafted) : null;
+          if (res === false || (res && res.ok === false)) {
+            this.cb.drop(crafted, crafted.qty);
+            toast(`Bag full — dropped ${r.name}`);
+          } else {
+            toast(`Crafted ${r.name}`);
+          }
+          sfx.play('craft');
+          this.notifyChanged();
+          this.render();
+        }, `small${can ? ' primary' : ''}`));
+      if (!can) row.lastChild.disabled = true;
+      panel.appendChild(row);
+    }
+    parent.appendChild(panel);
   }
 }
