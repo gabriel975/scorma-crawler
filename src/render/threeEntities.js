@@ -164,9 +164,19 @@ export class ThreeEntityLayer {
       entry.halo.scale.set(scale.x * 1.35, scale.y * 1.25, 1);
     }
 
+    const isBoss = kind === 'enemies' && Boolean(item?.isBoss || item?.boss);
+    const coreExposed = Boolean(item?.coreExposed);
+    if (isBoss && this.textureFactory && sprite.userData.coreExposed !== coreExposed) {
+      const nextMap = this.textureFactory(kind, item);
+      if (nextMap && sprite.material && sprite.material.map !== nextMap) {
+        this._textures.add(nextMap);
+        sprite.material.map = applyNearestFilter(nextMap);
+        sprite.material.needsUpdate = true;
+      }
+    }
     sprite.userData.isElite = isElite;
-    sprite.userData.isBoss = kind === 'enemies' && Boolean(item?.isBoss || item?.boss);
-    sprite.userData.coreExposed = Boolean(item?.coreExposed);
+    sprite.userData.isBoss = isBoss;
+    sprite.userData.coreExposed = coreExposed;
     if (kind === 'pickups') {
       const t = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.004;
       sprite.position.y = pos.y + Math.sin(t + pos.x * 2 + pos.z * 2) * 0.06;

@@ -17,7 +17,7 @@ import {
 import { FirstPersonControls } from './firstPersonControls.js';
 import { buildWeaponViewmodel, updateViewmodelAnim, disposeViewmodel } from './viewmodels.js';
 import { ThreeEntityLayer } from './threeEntities.js';
-import { buildTelegraphMesh, updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
+import { updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
 import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
 import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
@@ -245,7 +245,7 @@ export class ThreeRaidRenderer {
     this.viewmodelType = itemType;
     this.viewmodel = buildWeaponViewmodel(itemType, {
       ...opts,
-      lowQuality: this.quality.mode === 'low',
+      quality: this.quality.mode,
     });
     this.camera.add(this.viewmodel);
     return this.viewmodel;
@@ -262,14 +262,6 @@ export class ThreeRaidRenderer {
     if (dt > 0) this.entities.update(dt);
 
     if (this.telegraphGroup && Array.isArray(snapshot.telegraphs)) {
-      while (this.telegraphGroup.children.length) {
-        const child = this.telegraphGroup.children[0];
-        this.telegraphGroup.remove(child);
-      }
-      for (const tg of snapshot.telegraphs) {
-        const mesh = buildTelegraphMesh(tg);
-        if (mesh) this.telegraphGroup.add(mesh);
-      }
       updateTelegraphs(this.telegraphGroup, snapshot.telegraphs, time);
     }
 
