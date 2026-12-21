@@ -124,7 +124,7 @@ class StashScreen {
     ensureSkillSave(this.d);
     this.sellMode = false;
     this.sellPick = new Set();
-    this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
+    this.stashOrder = ['auto', 'rarity', 'value', 'name', 'custom'].includes(this.d.stashOrder) ? this.d.stashOrder : 'auto';
     // Preserve last selected map, difficulty, and mutators across raid → lobby remounts (and page reloads).
     this.biome = resolveDeployMapId(this.d.selectedMap);
     this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, this.d.selectedTier || 'standard');
@@ -244,7 +244,28 @@ class StashScreen {
     // Crowbar is fixed gear — never keep in loadout/stash
     for (const s of EQUIP_SLOTS) if (inv.eq[s]?.id === CROWBAR_ID) inv.eq[s] = null;
     this.d.stash = this.d.stash.filter((i) => i && i.id !== CROWBAR_ID);
+    this.mergeStashStacks();
     this.persist();
+  }
+
+  mergeStashStacks() {
+    const byId = new Map();
+    const out = [];
+    for (const it of this.d.stash) {
+      if (!it) continue;
+      const def = ITEMS[it.id];
+      const canMerge = def && (def.stack || 1) > 1 && !it.loaner && !it.mods?.length && !it.runes?.length && !it.atts?.length;
+      if (canMerge) {
+        const existing = byId.get(it.id);
+        if (existing) {
+          existing.qty = (existing.qty || 1) + (it.qty || 1);
+          continue;
+        }
+        byId.set(it.id, it);
+      }
+      out.push(it);
+    }
+    this.d.stash = out;
   }
 
   hasLoaner() {
@@ -825,11 +846,29 @@ class StashScreen {
   // ------------------------------------------------------------ Loadout & stash
   sortedStash(filterId = 'all') {
     const filtered = this.d.stash.filter((it) => matchesStashFilter(ITEMS[it.id], filterId));
-    // Custom: keep the player's drag order (stash array order). Auto: type/tier sort.
+    // Custom: keep the player's drag order (stash array order).
     if (this.stashOrder === 'custom') return filtered;
     return [...filtered].sort((a, b) => {
       const da = ITEMS[a.id];
       const db = ITEMS[b.id];
+      if (this.stashOrder === 'rarity') {
+        const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
+        if (tier) return tier;
+        const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
+        if (t) return t;
+        return da.name.localeCompare(db.name);
+      }
+      if (this.stashOrder === 'value') {
+        const v = itemValue(b) - itemValue(a);
+        if (v) return v;
+        return da.name.localeCompare(db.name);
+      }
+      if (this.stashOrder === 'name') {
+        const n = da.name.localeCompare(db.name);
+        if (n) return n;
+        return TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
+      }
+      // Default 'auto': type, then rarity, then name.
       const t = TYPE_ORDER.indexOf(da.type) - TYPE_ORDER.indexOf(db.type);
       if (t) return t;
       const tier = TIER_INDEX[db.tier] - TIER_INDEX[da.tier];
@@ -839,10 +878,10 @@ class StashScreen {
   }
 
   setStashOrder(mode) {
-    this.stashOrder = mode === 'custom' ? 'custom' : 'auto';
+    const valid = ['auto', 'rarity', 'value', 'name', 'custom'];
+    this.stashOrder = valid.includes(mode) ? mode : 'auto';
     this.d.stashOrder = this.stashOrder;
-    if (this.stashOrder === 'auto') {
-      // Re-apply auto sort into the underlying array so Custom can resume from it later.
+    if (this.stashOrder !== 'custom') {
       this.d.stash = this.sortedStash('all');
     }
     save.commit();
@@ -1084,7 +1123,13 @@ class StashScreen {
     stashPane.appendChild(stashTitle);
     stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     stashPane.appendChild(this.filterRow(
-      [{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }],
+      [
+        { id: 'auto', label: 'Type' },
+        { id: 'rarity', label: 'Rarity' },
+        { id: 'value', label: 'Value' },
+        { id: 'name', label: 'Name' },
+        { id: 'custom', label: 'Custom' },
+      ],
       this.stashOrder,
       (id) => this.setStashOrder(id),
     ));
@@ -1164,7 +1209,25 @@ class StashScreen {
     }
     if (target.type === 'stash') {
       if (from === 'stash') {
-        if (target.ontoUid) this.reorderStash(payload.uid, target.ontoUid);
+        if (target.ontoUid && target.ontoUid !== payload.uid) {
+          const dst = this.d.stash.find((i) => i.uid === target.ontoUid);
+          const def = ITEMS[item.id];
+          const canMerge = dst && dst.id === item.id && def && (def.stack || 1) > 1
+            && !item.loaner && !dst.loaner
+            && !item.mods?.length && !dst.mods?.length
+            && !item.runes?.length && !dst.runes?.length
+            && !item.atts?.length && !dst.atts?.length;
+          if (canMerge) {
+            dst.qty = (dst.qty || 1) + (item.qty || 1);
+            this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
+            this.selected = { uid: dst.uid, where: 'stash' };
+            sfx.play('ui');
+            this.persist();
+            this.render();
+          } else {
+            this.reorderStash(payload.uid, target.ontoUid);
+          }
+        }
         return;
       }
       const it = inv.removeUid(item.uid);
