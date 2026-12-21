@@ -422,9 +422,9 @@ const ARCHETYPES = {
 
 def({
   id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Free Loadout', tier: 'common',
-  icon: 'k_basic', weight: 0, value: 0, slots: 6, weightCap: 12, maxShieldTier: 1, bonus: {},
+  icon: 'k_basic', weight: 0, value: 0, slots: 10, weightCap: 12, maxShieldTier: 1, bonus: {},
   quickUse: 3, quickUseBonus: 0, safeSlots: 0,
-  desc: 'Default free starter loadout. 6 bag slots, 3 quick-use, Common shield.',
+  desc: 'Default free starter loadout. 10 bag slots, 3 quick-use, Common shield.',
 });
 
 for (const [kitType, arch] of Object.entries(ARCHETYPES)) {

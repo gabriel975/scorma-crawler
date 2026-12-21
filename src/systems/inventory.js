@@ -32,7 +32,7 @@ const FREE_LOADOUT = {
   type: 'kit',
   kitType: 'basic',
   name: 'Free Loadout',
-  slots: 6,
+  slots: 10,
   weightCap: 12,
   maxShieldTier: 1,
   quickUse: 3,
@@ -152,7 +152,7 @@ function kitSafeBase(kit) {
 function kitSlotBase(kit) {
   if (!kit) return NAKED_BAG_SLOTS ?? 10;
   if (kit.slots != null) return kit.slots;
-  if (isFreeLoadout(kit)) return 6;
+  if (isFreeLoadout(kit)) return 10;
   if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 18;
   const tierIdx = Math.max(0, Math.min(4, Number(kit.kitTierIndex) || 0));
   return TIER_SLOTS[tierIdx];
