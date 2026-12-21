@@ -67,12 +67,15 @@ export const RULES_DEFAULTS = {
   extract: {
     waypointSolo: 22,
     waypointMp: 30,
+    waypointOpen: 15,
     hatchOpen: 30,
     hatchActivate: 1.5,
-    radiusWaypoint: 26,
+    radiusWaypoint: 48,
     radiusHatch: 20,
-    waypointWaveInterval: 4,
-    activateNoise: { waypoint: 520, hatch: 180 },
+    waypointWaveInterval: 10,
+    waypointPullRadius: 180,
+    waypointWavePackSize: 3,
+    activateNoise: { waypoint: 220, hatch: 180 },
   },
   interact: {
     radiusDefault: 26,
