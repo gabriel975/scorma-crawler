@@ -2035,11 +2035,51 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (by === this.myId) keystoneCarefulBonus(this.me, c, items);
     this.noise(c.wx, c.wy, 48 * (this.me?.stats?.noiseMul || 1) * keystoneContainerNoiseMul(this.me), true);
+    const opener = by === this.myId ? this.me : this.remote.get(by);
+    const safeDrop = (px, py) => this.safeLootDropPos(c, px, py, opener);
     items.forEach((it, i) => {
       const a = (i / Math.max(1, items.length)) * Math.PI * 2;
-      this.spawnPickup({ x: c.wx + Math.cos(a) * 10, y: c.wy + 10 + Math.sin(a) * 6, item: it });
+      const pos = safeDrop(c.wx + Math.cos(a) * 10, c.wy + 10 + Math.sin(a) * 6);
+      this.spawnPickup({ x: pos.x, y: pos.y, item: it });
     });
-    if (credits) this.spawnPickup({ x: c.wx, y: c.wy + 12, credits });
+    if (credits) {
+      const pos = safeDrop(c.wx, c.wy + 12);
+      this.spawnPickup({ x: pos.x, y: pos.y, credits });
+    }
+  }
+
+  /** Return a walkable, unblocked drop position on the player's side of a chest. */
+  safeLootDropPos(c, px, py, opener = null) {
+    const lvl = this.level;
+    if (!lvl?.grid) return { x: px, y: py };
+    const isClear = (wx, wy) => {
+      const tx = Math.floor(wx / TILE);
+      const ty = Math.floor(wy / TILE);
+      if (tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h) return false;
+      const idx = ty * lvl.w + tx;
+      if (isSolid(lvl.grid[idx])) return false;
+      if (this.blockedTiles?.has(idx)) return false;
+      return true;
+    };
+    if (isClear(px, py)) return { x: px, y: py };
+    const dirs = [
+      [0, 1], [0, -1], [1, 0], [-1, 0],
+      [1, 1], [-1, 1], [1, -1], [-1, -1],
+    ];
+    const refX = opener?.x ?? c.wx;
+    const refY = opener?.y ?? c.wy;
+    let best = null;
+    let bestD = Infinity;
+    for (const [dx, dy] of dirs) {
+      const wx = (c.x + dx) * TILE + 8;
+      const wy = (c.y + dy) * TILE + 8;
+      if (!isClear(wx, wy)) continue;
+      const d = Math.hypot(wx - refX, wy - refY);
+      if (d < bestD) { bestD = d; best = { x: wx, y: wy }; }
+    }
+    if (best) return best;
+    if (opener && isClear(opener.x, opener.y)) return { x: opener.x, y: opener.y };
+    return { x: c.wx, y: c.wy };
   }
 
   markOpened(id) {
