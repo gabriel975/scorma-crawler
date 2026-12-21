@@ -2989,8 +2989,8 @@ class StashScreen {
         this.mapSelectOpen = true;
         this.render();
       }, 'big lobby-action-mid')
-      : h('button.big.lobby-action-mid', { type: 'button', disabled: true, title: 'Only the host can change the map' });
-    mapBtn.appendChild(h('div', canPickMap ? `Select Map · ${mapName}` : `Map · ${mapName}`));
+      : h('div.btn.big.lobby-action-mid.lobby-map-static', { title: 'Only the host can change the map' });
+    mapBtn.appendChild(h('div', canPickMap ? `Select Map · ${mapName}` : mapName));
     if (this.biome !== 'training') {
       const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
       mapBtn.appendChild(h('div.tiny.muted.lobby-map-sub', formatRaidModsLabel(preview)));
