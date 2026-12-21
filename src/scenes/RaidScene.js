@@ -2658,6 +2658,20 @@ export default class RaidScene extends Phaser.Scene {
     // Automatically lock cursor when entering a 3D raid (safe no-op if browser requires a click).
     threeR.controls.requestPointerLock();
     this._wasUiBlocking = this.isRaidUiBlocking();
+    if (typeof document !== 'undefined' && !this._lockHintEl) {
+      const hint = document.createElement('div');
+      hint.className = 'raid-lock-hint';
+      hint.textContent = 'Click to resume mouse-look';
+      hint.hidden = true;
+      (document.getElementById('app') || document.body).appendChild(hint);
+      this._lockHintEl = hint;
+    }
+    if (typeof document !== 'undefined' && !this._damageFlashEl) {
+      const fl = document.createElement('div');
+      fl.className = 'raid-damage-flash';
+      (document.getElementById('app') || document.body).appendChild(fl);
+      this._damageFlashEl = fl;
+    }
   }
 
   _teardownFpsControls() {
@@ -2665,6 +2679,10 @@ export default class RaidScene extends Phaser.Scene {
       window.removeEventListener('pointerdown', this._onThreeClickLock, true);
       this._onThreeClickLock = null;
     }
+    this._lockHintEl?.remove?.();
+    this._lockHintEl = null;
+    this._damageFlashEl?.remove?.();
+    this._damageFlashEl = null;
     try {
       this.renderer?.controls?.releasePointerLock?.();
       this.renderer?.controls?.detachPointerLock?.();
@@ -2686,6 +2704,19 @@ export default class RaidScene extends Phaser.Scene {
       r.controls?.requestPointerLock?.();
     }
     this._wasUiBlocking = uiBlocking;
+    if (this._lockHintEl) {
+      const showHint = !r.controls?.locked && !uiBlocking && !this.finished && !me.dead && !me.extracted && !this.spectating;
+      this._lockHintEl.hidden = !showHint;
+    }
+    // Red vignette flash when player loses HP in 3D.
+    if (this._lastHp3d != null && me.hp < this._lastHp3d && this._damageFlashEl) {
+      this._dmgFlash = Math.min(1, (this._dmgFlash || 0) + 0.75);
+    }
+    this._lastHp3d = me.hp;
+    if (this._damageFlashEl && (this._dmgFlash || 0) > 0) {
+      this._dmgFlash = Math.max(0, this._dmgFlash - dt * 3.2);
+      this._damageFlashEl.style.opacity = String(this._dmgFlash);
+    }
     const w = me.weapon?.();
     const vmType = weaponViewmodelType(w ? ITEMS[w.id] : null);
     if (r.viewmodelType !== vmType) {
@@ -2703,7 +2734,7 @@ export default class RaidScene extends Phaser.Scene {
       inMiasma: !!me.inMiasma,
     });
     const yaw = r.controls?.yaw ?? yawFromAim(me.aim || 0);
-    const pitch = r.controls?.pitch ?? 0;
+    const pitch = (r.controls?.pitch ?? 0) + (this._vmRecoil || 0) * 0.025;
     const bob = r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 };
     this._vmRecoil = Math.max(0, (this._vmRecoil || 0) - dt * 8);
     r.updateCamera({

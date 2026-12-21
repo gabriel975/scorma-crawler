@@ -71,6 +71,32 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 }
 .raid-crosshair.hit .xh-light .xh-arm { stroke: #ffffff; }
 .raid-crosshair.hit .xh-light .xh-dot { fill: #ffffff; }
+.raid-lock-hint {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 44px);
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(12, 11, 18, 0.78);
+  border: 1px solid rgba(127, 227, 255, 0.35);
+  color: #e8f7fa;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  z-index: 44;
+  transition: opacity 0.18s ease;
+}
+.raid-lock-hint[hidden] { display: none !important; }
+.raid-damage-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 42;
+  opacity: 0;
+  background: radial-gradient(circle at center, transparent 48%, rgba(210, 35, 45, 0.55) 100%);
+  transition: opacity 0.18s ease-out;
+}
 #ui { position: absolute; inset: 0; z-index: 10; pointer-events: none; font-size: 14px; line-height: 1.35; }
 #ui > * { pointer-events: auto; }
 

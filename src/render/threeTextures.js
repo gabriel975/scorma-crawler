@@ -86,8 +86,31 @@ export function createTileTexture(kind, colors = {}) {
   tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (kind === 'wall') {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 2);
+  }
   tex.needsUpdate = true;
   return tex;
+}
+
+function applyPixelOutline(ctx, size, outlineColor = '#14121a') {
+  const img = ctx.getImageData(0, 0, size, size);
+  const data = img.data;
+  const isOpaque = (x, y) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return false;
+    return data[(y * size + x) * 4 + 3] > 20;
+  };
+  ctx.fillStyle = outlineColor;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (isOpaque(x, y)) continue;
+      if (isOpaque(x - 1, y) || isOpaque(x + 1, y) || isOpaque(x, y - 1) || isOpaque(x, y + 1)) {
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
 }
 
 function makeSpriteCanvas(drawFn) {
@@ -99,6 +122,7 @@ function makeSpriteCanvas(drawFn) {
   if (!ctx) return null;
   ctx.clearRect(0, 0, size, size);
   drawFn(ctx);
+  applyPixelOutline(ctx, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
