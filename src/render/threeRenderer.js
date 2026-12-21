@@ -20,7 +20,7 @@ import { ThreeEntityLayer } from './threeEntities.js';
 import { buildTelegraphMesh, updateTelegraphs, disposeTelegraphs } from './threeTelegraphs.js';
 import { ThreeLightingRig, computeEnvironmentFog } from './threeLighting.js';
 import { createPerfMonitor } from './threePerf.js';
-import { createTileTexture } from './threeTextures.js';
+import { createTileTexture, createEntityTextureFactory } from './threeTextures.js';
 
 export class ThreeRaidRenderer {
   constructor(opts = {}) {
@@ -36,7 +36,7 @@ export class ThreeRaidRenderer {
       quality: this.quality.mode,
       headBob: this.quality.headBob,
     });
-    this.entities = new ThreeEntityLayer();
+    this.entities = new ThreeEntityLayer({ textureFactory: createEntityTextureFactory() });
     this.lightingRig = null;
     this.viewmodel = null;
     this.viewmodelType = null;

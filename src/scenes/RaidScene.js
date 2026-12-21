@@ -1378,11 +1378,14 @@ export default class RaidScene extends Phaser.Scene {
     const col = mult > 1.2 ? '#ffd35a' : mult < 0.8 ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
     this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, mult > 1.2 ? `${amount}!` : amount, col, crit || mult > 1.2);
     const fam = e.def.family;
-    this.fx.blood(e.x, e.y, fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8, angle || 0);
+    const hitCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8;
+    this.fx.blood(e.x, e.y, hitCol, angle || 0);
+    this.renderer?.spawnFx?.('blood', e.x, e.y, { color: hitCol, count: crit ? 10 : 6 });
     sfx.play(mult < 0.8 ? 'hit_armor' : 'hit');
     if (shatter) {
       sfx.play('shatter');
       this.fx.particles(e.x, e.y, { count: 14, color: 0xa8e8ff, speed: 110, life: 400, size: 2 });
+      this.renderer?.spawnFx?.('spark', e.x, e.y, { color: 0xa8e8ff, count: 12, life: 0.4 });
     }
     if (amount >= 25 || crit) this.fx.hitStop(crit ? 50 : 30);
   }
@@ -1457,11 +1460,14 @@ export default class RaidScene extends Phaser.Scene {
     e.dead = true;
     if (this.mods?.volatile && !e.isBoss) {
       this.fx.particles(e.x, e.y, { count: 14, color: 0xff7a2a, speed: 70, life: 380 });
+      this.renderer?.spawnFx?.('explosion', e.x, e.y, { color: 0xff7a2a, count: 14, life: 0.4 });
     }
     if (e.visible || e.isBoss) {
       sfx.play(e.isBoss ? 'roar' : 'death', { vol: e.isBoss ? 1 : 0.6 });
       const fam = e.def.family;
-      this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e, speed: 90, life: 500, size: 2 });
+      const deathCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e;
+      this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: deathCol, speed: 90, life: 500, size: 2 });
+      this.renderer?.spawnFx?.('explosion', e.x, e.y, { color: deathCol, count: e.isBoss ? 22 : 10, life: e.isBoss ? 0.6 : 0.4 });
       this.fx.shake(e.isBoss ? 0.02 : 0.004, e.isBoss ? 500 : 80);
     }
     e.sprite.body.enable = false;
@@ -1956,11 +1962,26 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
+  _recordTelegraph3d(tg) {
+    if (!this._activeTelegraphs) this._activeTelegraphs = [];
+    this._tgSeq = (this._tgSeq || 0) + 1;
+    const now = this.time_ || 0;
+    const dur = Math.max(0.08, tg.duration || 0.5);
+    this._activeTelegraphs.push({
+      ...tg,
+      id: `tg_${this._tgSeq}`,
+      startTime: now,
+      duration: dur,
+      until: now + dur,
+    });
+  }
+
   telegraphLine(x, y, a, len, t, fromNet = false) {
     const g = this.add.graphics().setDepth(1);
     g.lineStyle(14, 0xff4040, 0.25);
     g.lineBetween(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len);
     this.tweens.add({ targets: g, alpha: 0, duration: t * 1000, onComplete: () => g.destroy() });
+    this._recordTelegraph3d({ shape: 'line', x, y, angle: a, length: len, width: 14, duration: t });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'line', line: 1, x, y, a, len, t });
   }
 
@@ -1971,6 +1992,7 @@ export default class RaidScene extends Phaser.Scene {
     g.lineStyle(1, 0xff6060, 0.8);
     g.strokeCircle(x, y, r);
     this.tweens.add({ targets: g, alpha: 0.2, duration: t * 1000, onComplete: () => g.destroy() });
+    this._recordTelegraph3d({ shape: 'circle', x, y, radius: r, duration: t });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'circle', line: 0, x, y, r, t });
   }
 
@@ -1992,6 +2014,7 @@ export default class RaidScene extends Phaser.Scene {
     g.arc(x, y, range, startA, endA, false);
     g.strokePath();
     this.tweens.add({ targets: g, alpha: 0.15, duration: Math.max(80, (dur || 0.5) * 1000), onComplete: () => g.destroy() });
+    this._recordTelegraph3d({ shape: 'cone', x, y, angle, spread: spread || 0.7, range, duration: dur });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'cone', x, y, a: angle, sp: spread, r: range, t: dur });
   }
 
@@ -2012,6 +2035,7 @@ export default class RaidScene extends Phaser.Scene {
       duration: Math.max(80, (dur || 0.5) * 1000),
       onComplete: () => g.destroy(),
     });
+    this._recordTelegraph3d({ shape: 'ring', x, y, innerR: ir, outerR: or, duration: dur });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'ring', x, y, ir, or, t: dur });
   }
 
@@ -2660,6 +2684,10 @@ export default class RaidScene extends Phaser.Scene {
     if (r.viewmodelType !== vmType) {
       r.setWeaponViewmodel(vmType, { element: w ? ITEMS[w.id]?.element : undefined });
     }
+    if (Array.isArray(this._activeTelegraphs) && this._activeTelegraphs.length) {
+      const now = this.time_ || 0;
+      this._activeTelegraphs = this._activeTelegraphs.filter((tg) => tg && tg.until > now);
+    }
     const snap = buildLive3dSnapshot(this);
     r.syncEntities(snap, {
       dt,
@@ -2670,6 +2698,7 @@ export default class RaidScene extends Phaser.Scene {
     const yaw = r.controls?.yaw ?? yawFromAim(me.aim || 0);
     const pitch = r.controls?.pitch ?? 0;
     const bob = r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 };
+    this._vmRecoil = Math.max(0, (this._vmRecoil || 0) - dt * 8);
     r.updateCamera({
       x: me.x,
       y: me.y,
@@ -2677,10 +2706,23 @@ export default class RaidScene extends Phaser.Scene {
       pitch,
       bobX: bob.x,
       bobY: bob.y,
+      recoil: this._vmRecoil,
       reloadT: me.reloadProgress?.() || 0,
       dt,
       dtMs: deltaMs,
     });
+    // One-time advisory hint if sustained FPS < 30 on Standard quality (never auto-switches).
+    if (!this._suggestedLow && r.quality?.mode === 'standard') {
+      this._perfCheckT = (this._perfCheckT || 0) + dt;
+      if (this._perfCheckT >= 1.0) {
+        this._perfCheckT = 0;
+        if (r.perf?.shouldSuggestLow?.()) {
+          this._suggestedLow = true;
+          this.hud?.log?.('Tip: Low 3D FPS detected — try switching 3D Quality to Low in Settings.');
+          this.hud?.message?.('Low FPS? Try 3D Quality: Low in Settings', 'small');
+        }
+      }
+    }
   }
 
   /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */
@@ -2700,6 +2742,7 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     const fired = !!(input?.fireJust && !input.uiBlock && !me?.reloading && w && ITEMS[w.id]?.type === 'gun');
+    if (fired) this._vmRecoil = 1;
     this.crosshair.sync({
       raidActive: true,
       finished: !!this.finished,
