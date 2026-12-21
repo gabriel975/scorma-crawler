@@ -35,17 +35,48 @@ export function showHub3d() {
   prompt.style.cssText = 'position:fixed;left:50%;top:calc(50% + 42px);transform:translateX(-50%);z-index:27;';
   prompt.textContent = 'Click to look around · WASD move · E interact · Esc exit';
 
+  const topRight = document.createElement('div');
+  topRight.style.cssText = 'position:fixed;top:14px;right:16px;z-index:28;display:flex;gap:8px;';
+
+  const menuBtn = document.createElement('button');
+  menuBtn.textContent = 'Main Menu';
+  menuBtn.className = 'btn';
+
   const exitBtn = document.createElement('button');
   exitBtn.textContent = 'Exit 3D Hub';
   exitBtn.className = 'btn';
-  exitBtn.style.cssText = 'position:fixed;top:14px;right:16px;z-index:28;';
+
+  topRight.appendChild(exitBtn);
+  topRight.appendChild(menuBtn);
+
+  const stationBar = document.createElement('div');
+  stationBar.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:28;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;';
+  const stationDefs = [
+    { id: 'deploy', label: 'Deploy Gate' },
+    { id: 'trader', label: 'Trader' },
+    { id: 'workbench', label: 'Workbench' },
+    { id: 'stash', label: 'Stash' },
+    { id: 'skills', label: 'Skills' },
+  ];
+  for (const s of stationDefs) {
+    const b = document.createElement('button');
+    b.textContent = s.label;
+    b.className = 'btn';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeHub3d();
+      app.stash(STATION_TAB[s.id] || 'lobby');
+    });
+    stationBar.appendChild(b);
+  }
 
   const crosshair = document.createElement('div');
   crosshair.style.cssText = 'position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#d7fbff;box-shadow:0 0 4px #000;pointer-events:none;z-index:26;';
 
   root.appendChild(crosshair);
   root.appendChild(prompt);
-  root.appendChild(exitBtn);
+  root.appendChild(topRight);
+  root.appendChild(stationBar);
   document.body.appendChild(root);
 
   const hub = buildHubScene({ quality });
@@ -93,14 +124,20 @@ export function showHub3d() {
     pitch = Math.max(-1.1, Math.min(1.1, pitch - (e.movementY || 0) * 0.0022));
   };
   const onClick = (e) => {
-    if (e.target === exitBtn) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
     try {
       const res = renderer.domElement.requestPointerLock?.();
       if (res && typeof res.catch === 'function') res.catch(() => {});
     } catch (_) { /* ignore */ }
   };
 
-  exitBtn.addEventListener('click', () => {
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeHub3d();
+    app.menu();
+  });
+  exitBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     closeHub3d();
     app.stash('lobby');
   });
