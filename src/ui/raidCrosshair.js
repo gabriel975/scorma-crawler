@@ -193,10 +193,9 @@ export class RaidCrosshair {
    */
   sync(state = {}, dt = 0) {
     if (!this._mounted) this.mount();
-    const centered = !!state.centered;
     const show = shouldShowRaidCrosshair({
       ...state,
-      pointerInside: centered ? true : (this.pointerInside && state.pointerInside !== false),
+      pointerInside: this.pointerInside && state.pointerInside !== false,
     });
     this.bloom = stepBloom(this.bloom, dt, !!(show && state.fired));
     const geom = crosshairGeometry({
@@ -217,11 +216,7 @@ export class RaidCrosshair {
 
     if (!show) return;
 
-    if (centered) {
-      this.el.style.transform = 'translate(50vw, 50vh) translate(-50%, -50%)';
-    } else {
-      this.el.style.transform = `translate(${this.px}px, ${this.py}px) translate(-50%, -50%)`;
-    }
+    this.el.style.transform = `translate(${this.px}px, ${this.py}px) translate(-50%, -50%)`;
     this._layoutArms(geom.gap, geom.arm);
 
     const circ = 2 * Math.PI * geom.reloadR;

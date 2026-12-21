@@ -52,7 +52,6 @@ export function showMenu() {
   root.appendChild(h('h1.title', 'SCORMA CRAWLER'));
   const menu = h('div.menu');
   menu.appendChild(btn('Start', () => app.stash('lobby'), 'primary big'));
-  menu.appendChild(btn('3D Hub', () => app.hub3d()));
   menu.appendChild(btn('How to Play', () => showHelp()));
   menu.appendChild(btn('Settings', () => showSettings()));
   root.appendChild(menu);
@@ -172,20 +171,6 @@ export function showSettings(onClose) {
   try { turn = JSON.parse(localStorage.getItem('scorma.turn') || '{}') || {}; } catch (e) { turn = {}; }
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
-  const modeSel = h('select.field.normal', { value: d.settings.graphicsMode === '3d' ? '3d' : '2d' },
-    h('option', { value: '2d' }, '2D top-down (Default)'),
-    h('option', { value: '3d' }, '3D first-person (Optional)'),
-  );
-  modeSel.value = d.settings.graphicsMode === '3d' ? '3d' : '2d';
-  const qualitySel = h('select.field.normal', { value: d.settings.graphicsQuality === 'low' ? 'low' : 'standard' },
-    h('option', { value: 'standard' }, 'High'),
-    h('option', { value: 'low' }, 'Low'),
-  );
-  qualitySel.value = d.settings.graphicsQuality === 'low' ? 'low' : 'standard';
-  qualitySel.disabled = modeSel.value === '2d';
-  modeSel.addEventListener('change', () => {
-    qualitySel.disabled = modeSel.value === '2d';
-  });
   const turnUrl = h('input.field.normal', { value: turn.urls || '', placeholder: 'turn:relay.example.com:3478' });
   const turnUser = h('input.field.normal', { value: turn.username || '', placeholder: 'username' });
   const turnPass = h('input.field.normal', { value: turn.credential || '', placeholder: 'credential' });
@@ -200,8 +185,6 @@ export function showSettings(onClose) {
   const body = h('div.col',
     h('div.settings-row', h('span', 'Sound'), sound),
     h('div.settings-row', h('span', 'Screen shake'), shake),
-    h('div.settings-row', h('span', 'View mode'), modeSel),
-    h('div.settings-row', h('span', '3D quality'), qualitySel),
     h('h3.mt', 'Controls'),
     controls,
     advanced,
@@ -214,8 +197,6 @@ export function showSettings(onClose) {
     teardown();
     d.settings.sound = sound.checked;
     d.settings.shake = shake.checked;
-    d.settings.graphicsMode = modeSel.value === '3d' ? '3d' : '2d';
-    d.settings.graphicsQuality = qualitySel.value === 'low' ? 'low' : 'standard';
     sfx.setEnabled(d.settings.sound);
     saveBinds(draft);
     reloadBinds();

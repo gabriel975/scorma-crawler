@@ -4,7 +4,6 @@ import { closeAllUi } from './ui/dom.js';
 import { showMenu } from './ui/menu.js';
 import { showStash, detachStash } from './ui/stash.js';
 import { showLobby } from './ui/lobby.js';
-import { showHub3d, closeHub3d } from './ui/hub3d.js';
 import { showResult } from './ui/result.js';
 import { clearNet } from './net/net.js';
 import { randomSeed } from './systems/rng.js';
@@ -22,7 +21,6 @@ export const app = {
   },
 
   menu() {
-    closeHub3d();
     detachStash();
     closeAllUi();
     this.stopRaid();
@@ -30,7 +28,6 @@ export const app = {
   },
 
   stash(tab = 'lobby') {
-    closeHub3d();
     detachStash();
     closeAllUi();
     this.stopRaid();
@@ -38,19 +35,10 @@ export const app = {
   },
 
   lobby(mode, code = '') {
-    closeHub3d();
     detachStash();
     closeAllUi();
     this.stopRaid();
     showLobby(mode, code);
-  },
-
-  hub3d() {
-    closeHub3d();
-    detachStash();
-    closeAllUi();
-    this.stopRaid();
-    showHub3d();
   },
 
   // Start a solo raid / training session from the stash.

@@ -303,46 +303,6 @@ class Sfx {
         break;
     }
   }
-
-  /** Play a sound attenuated by distance and panned left/right relative to listener yaw. */
-  playAt(name, worldX, worldY, listenerX, listenerY, listenerYaw = 0, opts = {}) {
-    const { pan, gain } = computeStereoPan(worldX - listenerX, worldY - listenerY, listenerYaw);
-    if (gain <= 0.02) return;
-    const vol = (opts.vol ?? 1) * gain;
-    if (this.ctx && this.master && typeof this.ctx.createStereoPanner === 'function') {
-      try {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = pan;
-        panner.connect(this.ctx.destination);
-        const prev = this.master;
-        const temp = this.ctx.createGain();
-        temp.gain.value = this.enabled ? 0.35 : 0;
-        temp.connect(panner);
-        this.master = temp;
-        this.play(name, { ...opts, vol });
-        this.master = prev;
-        return;
-      } catch (_) { /* fall through to unpanned play */ }
-    }
-    this.play(name, { ...opts, vol });
-  }
-}
-
-/**
- * Pure stereo pan & distance gain calculation for 3D positional audio.
- * Returns pan in [-0.9, 0.9] and gain in [0, 1].
- */
-export function computeStereoPan(dx, dy, yaw = 0, maxDistPx = 18 * 16) {
-  const dist = Math.hypot(dx || 0, dy || 0);
-  if (dist >= maxDistPx) return { pan: 0, gain: 0 };
-  const gain = Math.max(0, 1 - dist / maxDistPx);
-  // Camera right vector in 2D top-down coordinates derived from Three.js yaw.
-  const rightX = Math.cos(yaw);
-  const rightY = -Math.sin(yaw);
-  const inv = dist > 0.001 ? 1 / dist : 0;
-  const rawPan = (dx * rightX + dy * rightY) * inv;
-  const pan = Math.max(-0.9, Math.min(0.9, rawPan));
-  return { pan, gain };
 }
 
 export const sfx = new Sfx();

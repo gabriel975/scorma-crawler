@@ -10,16 +10,6 @@ import { generateTrainingLevel } from '../gen/training.js';
 import { TILE_IDX } from '../gen/textures.js';
 import { Vision } from '../systems/vision.js';
 import { Effects } from '../systems/effects.js';
-import { PhaserRaidRenderer } from '../render/phaserRenderer.js';
-import { ThreeRaidRenderer } from '../render/threeRenderer.js';
-import { buildLive3dSnapshot, weaponViewmodelType } from '../render/live3dBridge.js';
-import { assertRendererContract } from '../render/renderer.js';
-import {
-  aimPointFromYaw, yawFromAim, moveAxesFromLook, normalizeGraphicsMode,
-} from '../render/fpsInput.js';
-import {
-  createVerticalBody, stepVerticalBody, sampleElevation, EYE_HEIGHT_BASE,
-} from '../render/threePhysics.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
@@ -211,57 +201,9 @@ export default class RaidScene extends Phaser.Scene {
     this.pendingTake = new Set();
     this.cameras.main.setBackgroundColor(this.biome.palette.bg);
     this.fx = new Effects(this);
-    this._threeContainer = null;
-    this._onThreeResize = null;
-    this._onThreeClickLock = null;
-    this._graphicsMode = normalizeGraphicsMode(save.data?.settings?.graphicsMode);
-    if (cfg.renderer) {
-      this.renderer = assertRendererContract(cfg.renderer);
-      this.renderer.init(this);
-    } else if (this._graphicsMode === '2d') {
-      this.renderer = assertRendererContract(new PhaserRaidRenderer(this, {
-        quality: save.data?.settings?.graphicsQuality,
-      }));
-      this.renderer.init(this);
-    } else {
-      try {
-        const container = document.createElement('div');
-        container.id = 'game-3d';
-        container.className = 'game-3d-layer';
-        const gameRoot = document.getElementById('game') || document.body;
-        gameRoot.appendChild(container);
-        const threeR = new ThreeRaidRenderer({
-          container,
-          quality: save.data?.settings?.graphicsQuality,
-        });
-        threeR.init();
-        if (!threeR.ready || !threeR.renderer) {
-          throw new Error('ThreeRaidRenderer failed to initialize WebGL');
-        }
-        this.renderer = assertRendererContract(threeR);
-        this._threeContainer = container;
-        this._onThreeResize = () => {
-          threeR.resize(window.innerWidth, window.innerHeight);
-        };
-        window.addEventListener('resize', this._onThreeResize);
-        document.getElementById('app')?.classList.add('raid-3d');
-        this._setupFpsControls(threeR);
-      } catch (err) {
-        console.warn('3D renderer unavailable, falling back to Phaser', err);
-        this._teardownFpsControls();
-        this._threeContainer?.remove?.();
-        this._threeContainer = null;
-        document.getElementById('app')?.classList.remove('raid-3d');
-        this.renderer = assertRendererContract(new PhaserRaidRenderer(this, {
-          quality: save.data?.settings?.graphicsQuality,
-        }));
-        this.renderer.init(this);
-      }
-    }
 
     this.buildMap();
     this.buildProps();
-    this.renderer.buildWorld(this.level, this.biome);
     this.buildVision();
     this.buildPlayers();
     this.buildEnemies();
@@ -1249,10 +1191,6 @@ export default class RaidScene extends Phaser.Scene {
   // ================================================================ combat
   spawnProjectile(o) {
     const p = new Projectile(this, o);
-    if (!p.netId) {
-      this._projSeq = (this._projSeq || 0) + 1;
-      p.netId = `lp_${this._projSeq}`;
-    }
     this.projectiles.push(p);
     if (o.light) p.lightR = 22;
     return p;
@@ -1267,7 +1205,7 @@ export default class RaidScene extends Phaser.Scene {
     return p;
   }
 
-  // Visual replication of another player's shot (including visible bullet projectile in 2D & 3D).
+  // Visual replication of another player's shot.
   visualFire(m) {
     if (m.tex === 'melee') {
       const rp = this.remote.get(m.from);
@@ -1275,45 +1213,9 @@ export default class RaidScene extends Phaser.Scene {
       sfx.play('melee', { vol: 0.4 });
       return;
     }
-    const is3d = this.renderer?.id === 'three';
-    const inView = this.cameras.main.worldView.contains(m.x, m.y);
-    if (inView || is3d) {
-      const mx = m.x + Math.cos(m.angle) * 4;
-      const my = m.y + Math.sin(m.angle) * 4;
-      if (inView) this.fx.muzzle(mx, my, m.angle, m.big);
-      if (is3d) {
-        this.renderer?.spawnFx?.('spark', mx, my, { count: 4, color: 0xffe066, life: 0.14 });
-        const trLen = m.range || (m.tex === 'shotgun' ? 96 : 160);
-        this.renderer?.spawnFx?.('tracer', mx, my, {
-          toX: mx + Math.cos(m.angle || 0) * trLen,
-          toY: my + Math.sin(m.angle || 0) * trLen,
-          color: m.color ?? 0xffe066,
-        });
-      }
-      const snd = { pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol';
-      if (is3d && this.me) {
-        const yaw = this.renderer?.controls?.yaw ?? 0;
-        sfx.playAt(snd, mx, my, this.me.x, this.me.y, yaw, { vol: 0.65 });
-      } else {
-        sfx.play(snd, { vol: 0.5 });
-      }
-      // Spawn visual-only bullet so remote shots visibly travel on both instances.
-      this._vfSeq = (this._vfSeq || 0) + 1;
-      this.spawnProjectile({
-        x: mx,
-        y: my,
-        angle: m.angle || 0,
-        speed: m.speed || (m.tex === 'shotgun' ? 320 : m.tex === 'rocket' ? 180 : 380),
-        range: m.range || (m.tex === 'shotgun' ? 140 : 280),
-        dmg: 0,
-        visualOnly: true,
-        owner: m.from || 'remote',
-        isBullet: true,
-        texture: m.tex || 'pistol',
-        color: m.color ?? 0xffe066,
-        netId: `vf_${this._vfSeq}`,
-      });
-    }
+    if (!this.cameras.main.worldView.contains(m.x, m.y)) return;
+    this.fx.muzzle(m.x + Math.cos(m.angle) * 4, m.y + Math.sin(m.angle) * 4, m.angle, m.big);
+    sfx.play({ pistol: 'pistol', shotgun: 'shotgun', rifle: 'rifle', flamer: 'flame', launcher: 'launcher' }[m.tex] || 'pistol', { vol: 0.5 });
     const rp = this.remote.get(m.from);
     if (rp) rp.avatar.kick = 2;
   }
@@ -1410,7 +1312,6 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (immune) {
       this.fx.number(e.x, e.y, 'IMMUNE', '#8d899c');
-      this.renderer?.spawnFx?.('damage', e.x, e.y, { text: 'IMMUNE', color: '#8d899c', crit: false });
       sfx.play('hit_armor');
       return;
     }
@@ -1420,19 +1321,13 @@ export default class RaidScene extends Phaser.Scene {
     }
     this.fx.flash(e.sprite, 0xffffff, 60);
     const col = mult > 1.2 ? '#ffd35a' : mult < 0.8 ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
-    const label = mult > 1.2 ? `${amount}!` : amount;
-    this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, label, col, crit || mult > 1.2);
-    this.renderer?.spawnFx?.('damage', e.x, e.y, { text: label, color: col, crit: crit || mult > 1.2 });
+    this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, mult > 1.2 ? `${amount}!` : amount, col, crit || mult > 1.2);
     const fam = e.def.family;
-    const hitCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8;
-    this.fx.blood(e.x, e.y, hitCol, angle || 0);
-    this.renderer?.spawnFx?.('enemyHit', e.x, e.y, { id: e.id });
-    this.renderer?.spawnFx?.('blood', e.x, e.y, { color: hitCol, count: crit ? 10 : 6 });
+    this.fx.blood(e.x, e.y, fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8, angle || 0);
     sfx.play(mult < 0.8 ? 'hit_armor' : 'hit');
     if (shatter) {
       sfx.play('shatter');
       this.fx.particles(e.x, e.y, { count: 14, color: 0xa8e8ff, speed: 110, life: 400, size: 2 });
-      this.renderer?.spawnFx?.('spark', e.x, e.y, { color: 0xa8e8ff, count: 12, life: 0.4 });
     }
     if (amount >= 25 || crit) this.fx.hitStop(crit ? 50 : 30);
   }
@@ -1507,14 +1402,11 @@ export default class RaidScene extends Phaser.Scene {
     e.dead = true;
     if (this.mods?.volatile && !e.isBoss) {
       this.fx.particles(e.x, e.y, { count: 14, color: 0xff7a2a, speed: 70, life: 380 });
-      this.renderer?.spawnFx?.('explosion', e.x, e.y, { color: 0xff7a2a, count: 14, life: 0.4 });
     }
     if (e.visible || e.isBoss) {
       sfx.play(e.isBoss ? 'roar' : 'death', { vol: e.isBoss ? 1 : 0.6 });
       const fam = e.def.family;
-      const deathCol = fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e;
-      this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: deathCol, speed: 90, life: 500, size: 2 });
-      this.renderer?.spawnFx?.('explosion', e.x, e.y, { color: deathCol, count: e.isBoss ? 22 : 10, life: e.isBoss ? 0.6 : 0.4 });
+      this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e, speed: 90, life: 500, size: 2 });
       this.fx.shake(e.isBoss ? 0.02 : 0.004, e.isBoss ? 500 : 80);
     }
     e.sprite.body.enable = false;
@@ -2009,26 +1901,11 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
-  _recordTelegraph3d(tg) {
-    if (!this._activeTelegraphs) this._activeTelegraphs = [];
-    this._tgSeq = (this._tgSeq || 0) + 1;
-    const now = this.time_ || 0;
-    const dur = Math.max(0.08, tg.duration || 0.5);
-    this._activeTelegraphs.push({
-      ...tg,
-      id: `tg_${this._tgSeq}`,
-      startTime: now,
-      duration: dur,
-      until: now + dur,
-    });
-  }
-
   telegraphLine(x, y, a, len, t, fromNet = false) {
     const g = this.add.graphics().setDepth(1);
     g.lineStyle(14, 0xff4040, 0.25);
     g.lineBetween(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len);
     this.tweens.add({ targets: g, alpha: 0, duration: t * 1000, onComplete: () => g.destroy() });
-    this._recordTelegraph3d({ shape: 'line', x, y, angle: a, length: len, width: 14, duration: t });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'line', line: 1, x, y, a, len, t });
   }
 
@@ -2039,7 +1916,6 @@ export default class RaidScene extends Phaser.Scene {
     g.lineStyle(1, 0xff6060, 0.8);
     g.strokeCircle(x, y, r);
     this.tweens.add({ targets: g, alpha: 0.2, duration: t * 1000, onComplete: () => g.destroy() });
-    this._recordTelegraph3d({ shape: 'circle', x, y, radius: r, duration: t });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'circle', line: 0, x, y, r, t });
   }
 
@@ -2061,7 +1937,6 @@ export default class RaidScene extends Phaser.Scene {
     g.arc(x, y, range, startA, endA, false);
     g.strokePath();
     this.tweens.add({ targets: g, alpha: 0.15, duration: Math.max(80, (dur || 0.5) * 1000), onComplete: () => g.destroy() });
-    this._recordTelegraph3d({ shape: 'cone', x, y, angle, spread: spread || 0.7, range, duration: dur });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'cone', x, y, a: angle, sp: spread, r: range, t: dur });
   }
 
@@ -2082,7 +1957,6 @@ export default class RaidScene extends Phaser.Scene {
       duration: Math.max(80, (dur || 0.5) * 1000),
       onComplete: () => g.destroy(),
     });
-    this._recordTelegraph3d({ shape: 'ring', x, y, innerR: ir, outerR: or, duration: dur });
     if (!fromNet && this.isAuthority) this.ev('telegraph', { kind: 'ring', x, y, ir, or, t: dur });
   }
 
@@ -2644,7 +2518,6 @@ export default class RaidScene extends Phaser.Scene {
       this.updateSpecialRooms(dt);
       this.updatePickups(dt);
       this.updateCamera(dt);
-      this.sync3dRenderer(dt, delta);
       this.updateVision();
       this.updateVisibility();
       this.drawBars();
@@ -2670,7 +2543,6 @@ export default class RaidScene extends Phaser.Scene {
     this.updateCamera(dt);
     this.updateVision();
     this.updateVisibility();
-    this.sync3dRenderer(dt, delta);
     this.drawBars();
     this.objectiveText = questHudText(this.quest) || '';
     this.hud.update(me, this);
@@ -2681,165 +2553,6 @@ export default class RaidScene extends Phaser.Scene {
       this.drawMiasma();
     }
     this.cleanupTemp();
-  }
-
-  /** Wire pointer-lock mouse-look for live 3D raids. */
-  _setupFpsControls(threeR) {
-    if (!threeR?.controls) return;
-    const lockEl = threeR.renderer?.domElement || this.game?.canvas || document.body;
-    // Seed yaw from whatever aim the player currently has (usually 0 at spawn).
-    if (this.me) threeR.controls.yaw = yawFromAim(this.me.aim || 0);
-    threeR.controls.attachPointerLock(lockEl, {
-      isOverlayOpen: () => this.isRaidUiBlocking() || !!this.finished || !!this.me?.dead || !!this.me?.extracted || !!this.spectating,
-      onLockChange: (locked) => {
-        if (!locked) this.blockCombatInput();
-      },
-    });
-    this._onThreeClickLock = (e) => {
-      if (this.renderer?.id !== 'three') return;
-      if (this.isRaidUiBlocking() || this.finished || this.me?.dead || this.me?.extracted) return;
-      // Don't steal clicks from HUD / inventory / pause buttons.
-      if (e?.target?.closest?.('#ui')) return;
-      this.renderer.controls?.requestPointerLock?.();
-    };
-    window.addEventListener('pointerdown', this._onThreeClickLock, true);
-    this._onThreeJumpKey = (e) => {
-      if (this.renderer?.id !== 'three' || e.repeat) return;
-      if (e.code === 'KeyC' && !this.isRaidUiBlocking() && !this.finished && !this.spectating && !this.me?.dead) {
-        this._jumpQueued = true;
-      }
-    };
-    window.addEventListener('keydown', this._onThreeJumpKey);
-    // Automatically lock cursor when entering a 3D raid (safe no-op if browser requires a click).
-    threeR.controls.requestPointerLock();
-    this._wasUiBlocking = this.isRaidUiBlocking();
-    if (typeof document !== 'undefined' && !this._lockHintEl) {
-      const hint = document.createElement('div');
-      hint.className = 'raid-lock-hint';
-      hint.textContent = 'Click to resume mouse-look';
-      hint.hidden = true;
-      (document.getElementById('app') || document.body).appendChild(hint);
-      this._lockHintEl = hint;
-    }
-    if (typeof document !== 'undefined' && !this._damageFlashEl) {
-      const fl = document.createElement('div');
-      fl.className = 'raid-damage-flash';
-      (document.getElementById('app') || document.body).appendChild(fl);
-      this._damageFlashEl = fl;
-    }
-  }
-
-  _teardownFpsControls() {
-    if (this._onThreeClickLock) {
-      window.removeEventListener('pointerdown', this._onThreeClickLock, true);
-      this._onThreeClickLock = null;
-    }
-    if (this._onThreeJumpKey) {
-      window.removeEventListener('keydown', this._onThreeJumpKey);
-      this._onThreeJumpKey = null;
-    }
-    this._lockHintEl?.remove?.();
-    this._lockHintEl = null;
-    this._damageFlashEl?.remove?.();
-    this._damageFlashEl = null;
-    try {
-      this.renderer?.controls?.releasePointerLock?.();
-      this.renderer?.controls?.detachPointerLock?.();
-    } catch (_) { /* ignore */ }
-    document.getElementById('app')?.classList.remove('raid-3d');
-  }
-
-  /** Sync live entity, telegraph, light, fog, viewmodel, and camera state to ThreeRaidRenderer. */
-  sync3dRenderer(dt = 0, deltaMs = 16.6) {
-    const r = this.renderer;
-    if (!r || r.id !== 'three' || !r.ready) return;
-    const me = this.me;
-    if (!me) return;
-    const uiBlocking = this.isRaidUiBlocking();
-    // Drop pointer lock whenever a UI overlay is open; auto-relock when it closes.
-    if (r.controls?.locked && uiBlocking) {
-      r.controls.releasePointerLock();
-    } else if (this._wasUiBlocking && !uiBlocking && !this.finished && !me.dead && !me.extracted && !this.spectating) {
-      r.controls?.requestPointerLock?.();
-    }
-    this._wasUiBlocking = uiBlocking;
-    if (this._lockHintEl) {
-      const showHint = !r.controls?.locked && !uiBlocking && !this.finished && !me.dead && !me.extracted && !this.spectating;
-      this._lockHintEl.hidden = !showHint;
-    }
-    // Red vignette flash when player loses HP in 3D.
-    if (this._lastHp3d != null && me.hp < this._lastHp3d && this._damageFlashEl) {
-      this._dmgFlash = Math.min(1, (this._dmgFlash || 0) + 0.75);
-    }
-    this._lastHp3d = me.hp;
-    if (this._damageFlashEl && (this._dmgFlash || 0) > 0) {
-      this._dmgFlash = Math.max(0, this._dmgFlash - dt * 3.2);
-      this._damageFlashEl.style.opacity = String(this._dmgFlash);
-    }
-    const w = me.weapon?.();
-    const wDef = w ? ITEMS[w.id] : null;
-    const vmType = weaponViewmodelType(wDef);
-    const vmTier = wDef?.tier ?? 1;
-    const vmEl = wDef?.element;
-    const vmKey = `${vmType}:${w?.id || ''}:${vmTier}:${vmEl || ''}`;
-    if (this._vmKey !== vmKey || r.viewmodelType !== vmType) {
-      this._vmKey = vmKey;
-      r.setWeaponViewmodel(vmType, { tier: vmTier, element: vmEl });
-    }
-    if (Array.isArray(this._activeTelegraphs) && this._activeTelegraphs.length) {
-      const now = this.time_ || 0;
-      this._activeTelegraphs = this._activeTelegraphs.filter((tg) => tg && tg.until > now);
-    }
-    const snap = buildLive3dSnapshot(this);
-    r.syncEntities(snap, {
-      dt,
-      time: this.time_,
-      mods: this.mods,
-      inMiasma: !!me.inMiasma,
-    });
-    const isSpec = !!(this.spectating || (me.dead && !this.solo));
-    const camActor = isSpec ? (this.spectateTarget() || me) : me;
-    const yaw = isSpec ? yawFromAim(camActor.aim || 0) : (r.controls?.yaw ?? yawFromAim(me.aim || 0));
-    const pitch = isSpec ? 0 : ((r.controls?.pitch ?? 0) + (this._vmRecoil || 0) * 0.025);
-    const bob = isSpec ? { x: 0, y: 0 } : (r.controls?.headBobOffset?.(Math.hypot(me.vx || 0, me.vy || 0) / 16, this.time_) || { x: 0, y: 0 });
-    if (r.viewmodel) r.viewmodel.visible = !isSpec;
-    if (isSpec && r.controls?.locked) r.controls.releasePointerLock();
-    this._vmRecoil = isSpec ? 0 : Math.max(0, (this._vmRecoil || 0) - dt * 8);
-    const isSprinting = !isSpec && Boolean(me.sprinting);
-    const roll = (!isSpec && me.dodging > 0) ? 0.09 : 0;
-    if (!this._vbody) this._vbody = createVerticalBody(0);
-    const groundY = sampleElevation(r.elevationMap, camActor.x, camActor.y);
-    const jumpNow = !isSpec && Boolean(this._jumpQueued);
-    this._jumpQueued = false;
-    stepVerticalBody(this._vbody, dt, groundY, jumpNow);
-    const eyeHeight = EYE_HEIGHT_BASE + this._vbody.y;
-    r.updateCamera({
-      x: camActor.x,
-      y: camActor.y,
-      eyeHeight,
-      yaw,
-      pitch,
-      roll,
-      sprinting: isSprinting,
-      bobX: bob.x,
-      bobY: bob.y,
-      recoil: this._vmRecoil,
-      reloadT: isSpec ? 0 : (me.reloadProgress?.() || 0),
-      dt,
-      dtMs: deltaMs,
-    });
-    // One-time advisory hint if sustained FPS < 30 on Standard quality (never auto-switches).
-    if (!this._suggestedLow && r.quality?.mode === 'standard') {
-      this._perfCheckT = (this._perfCheckT || 0) + dt;
-      if (this._perfCheckT >= 1.0) {
-        this._perfCheckT = 0;
-        if (r.perf?.shouldSuggestLow?.()) {
-          this._suggestedLow = true;
-          this.hud?.log?.('Tip: Low 3D FPS detected — try switching 3D Quality to Low in Settings.');
-          this.hud?.message?.('Low FPS? Try 3D Quality: Low in Settings', 'small');
-        }
-      }
-    }
   }
 
   /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */
@@ -2859,10 +2572,8 @@ export default class RaidScene extends Phaser.Scene {
       }
     }
     const fired = !!(input?.fireJust && !input.uiBlock && !me?.reloading && w && ITEMS[w.id]?.type === 'gun');
-    if (fired) this._vmRecoil = 1;
     this.crosshair.sync({
       raidActive: true,
-      centered: this.renderer?.id === 'three',
       finished: !!this.finished,
       spectating: !!this.spectating,
       paused: !!this.paused,
@@ -2985,29 +2696,6 @@ export default class RaidScene extends Phaser.Scene {
       world.y = this.autoAim.y;
     }
     if (DEBUG && this.autoFire) input.fire = true;
-
-    // Live 3D: camera-relative WASD + mouse-look aim (pointer-lock yaw/pitch).
-    if (this.renderer?.id === 'three' && this.renderer.controls && !(DEBUG && this.autoPath)) {
-      const ctrl = this.renderer.controls;
-      const keys = {
-        forward: down('up'),
-        back: down('down'),
-        left: down('left'),
-        right: down('right'),
-      };
-      const move = moveAxesFromLook(ctrl.moveVectorFromKeys(keys));
-      input.mx = move.mx;
-      input.my = move.my;
-      if (!(DEBUG && this.autoAim)) {
-        const ap = aimPointFromYaw(this.me.x, this.me.y, ctrl.yaw, 160);
-        input.aimX = ap.aimX;
-        input.aimY = ap.aimY;
-        world.x = ap.aimX;
-        world.y = ap.aimY;
-        this.me.aim = ap.aim;
-      }
-    }
-
     this.me.aimPointX = world.x;
     this.me.aimPointY = world.y;
     this.prevLeft = left;
@@ -4624,18 +4312,6 @@ export default class RaidScene extends Phaser.Scene {
     }
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
-    this._teardownFpsControls();
-    if (this._onThreeResize) {
-      window.removeEventListener('resize', this._onThreeResize);
-      this._onThreeResize = null;
-    }
-    this.renderer?.dispose?.();
-    this.renderer = null;
-    if (this._threeContainer) {
-      this._threeContainer.remove();
-      this._threeContainer = null;
-    }
-    document.getElementById('app')?.classList.remove('raid-3d');
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.hud?.destroy();
