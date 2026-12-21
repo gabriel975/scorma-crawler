@@ -97,5 +97,6 @@ export function heldTextureFor(item, ITEMS) {
   // Prefer element so spell families share a wand tip color; fall back to school/spell id.
   if (d.type === 'magic') return `held_${d.element || d.school || 'arcane'}`;
   if (d.type === 'melee') return 'held_melee';
+  if (d.type === 'consumable' || d.type === 'tool' || d.use?.throw) return d.icon || null;
   return null;
 }
