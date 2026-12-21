@@ -57,6 +57,11 @@ import {
   transferStashToLoadout,
   transferLoadoutToStash,
 } from '../systems/quickTransfer.js';
+import {
+  TIERS as RAID_TIERS, MUTATORS, tierById, isTierUnlocked, clampTierForBiome,
+  normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
+  formatRaidModsLabel,
+} from '../data/raidModifiers.js';
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'blueprint', 'material', 'lore'];
 const TRADER_STOCK_VER = 5;
@@ -120,6 +125,8 @@ class StashScreen {
     this.stashOrder = this.d.stashOrder === 'custom' ? 'custom' : 'auto';
     // Preserve last selected map across raid → lobby remounts (and page reloads).
     this.biome = resolveDeployMapId(this.d.selectedMap);
+    this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, 'standard');
+    this.raidMutators = [];
     this.joinCode = '';
     this.joinOpen = false;
     this.profileOpen = false;
@@ -163,15 +170,37 @@ class StashScreen {
     save.commit();
   }
 
+  /** Clamp raid tier/mutators to what is unlocked for the current biome (Training is always Standard). */
+  syncRaidTierForBiome() {
+    if (this.biome === 'training') {
+      this.raidTier = 'standard';
+      this.raidMutators = [];
+      return;
+    }
+    this.raidTier = clampTierForBiome(this.d.raidTiers, this.biome, this.raidTier);
+    const maxM = tierById(this.raidTier).mutatorsMax;
+    this.raidMutators = (this.raidMutators || []).slice(0, maxM);
+  }
+
+  broadcastRaidOpts() {
+    if (liveNet?.connected && liveNet.isHost) {
+      liveNet.broadcast({ t: 'raidOpts', tier: this.raidTier, mutators: this.raidMutators });
+    }
+  }
+
   /** Set lobby map and persist when the local player (solo / host) chooses it. */
   setBiome(id, { persist = true } = {}) {
     const next = resolveDeployMapId(id);
     this.biome = next;
+    if (!liveNet?.connected || liveNet.isHost) this.syncRaidTierForBiome();
     if (persist) {
       this.d.selectedMap = next;
       save.commit();
     }
-    if (persist && liveNet?.isHost) this.syncOpenRoomListing();
+    if (persist && liveNet?.isHost) {
+      this.syncOpenRoomListing();
+      this.broadcastRaidOpts();
+    }
     return next;
   }
 
@@ -237,8 +266,11 @@ class StashScreen {
     if (liveNet?.connected) {
       this.bindNet(liveNet);
       liveNet.setLevel?.(this.d.level);
-      // Re-sync host map so guests match after raid → lobby remount.
-      if (liveNet.isHost) liveNet.broadcast({ t: 'biome', biome: this.biome });
+      // Re-sync host map and difficulty so guests match after raid → lobby remount.
+      if (liveNet.isHost) {
+        liveNet.broadcast({ t: 'biome', biome: this.biome });
+        this.broadcastRaidOpts();
+      }
     }
     this.render();
   }
@@ -2700,12 +2732,85 @@ class StashScreen {
     this.render();
   }
 
+  openRaidModsModal() {
+    if (this.biome === 'training') return;
+    const box = h('div.raid-mods-panel');
+    const draw = () => {
+      clear(box);
+      const mapName = BIOMES[this.biome]?.name || this.biome;
+      box.appendChild(h('div.small.muted', `${mapName} — clear a tier to unlock the next. Bonus rewards apply on extraction (capped at 2×).`));
+      const tg = h('div.tier-grid.mt');
+      for (const t of RAID_TIERS) {
+        const unlocked = isTierUnlocked(this.d.raidTiers, this.biome, t.id);
+        const best = this.d.bestScores?.[`${this.biome}:${t.id}`];
+        tg.appendChild(h('div.tier-card', {
+          cls: [this.raidTier === t.id ? 'active' : '', !unlocked ? 'locked' : ''].filter(Boolean).join(' '),
+          onClick: () => {
+            if (!unlocked) { toast(`Clear the previous tier on ${mapName} to unlock ${t.name}`); return; }
+            this.raidTier = t.id;
+            this.raidMutators = (this.raidMutators || []).slice(0, t.mutatorsMax);
+            sfx.play('ui');
+            this.broadcastRaidOpts();
+            draw();
+          },
+        },
+          h('div.tier-name', t.name, h('span.tiny.muted', ` · ${t.reward}×`)),
+          h('div.tiny.muted', unlocked ? t.desc : 'Clear previous tier to unlock'),
+          best ? h('div.tiny.gold', `Best: ${best.toLocaleString()}`) : null));
+      }
+      box.appendChild(tg);
+      const curTier = tierById(this.raidTier);
+      if (curTier.mutatorsMax > 0) {
+        box.appendChild(h('h3.mt', `Mutators (${this.raidMutators.length}/${curTier.mutatorsMax})`));
+        const mg = h('div.mutator-grid');
+        for (const m of MUTATORS) {
+          const on = this.raidMutators.includes(m.id);
+          const full = !on && this.raidMutators.length >= curTier.mutatorsMax;
+          mg.appendChild(h('button.mutator-chip', {
+            type: 'button',
+            cls: [on ? 'active' : '', full ? 'disabled' : ''].filter(Boolean).join(' '),
+            title: m.desc,
+            onClick: () => {
+              if (on) this.raidMutators = this.raidMutators.filter((id) => id !== m.id);
+              else if (this.raidMutators.length < curTier.mutatorsMax) this.raidMutators = [...this.raidMutators, m.id];
+              else { toast(`Max ${curTier.mutatorsMax} mutators`); return; }
+              sfx.play('ui');
+              this.broadcastRaidOpts();
+              draw();
+            },
+          }, h('div.mut-name', m.name, h('span.mut-bonus', ` +${Math.round(m.bonus * 100)}%`)), h('div.tiny.muted', m.desc)));
+        }
+        box.appendChild(mg);
+      }
+      const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+      box.appendChild(h('div.small.mt.raid-mods-summary',
+        h('b', formatRaidModsLabel(preview)),
+        h('span.muted', ` · Enemy HP ${Math.round(preview.hp * 100)}% · DMG ${Math.round(preview.dmg * 100)}% · Elites ×${preview.eliteMul}${curTier.forcedMutators ? ' · 1 random mutator forced if none picked' : ''}`),
+      ));
+    };
+    draw();
+    modal('Difficulty & Modifiers', [box], [['Done', () => this.render(), 'primary']]);
+  }
+
   renderLobbyActions(net) {
     const col = h('div.lobby-actions');
     const map = DEPLOY_MAPS.find((m) => m.id === this.biome) || BIOMES[this.biome];
     const mapName = map?.name || this.biome;
 
-    // Host / solo: Select Map above Ready Up. Guests: Ready Up / Unready only (Stash is in top nav).
+    // Host / solo: Difficulty & Select Map above Ready Up. Guests: read-only difficulty pill + Ready Up.
+    if (this.biome !== 'training') {
+      const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+      if (!net || net.isHost) {
+        const diffLabel = `Difficulty · ${formatRaidModsLabel(preview)}`;
+        col.appendChild(btn(diffLabel, () => {
+          sfx.play('ui');
+          this.openRaidModsModal();
+        }, 'small lobby-action-diff'));
+      } else {
+        col.appendChild(h('div.small.muted.lobby-diff-pill', formatRaidModsLabel(preview)));
+      }
+    }
+
     if (!net || net.isHost) {
       col.appendChild(btn(`Select Map · ${mapName}`, () => {
         sfx.play('ui');
@@ -2882,6 +2987,8 @@ class StashScreen {
         app.soloRaid(this.biome, {
           training: this.biome === 'training',
           trainingMonsters: this.trainingMonsters,
+          tier: this.raidTier,
+          mutators: this.raidMutators,
         });
         return;
       }
@@ -3053,6 +3160,8 @@ class StashScreen {
           app.soloRaid(this.biome, {
             training: training,
             trainingMonsters: this.trainingMonsters,
+            tier: this.raidTier,
+            mutators: this.raidMutators,
           });
         }), 'primary big deploy-go');
       }
@@ -3099,6 +3208,10 @@ class StashScreen {
     const weight = this.inv.totalWeight();
     const cap = this.inv.weightCap();
     el.appendChild(h('div.small', map?.name || this.biome));
+    if (this.biome !== 'training') {
+      const mods = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+      el.appendChild(h('div.small', { cls: mods.active ? 'gold' : 'muted' }, formatRaidModsLabel(mods)));
+    }
     el.appendChild(h('div.small', `${weight.toFixed(1)} / ${cap} kg`));
   }
 
@@ -3131,7 +3244,10 @@ class StashScreen {
   bindNet(net) {
     this._clearNetHandlers();
     this._netUnsubs.push(net.on('roster', () => {
-      if (net.isHost) this.syncOpenRoomListing();
+      if (net.isHost) {
+        this.syncOpenRoomListing();
+        this.broadcastRaidOpts();
+      }
       if (!this.partyStarted) this.render();
     }));
     this._netUnsubs.push(net.on('lobby', () => {
@@ -3181,6 +3297,12 @@ class StashScreen {
       this.setBiome(m.biome, { persist: !!net.isHost });
       if (!this.partyStarted) this.render();
     }));
+    this._netUnsubs.push(net.on('raidOpts', (m) => {
+      if (net.isHost) return;
+      this.raidTier = tierById(m?.tier).id;
+      this.raidMutators = Array.isArray(m?.mutators) ? [...m.mutators] : [];
+      if (!this.partyStarted) this.render();
+    }));
     this._netUnsubs.push(net.on('trainOpts', (m) => {
       this.trainingMonsters = !!m.monsters;
       this.trainingFriendlyFire = !!m.ff;
@@ -3202,6 +3324,8 @@ class StashScreen {
         biome: BIOMES[m.biome],
         seed: m.seed,
         hasBoss: training ? false : m.hasBoss,
+        tier: training ? 'standard' : (m.tier || 'standard'),
+        mutators: training ? [] : (Array.isArray(m.mutators) ? m.mutators : []),
         net,
         roster: m.roster,
         myId: net.myId,
@@ -3297,7 +3421,14 @@ class StashScreen {
     net.resetReadyFlags?.();
     const training = this.biome === 'training';
     const seed = randomSeed();
-    const hasBoss = training ? false : Math.random() < 0.2;
+    const setup = normalizeRaidSetup({
+      tier: this.raidTier,
+      mutators: this.raidMutators,
+      seed,
+      training,
+    });
+    const mods = resolveRaidMods(setup);
+    const hasBoss = training ? false : Math.random() < bossChanceWithTier(baseBossChance(this.biome), mods);
     let roster = net.roster.map((r) => ({
       id: r.id, name: r.name, team: r.team, index: r.index, joinSeq: r.joinSeq,
     }));
@@ -3309,6 +3440,8 @@ class StashScreen {
       seed,
       biome: this.biome,
       hasBoss,
+      tier: setup.tier,
+      mutators: setup.mutators,
       roster,
       genOverrides,
       presetRooms,
@@ -3319,6 +3452,8 @@ class StashScreen {
       biome: BIOMES[this.biome],
       seed,
       hasBoss,
+      tier: setup.tier,
+      mutators: setup.mutators,
       net,
       roster,
       myId: net.myId,

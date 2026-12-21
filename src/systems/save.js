@@ -49,6 +49,8 @@ function defaults() {
     version: SAVE_VERSION,
     name: 'Crawler',
     nameSet: false,
+    raidTiers: {},   // Phase 7: highest raid tier index cleared per biome
+    bestScores: {},  // Phase 7: best raid score per `${biome}:${tier}`
     credits: RULES.economy.startingCredits,
     xp: 0,
     level: 1,
@@ -258,6 +260,14 @@ export function migrateSave(data) {
     data.unlockedBlueprints = [...new Set(
       data.unlockedBlueprints.filter((id) => typeof id === 'string' && id.length > 0),
     )];
+  }
+
+  // Phase 7: raidTiers & bestScores — additive, default to {} for legacy saves.
+  if (!data.raidTiers || typeof data.raidTiers !== 'object' || Array.isArray(data.raidTiers)) {
+    data.raidTiers = {};
+  }
+  if (!data.bestScores || typeof data.bestScores !== 'object' || Array.isArray(data.bestScores)) {
+    data.bestScores = {};
   }
 
   data.selectedMap = resolveDeployMapId(data.selectedMap);

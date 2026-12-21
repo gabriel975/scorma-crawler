@@ -1,4 +1,9 @@
 import Phaser from 'phaser';
+import {
+  TIERS, resolveRaidMods, computeScore, rankFor, finalRewardMul, tierIndex,
+  maxUnlockedTier, formatRaidModsLabel,
+} from '../data/raidModifiers.js';
+import { setBlueprintChanceMul, setHealDropMul } from '../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
 import { generateTrainingLevel } from '../gen/training.js';
@@ -99,6 +104,15 @@ export default class RaidScene extends Phaser.Scene {
     const n = this.roster.length;
     this.hpScale = 1 + (n - 1) * RULES.scaling.enemyHpPerExtraPlayer;
     this.dmgScale = RULES.scaling.enemyDmgScale;
+    // Phase 7: raid tier + mutators (never in Training Ground).
+    this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
+    this.hpScale *= this.mods.hp;
+    this.dmgScale *= this.mods.dmg;
+    this.eliteKills = 0;
+    this.bossKilled = false;
+    this.toxicAirTick = 0;
+    setBlueprintChanceMul(this.mods.bpMul);
+    setHealDropMul(this.mods.famine ? 0.5 : 1);
     this.speedScale = RULES.scaling.enemySpeedScale;
     this.time_ = 0;
     this.ended = false;
@@ -139,6 +153,7 @@ export default class RaidScene extends Phaser.Scene {
         seed: this.seed, biome: this.biome, hasBoss: this.hasBoss, players: n,
         genOverrides,
         presetRooms: Array.isArray(presetRooms) ? presetRooms : Object.values(presetRooms || {}),
+        eliteMul: this.mods.eliteMul,
       });
     }
     this.explored = null;
@@ -174,6 +189,7 @@ export default class RaidScene extends Phaser.Scene {
     this.scanR = 260;
     this.quest = createQuestState(this.level, this.biome);
     this.nextSpawn = RULES.raid.firstSpawnAt;
+    if (this.mods.huntedStart != null) this.nextSpawn = Math.min(this.nextSpawn, this.mods.huntedStart);
     this.nextCavein = 0;
     this.bossVisible = false;
     this.boss = null;
@@ -203,6 +219,7 @@ export default class RaidScene extends Phaser.Scene {
     this.hud.message(`${this.biome.name}`, 'big');
     if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
     else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
+    if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
   }
@@ -1228,6 +1245,7 @@ export default class RaidScene extends Phaser.Scene {
     if (e.coreExposed) amount *= 1.5;
     const attackerP = info.from === this.myId ? this.me : this.remote.get(info.from);
     if (attackerP?.local) amount *= keystoneDamageMul(attackerP, e);
+    if (attackerP && this.mods?.playerDmg !== 1) amount *= this.mods.playerDmg;
     let shatter = false;
     if (e.frozen > 0 && amount >= 8 && !info.status) {
       amount += (magicStatsShatter(e) || 45);
@@ -1324,6 +1342,7 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     this.ev('die', { id: e.id, from, el: element });
+    if (this.mods?.volatile && !e.isBoss) this.volatileBlast(e);
     const def = e.def;
     if (!this.training) {
       const xp = e.isBoss ? 600 : (e.xp ?? def.xp);
@@ -1338,7 +1357,7 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     const killer = from === this.myId ? this.me : this.remote.get(from);
-    const luck = killer?.stats?.luck ?? killer?.luck ?? 0;
+    const luck = (killer?.stats?.luck ?? killer?.luck ?? 0) + (this.mods?.lootLuckBonus || 0);
     if (e.isBoss) {
       const drop = rollBossDrop(this.hostRng, this.biome, luck, { unlockedBlueprints: save.data?.unlockedBlueprints });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + Math.cos(i) * 16, y: e.y + Math.sin(i) * 16, item: it }));
@@ -1346,6 +1365,7 @@ export default class RaidScene extends Phaser.Scene {
       this.hud.message('BOSS DEFEATED', 'big');
       this.ev('msg', { text: 'BOSS DEFEATED', cls: 'big' });
       save.data.stats.bossKills++;
+      this.bossKilled = true;
       this.boss = null;
     } else {
       const drop = rollEnemyDrop(this.hostRng, e.type, {
@@ -1369,8 +1389,20 @@ export default class RaidScene extends Phaser.Scene {
     this.killEnemyVisual(e, from, element);
   }
 
+  /** Volatile mutator: authority-side damage burst when a non-boss enemy dies (FX plays in killEnemyVisual). */
+  volatileBlast(e) {
+    for (const p of this.livePlayers()) {
+      if (Math.hypot(p.x - e.x, p.y - e.y) < 26) this.hurtPlayer(p, 10 * this.dmgScale, { element: 'fire', source: 'volatile' });
+    }
+  }
+
   killEnemyVisual(e, from, element) {
+    if (e.isElite && !e.dead) this.eliteKills++;
+    if (e.isBoss && !e.dead) this.bossKilled = true;
     e.dead = true;
+    if (this.mods?.volatile && !e.isBoss) {
+      this.fx.particles(e.x, e.y, { count: 14, color: 0xff7a2a, speed: 70, life: 380 });
+    }
     if (e.visible || e.isBoss) {
       sfx.play(e.isBoss ? 'roar' : 'death', { vol: e.isBoss ? 1 : 0.6 });
       const fam = e.def.family;
@@ -1971,7 +2003,7 @@ export default class RaidScene extends Phaser.Scene {
         kind: c.kind,
         biome: this.biome,
         quality,
-        luck,
+        luck: (luck || 0) + (this.mods?.lootLuckBonus || 0),
         lootBonus: this.biome.lootBonus,
         unlockedBlueprints: save.data?.unlockedBlueprints,
       }));
@@ -2357,13 +2389,15 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   spawnPack(x, y, count) {
+    count = Math.max(1, Math.round(count * (this.mods?.packMul || 1)));
     const fam = this.hostRng.weighted(this.biome.families);
+    const vetChance = this.mods?.active ? Math.min(0.45, 0.08 * (this.mods.eliteMul || 1)) : 0;
     for (let i = 0; i < count; i++) {
       const type = this.hostRng.pick(FAMILY_TYPES[fam]);
       const c = this.randomNearbyFloor(x, y, 2);
       if (!c) continue;
       if (type === 'swarm') for (let s = 0; s < 3; s++) this.spawnEnemy(type, c[0] * TILE + 8 + s * 4, c[1] * TILE + 8);
-      else this.spawnEnemy(type, c[0] * TILE + 8, c[1] * TILE + 8);
+      else this.spawnEnemy(type, c[0] * TILE + 8, c[1] * TILE + 8, vetChance > 0 && this.hostRng.chance(vetChance) ? { isElite: true } : {});
     }
   }
 
@@ -3349,6 +3383,39 @@ export default class RaidScene extends Phaser.Scene {
         me.takeDamage(1.5, { source: 'miasma', silent: true });
       }
     }
+    // Phase 7: Toxic Air mutator — slow DoT outside light sources.
+    if (!this.training && this.mods?.toxicAir && !me.dead && !me.extracted && !me.downed && me.antidote <= 0) {
+      let lit = false;
+      for (const l of this.candleLights || []) {
+        if (!l.dim && Math.hypot(me.x - l.x, me.y - l.y) < 56) { lit = true; break; }
+      }
+      if (!lit) {
+        for (const l of this.lights || []) {
+          if (l.until > this.time_ && l.r > 0 && Math.hypot(me.x - l.x, me.y - l.y) < 56) { lit = true; break; }
+        }
+      }
+      if (!lit) {
+        for (const e of this.extractPoints || []) {
+          if (Math.hypot(me.x - e.x, me.y - e.y) < 56) { lit = true; break; }
+        }
+      }
+      if (!lit) {
+        for (const r of this.specialRooms || []) {
+          if (r.type === 'glowshroom_grotto' && this.inRoomAABB(r, me.x, me.y)) { lit = true; break; }
+        }
+      }
+      if (lit) {
+        this.toxicAirTick = 0;
+      } else {
+        this.toxicAirTick = (this.toxicAirTick || 0) + dt;
+        if (this.toxicAirTick >= 2.0) {
+          this.toxicAirTick = 0;
+          me.takeDamage(1, { source: 'toxic_air', silent: true });
+        }
+      }
+    } else {
+      this.toxicAirTick = 0;
+    }
   }
 
   updatePickups(dt) {
@@ -3512,8 +3579,8 @@ export default class RaidScene extends Phaser.Scene {
     const miasmaMul = me.inMiasma ? (RULES.hazard?.miasmaVisionMul ?? 0.7) : 1;
     const useCone = RULES.fog?.useViewCone !== false;
     const fov = useCone ? (84 * Math.PI) / 180 : Math.PI * 2;
-    const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul;
-    const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul;
+    const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul * (this.mods?.visionMul || 1);
+    const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul * (this.mods?.visionMul || 1);
     const observer = (me.dead || this.spectating) && !this.solo ? this.spectateTarget() : me;
     this._visionObserver = observer;
     this._visionHalo = halo;
@@ -4030,11 +4097,20 @@ export default class RaidScene extends Phaser.Scene {
     }
     if (levels) sfx.play('levelup');
     save.commit();
+    const deathScore = computeScore({
+      kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled,
+      extracted: false, credits: 0, time: this.time_,
+    });
     const result = {
       outcome: 'died',
       biome: this.biome,
       kills: me.kills,
       credits: me.credits,
+      tier: this.mods?.tier || 'standard',
+      mutators: this.mods?.mutators || [],
+      score: deathScore,
+      rank: rankFor(deathScore),
+      rewardMul: 1,
       xp: gained,
       levelsGained: levels,
       keptItems,
@@ -4109,6 +4185,8 @@ export default class RaidScene extends Phaser.Scene {
     let keptItems = [];
     let gained = 0;
     let levels = 0;
+    let rewardMul = 1;
+    let awardedCredits = me.credits;
     // Death result may already have been applied when entering spectate.
     if (outcome === 'died' && this.deathResolved && this._deathResult) {
       keptItems = this._deathResult.keptItems || [];
@@ -4140,13 +4218,16 @@ export default class RaidScene extends Phaser.Scene {
         }
       }
       if (!usedFree) d.loadout = inv.serialize();
-      d.credits += me.credits;
-      d.stats.creditsEarned += me.credits;
+      const preScore = computeScore({ kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled, extracted: true, credits: me.credits, time: this.time_ });
+      rewardMul = this.mods.active ? finalRewardMul(this.mods, preScore) : 1;
+      awardedCredits = Math.round(me.credits * rewardMul);
+      d.credits += awardedCredits;
+      d.stats.creditsEarned += awardedCredits;
       d.stats.extractions++;
       d.freeKit = false;
       d.freeLoadout = false;
       d.stats.raids++;
-      gained = me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond);
+      gained = Math.round((me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond)) * rewardMul);
       d.xp += gained;
       while (d.xp >= xpForLevel(d.level)) {
         d.xp -= xpForLevel(d.level);
@@ -4163,11 +4244,42 @@ export default class RaidScene extends Phaser.Scene {
       levels = result.levelsGained;
       lostItems = result.lostItems;
     }
+    const score = computeScore({
+      kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled,
+      extracted: win, credits: win ? me.credits : 0, time: this.time_,
+    });
+    let unlockedTierName = null;
+    let newBestScore = false;
+    if (win) {
+      // Phase 7: clearing a tier unlocks the next one on this biome; keep best score per biome+tier.
+      if (!d.raidTiers || typeof d.raidTiers !== 'object') d.raidTiers = {};
+      if (!d.bestScores || typeof d.bestScores !== 'object') d.bestScores = {};
+      const ti = tierIndex(this.mods.tier);
+      const bid = this.biome.id;
+      const prevMax = maxUnlockedTier(d.raidTiers, bid);
+      if (!(d.raidTiers[bid] >= ti)) d.raidTiers[bid] = ti;
+      const nextMax = maxUnlockedTier(d.raidTiers, bid);
+      if (nextMax > prevMax) unlockedTierName = TIERS[nextMax]?.name || null;
+      const bk = `${bid}:${this.mods.tier}`;
+      const prevBest = Number.isFinite(d.bestScores[bk]) ? d.bestScores[bk] : 0;
+      if (score > prevBest) {
+        d.bestScores[bk] = score;
+        newBestScore = true;
+      }
+      save.commit();
+    }
     const result = {
       outcome,
       biome: this.biome,
       kills: me.kills,
-      credits: me.credits,
+      credits: awardedCredits,
+      tier: this.mods.tier,
+      mutators: this.mods.mutators,
+      score,
+      rank: rankFor(score),
+      rewardMul,
+      unlockedTierName,
+      newBestScore,
       xp: gained,
       levelsGained: levels,
       keptItems,
@@ -4192,6 +4304,8 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   shutdownRaid() {
+    setBlueprintChanceMul(1);
+    setHealDropMul(1);
     if (this._onRaidKeyDown) {
       window.removeEventListener('keydown', this._onRaidKeyDown, true);
       this._onRaidKeyDown = null;

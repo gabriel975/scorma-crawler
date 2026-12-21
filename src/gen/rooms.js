@@ -234,7 +234,7 @@ function pickTemplate(type, biomeId, rng, usedIds) {
  * Room-and-hallway dungeon generation. Default for all biomes.
  * Deterministic from seed. Editor presets merge into the template stamp pipeline.
  */
-export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, presets = [] }) {
+export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, presets = [], eliteMul = 1 }) {
   const R = G.roomMode || {};
   const targetRooms = Math.max(18, R.roomCount ?? 28);
   const minNormals = Math.max(6, R.minNormalRooms ?? 10);
@@ -1617,19 +1617,21 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       } else enemies.push({ id: 'e' + eid++, type, x, y, nest: true });
     }
   }
-  // Veteran promotion: ~12% of non-swarm, non-elite standard room enemies
+  // Veteran promotion: ~12% of non-swarm, non-elite standard room enemies (scaled by raid tier eliteMul)
+  const vetChance = eliteMul > 1 ? Math.min(0.6, 0.12 * eliteMul) : 0.12;
   for (const e of enemies) {
     if (e.boss || e.elite || e.type === 'swarm' || e.type === 'target_dummy') continue;
     if (ENEMIES[e.type]?.elite) continue;
-    if (rng.chance(0.12)) e.elite = true;
+    if (rng.chance(vetChance)) e.elite = true;
   }
-  // Bespoke biome elites: 1-2 per raid in non-spawn rooms
+  // Bespoke biome elites: 1-2 per raid in non-spawn rooms (scaled by raid tier eliteMul)
   const biomeElites = BIOME_ELITES[biome.id] || [];
   if (biomeElites.length) {
     const excludedRooms = new Set(['spawn', 'vault', 'armory', 'arcane_shrine', 'supply_locker', 'boss']);
     const candidates = placed.filter((p) => !excludedRooms.has(p.roomType));
     rng.shuffle(candidates);
-    const targetElites = rng.int(1, 2);
+    const baseElites = rng.int(1, 2);
+    const targetElites = eliteMul > 1 ? Math.min(4, Math.round(baseElites * eliteMul)) : baseElites;
     let spawnedElites = 0;
     const trySpawnEliteIn = (p, minDist) => {
       for (let tries = 0; tries < 24; tries++) {

@@ -866,3 +866,36 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .top-right .credits-btn { cursor: pointer; background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: inherit; font: inherit; }
 .top-right .credits-btn:hover, .top-right .credits-btn:focus-visible { border-color: #e8c14a; }
 .name-screen input { width: 100%; padding: 8px; font-size: 16px; margin: 8px 0; box-sizing: border-box; }
+
+/* Phase 7 — Endgame & Raid Modifiers */
+.hud-mods { font-size: 11px; font-weight: bold; letter-spacing: 0.6px; color: var(--gold); background: rgba(11, 10, 14, 0.85); border: 1px solid rgba(232, 193, 74, 0.55); padding: 3px 8px; border-radius: 4px; text-shadow: 1px 1px 0 #000; margin-bottom: 4px; text-align: right; }
+.panel:has(.raid-mods-panel) { width: 560px !important; max-width: 92vw; max-height: 85vh; overflow-y: auto; }
+.raid-mods-panel h3 { margin: 12px 0 6px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--gold); }
+.tier-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .tier-grid { grid-template-columns: 1fr; } }
+.tier-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.tier-card:hover { border-color: var(--gold); }
+.tier-card.active { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: rgba(232, 193, 74, 0.1); }
+.tier-card.locked { opacity: 0.5; cursor: not-allowed; }
+.tier-card .tier-name { font-weight: bold; font-size: 13px; color: #fff; margin-bottom: 3px; }
+.mutator-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 480px) { .mutator-grid { grid-template-columns: 1fr; } }
+.mutator-chip { text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; color: inherit; font: inherit; cursor: pointer; }
+.mutator-chip:hover { border-color: var(--gold); }
+.mutator-chip.active { border-color: var(--gold); background: rgba(232, 193, 74, 0.14); }
+.mutator-chip.disabled { opacity: 0.45; }
+.mutator-chip .mut-name { font-weight: bold; font-size: 12px; color: #fff; }
+.mutator-chip .mut-bonus { color: var(--gold); font-size: 11px; }
+.raid-mods-summary { padding: 7px 10px; background: var(--panel2); border: 1px solid rgba(232, 193, 74, 0.35); border-radius: 6px; }
+.lobby-diff-pill { text-align: center; padding: 4px 8px; background: rgba(11, 10, 14, 0.72); border: 1px solid var(--line); border-radius: 4px; color: var(--gold); }
+.result-mods { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px; margin: 10px 0 4px; }
+.result-rank { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; font-size: 18px; font-weight: bold; background: var(--panel2); border: 2px solid var(--line); }
+.result-rank.rank-s { color: #ffe066; border-color: #ffe066; background: rgba(255, 224, 102, 0.15); }
+.result-rank.rank-a { color: #6be088; border-color: #6be088; background: rgba(107, 224, 136, 0.12); }
+.result-rank.rank-b { color: #7fd0ff; border-color: #7fd0ff; background: rgba(127, 208, 255, 0.12); }
+.result-rank.rank-c { color: #d8c7a8; border-color: #8d899c; }
+.result-rank.rank-d { color: #9c98aa; border-color: #4f4a5c; }
+.result-score { font-size: 14px; font-weight: bold; color: #fff; }
+.result-best { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: bold; letter-spacing: 0.8px; color: #0b0a0e; background: var(--gold); padding: 1px 5px; border-radius: 3px; vertical-align: middle; }
+.result-mod-label { font-size: 12px; color: var(--gold); }
+.result-unlock { font-weight: bold; letter-spacing: 1px; margin: 6px 0; }

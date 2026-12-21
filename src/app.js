@@ -8,6 +8,9 @@ import { showResult } from './ui/result.js';
 import { clearNet } from './net/net.js';
 import { randomSeed } from './systems/rng.js';
 import { BIOMES } from './data/biomes.js';
+import {
+  normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
+} from './data/raidModifiers.js';
 
 export const app = {
   game: null,
@@ -42,11 +45,20 @@ export const app = {
   soloRaid(biomeId, opts = {}) {
     const training = biomeId === 'training' || !!opts.training;
     const seed = randomSeed();
-    const hasBoss = training ? false : Math.random() < 0.2;
+    const setup = normalizeRaidSetup({
+      tier: opts.tier,
+      mutators: opts.mutators,
+      seed,
+      training,
+    });
+    const mods = resolveRaidMods(setup);
+    const hasBoss = training ? false : Math.random() < bossChanceWithTier(baseBossChance(biomeId), mods);
     this.startRaid({
       biome: BIOMES[biomeId],
       seed,
       hasBoss,
+      tier: setup.tier,
+      mutators: setup.mutators,
       net: null,
       roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
       myId: 'me',

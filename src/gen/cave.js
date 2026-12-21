@@ -19,7 +19,7 @@ const FAMILY_TYPES = {
 export const BIRTH_WALL_MIN = 5;
 export const BIRTH_WALL_MAX = 7;
 
-export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides = null, presetRooms = null }) {
+export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides = null, presetRooms = null, eliteMul = 1 }) {
   // Always clone so clamp / roomMode never mutate GEN_DEFAULTS (caves parity).
   const G = resolveGen(genOverrides || {});
   // Clamp unsafe CA knobs (defaults stay at 5 — clamp is a no-op for shipped values).
@@ -27,7 +27,7 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     G.map.ca.birthWall = Math.max(BIRTH_WALL_MIN, Math.min(BIRTH_WALL_MAX, G.map.ca.birthWall));
   }
   if ((G.mode || 'caves') === 'rooms') {
-    return generateRoomsLevel({ seed, biome, hasBoss, players, G, presets: presetRooms || [] });
+    return generateRoomsLevel({ seed, biome, hasBoss, players, G, presets: presetRooms || [], eliteMul });
   }
   const rng = new Rng(seed);
   const W = biome.size;

@@ -111,7 +111,12 @@ function blueprintPool(tier) {
 }
 
 /** Raid-only Blueprint drops. Training Ground has no containers / enemy loot. Trader never stocks these. */
+let bpChanceMul = 1;
+/** Phase 7: Nightmare tier slightly raises Blueprint odds (set per raid, reset on shutdown). */
+export function setBlueprintChanceMul(n) { bpChanceMul = n > 0 ? n : 1; }
+
 function maybeBlueprint(rng, items, chance, tier, unlockedBlueprints = null) {
+  chance = Math.min(0.95, chance * bpChanceMul);
   if (!chance || !rng.chance(chance)) return;
   const pool = blueprintPool(tier);
   if (!pool.length) return;
@@ -194,12 +199,21 @@ function materialItem(rng, biome, quality = 0, mul = 1) {
   return safeMake(id, Math.max(1, Math.round(rng.int(1, 3) * mul)));
 }
 
+let healDropMul = 1;
+/** Phase 7: Famine mutator reduces healing drop weights (set per raid, reset on shutdown). */
+export function setHealDropMul(n) { healDropMul = n >= 0 ? n : 1; }
+
 function consumableItem(rng, quality) {
   const w = {
     c_bandage: 25, c_cell_s: 22, c_flare: 10, c_mana: 10, c_stim: 8, c_frag: 8, c_antidote: 8,
     c_medkit: 6 + quality * 4, c_cell_l: 3 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 1 : 0,
     c_stun: 2, c_incendiary: quality >= 1 ? 2 : 0, c_mana_flask: quality >= 1 ? 2 : 0,
   };
+  if (healDropMul < 1) {
+    w.c_bandage *= healDropMul;
+    w.c_medkit *= healDropMul;
+    w.c_heartbloom *= healDropMul;
+  }
   const live = Object.fromEntries(Object.entries(w).filter(([id, wt]) => wt > 0 && itemExists(id)));
   const id = Object.keys(live).length ? rng.weighted(live) : (itemExists('c_bandage') ? 'c_bandage' : null);
   if (!id) return ammoItem(rng);
