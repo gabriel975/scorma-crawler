@@ -899,3 +899,6 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .result-best { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: bold; letter-spacing: 0.8px; color: #0b0a0e; background: var(--gold); padding: 1px 5px; border-radius: 3px; vertical-align: middle; }
 .result-mod-label { font-size: 12px; color: var(--gold); }
 .result-unlock { font-weight: bold; letter-spacing: 1px; margin: 6px 0; }
+.quest-row.selected { outline: 2px solid #d9a441; }
+.quest-row.ready { border-color: #6c6; }
+.quest-list .quest-card { margin-bottom: 6px; }
