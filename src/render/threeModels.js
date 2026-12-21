@@ -185,16 +185,34 @@ export function disposeEnemyModel(group) {
   }
 }
 
+function addBlobShadow(group, radius = 0.42) {
+  const geo = new THREE.CircleGeometry(radius, 12);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x09080c, transparent: true, opacity: 0.42, depthWrite: false });
+  const sh = new THREE.Mesh(geo, mat);
+  sh.position.y = 0.02;
+  sh.name = 'blob_shadow';
+  group.add(sh);
+}
+
 /** Manages live 3D enemy/boss models synced from RaidScene snapshots. */
 export class ThreeEnemyModelLayer {
   constructor() {
     this.group = new THREE.Group();
     this.group.name = 'enemy-models-3d';
     this.models = new Map();
+    this.hits = new Map();
+    this.dying = [];
     this.disposed = false;
   }
 
-  sync(enemies = [], { quality = 'standard', time = 0 } = {}) {
+  /** Trigger a brief white hit flash and backward knockback tilt on an enemy model. */
+  triggerHit(id) {
+    if (this.disposed || id == null) return;
+    this.hits.set(String(id), 1.0);
+  }
+
+  sync(enemies = [], { quality = 'standard', time = 0, dt = 0.016 } = {}) {
     if (this.disposed) return;
     if (quality === 'low') {
       this.clear();
@@ -209,6 +227,7 @@ export class ThreeEnemyModelLayer {
       let model = this.models.get(key);
       if (!model) {
         model = buildEnemyModel(e, { quality });
+        addBlobShadow(model, e.isBoss ? 0.95 : e.isElite ? 0.56 : 0.42);
         this.group.add(model);
         this.models.set(key, model);
       }
@@ -216,13 +235,45 @@ export class ThreeEnemyModelLayer {
       model.position.x = pos.x;
       model.position.z = pos.z;
       updateEnemyModel(model, e, time);
+
+      // Hit flash & knockback tilt decay
+      let hit = this.hits.get(key) || 0;
+      if (hit > 0) {
+        hit = Math.max(0, hit - dt * 6.5);
+        if (hit <= 0) this.hits.delete(key);
+        else this.hits.set(key, hit);
+        model.rotation.x = -hit * 0.28;
+        for (const ch of model.children) {
+          if (ch.name === 'blob_shadow' || !ch.material?.emissive?.setHex) continue;
+          ch.material.emissive.setHex(hit > 0.35 ? 0x666666 : 0x000000);
+        }
+      } else {
+        model.rotation.x = 0;
+      }
     }
     for (const [k, model] of this.models.entries()) {
       if (!seen.has(k)) {
-        this.group.remove(model);
-        disposeEnemyModel(model);
         this.models.delete(k);
+        this.hits.delete(k);
+        // Move to dying list for a short collapse/sink animation.
+        this.dying.push({ model, life: 0.35, maxLife: 0.35 });
       }
+    }
+    // Advance dying models
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const d = this.dying[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.group.remove(d.model);
+        disposeEnemyModel(d.model);
+        this.dying.splice(i, 1);
+        continue;
+      }
+      const p = 1 - d.life / d.maxLife;
+      d.model.rotation.x = p * (Math.PI / 2);
+      d.model.position.y = -p * 0.35;
+      const s = Math.max(0.1, 1 - p * 0.6);
+      d.model.scale.setScalar(s);
     }
   }
 
@@ -231,7 +282,13 @@ export class ThreeEnemyModelLayer {
       this.group.remove(model);
       disposeEnemyModel(model);
     }
+    for (const d of this.dying) {
+      this.group.remove(d.model);
+      disposeEnemyModel(d.model);
+    }
     this.models.clear();
+    this.hits.clear();
+    this.dying = [];
   }
 
   dispose() {

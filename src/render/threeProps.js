@@ -213,6 +213,7 @@ export class ThreePropLayer {
       }
       const pos = worldToXZ(d.x, d.y, 0);
       g.position.set(pos.x, 0, pos.z);
+      g.rotation.y = d.rotated ? Math.PI / 2 : 0;
       // Smoothly slide door slab upward when open.
       const slab = g.getObjectByName?.('slab');
       if (slab) {
