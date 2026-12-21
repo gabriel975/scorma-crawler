@@ -97,7 +97,7 @@ export function computeStats(saveData, inventory) {
     extractTimerMul: 1 + (a.extractTimer || 0),
     hatchTimeBonus: a.hatchTime || 0,
     extractNoiseMul: 1 + (a.extractNoise || 0),
-    sellPriceBonus: 0.5 + (a.sellPrice || 0),
+    sellPriceBonus: 1 + (a.sellPrice || 0),
     offeringMul: 1 + (a.offering || 0),
     droneHpMul: 1 + (a.droneHp || 0),
     droneRepairMul: 1 + (a.droneRepair || 0),
