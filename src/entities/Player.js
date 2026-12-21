@@ -479,8 +479,8 @@ export class Player {
     // F / RMB: crowbar bash (does not switch weapon)
     if (!busyUse && (input.meleeJust || (input.melee && this.swingCd <= -0.1)) && !input.uiBlock && !s.breachTarget) this.meleeSwing();
 
-    // Prefer a held quick-use visual when one exists; otherwise active weapon / crowbar.
-    const heldTex = heldTextureFor(held, ITEMS) || heldTextureFor(w || crowbarItem(), ITEMS);
+    // Prefer a held quick-use visual when one is active; never fall back to the weapon while holding a quick-use item.
+    const heldTex = held ? heldTextureFor(held, ITEMS) : heldTextureFor(w || crowbarItem(), ITEMS);
     this.avatar.setVisual(this.x, this.y, this.aim, moving, heldTex, false, this.sprinting);
     if (this.dodging > 0) this.sprite.setAlpha(0.6);
     else if (this.invisible > 0) this.sprite.setAlpha(0.25);
