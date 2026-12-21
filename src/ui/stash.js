@@ -2954,11 +2954,17 @@ class StashScreen {
     }
 
     if (!net || net.isHost) {
-      col.appendChild(btn(`Select Map · ${mapName}`, () => {
+      const mapBtn = btn('', () => {
         sfx.play('ui');
         this.mapSelectOpen = true;
         this.render();
-      }, 'big lobby-action-mid'));
+      }, 'big lobby-action-mid');
+      mapBtn.appendChild(h('div', `Select Map · ${mapName}`));
+      if (this.biome !== 'training') {
+        const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
+        mapBtn.appendChild(h('div.tiny.muted.lobby-map-sub', formatRaidModsLabel(preview)));
+      }
+      col.appendChild(mapBtn);
     }
 
     const meReady = !!net?.me()?.ready;
