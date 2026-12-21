@@ -52,6 +52,7 @@ export function showMenu() {
   root.appendChild(h('h1.title', 'SCORMA CRAWLER'));
   const menu = h('div.menu');
   menu.appendChild(btn('Start', () => app.stash('lobby'), 'primary big'));
+  menu.appendChild(btn('3D Hub', () => app.hub3d()));
   menu.appendChild(btn('How to Play', () => showHelp()));
   menu.appendChild(btn('Settings', () => showSettings()));
   root.appendChild(menu);
