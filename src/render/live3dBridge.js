@@ -147,5 +147,19 @@ export function buildLive3dSnapshot(scene) {
     }
   }
 
-  return { enemies, remotePlayers, pickups, doors, props, projectiles, lights, telegraphs };
+  const obstacles = [];
+  if (Array.isArray(scene.level?.props)) {
+    let oi = 0;
+    for (const p of scene.level.props) {
+      if (!p || (p.kind !== 'barrel' && p.kind !== 'pillar' && p.kind !== 'lamp_post')) continue;
+      obstacles.push({
+        id: `obs_${p.kind}_${oi++}`,
+        kind: p.kind,
+        x: p.wx ?? ((p.x ?? 0) * 16 + 8),
+        y: p.wy ?? ((p.y ?? 0) * 16 + 8),
+      });
+    }
+  }
+
+  return { enemies, remotePlayers, pickups, doors, props, obstacles, projectiles, lights, telegraphs };
 }

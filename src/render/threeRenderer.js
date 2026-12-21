@@ -348,7 +348,7 @@ export class ThreeRaidRenderer {
     this.entities.syncEntities(spriteSnap, { quality: this.quality.mode });
     this.enemyModels?.sync?.(snapshot.enemies || [], { quality: this.quality.mode, time, dt });
     this.remoteModels?.sync?.(snapshot.remotePlayers || [], { quality: this.quality.mode, time });
-    this.props?.sync?.(snapshot.doors || [], snapshot.props || [], time);
+    this.props?.sync?.(snapshot.doors || [], snapshot.props || [], time, snapshot.obstacles || []);
     if (dt > 0) this.entities.update(dt);
 
     if (this.telegraphGroup && Array.isArray(snapshot.telegraphs)) {
