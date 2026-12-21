@@ -33,7 +33,7 @@ assert.equal(inv.eq.shield?.charge, ITEMS.shield_core_0.capacity, 'shield starts
 assert.ok(!inv.eq.shield?.loaner, 'shield is not loaner gear');
 assert.equal(inv.eq.quick1?.id, 'c_bandage');
 assert.ok(inv.bag.some((b) => b?.id === 'ammo_light' && b.qty === 36));
-assert.ok(inv.bag.some((b) => b?.id === 'c_flare'));
+assert.equal(inv.eq.quick2?.id, 'c_flare', 'Free Kit flare starts in quick2');
 assert.ok(!inv.hasLoaner(), 'Free Loadout items have no loaner tag');
 for (const s of EQUIP_SLOTS) {
   if (inv.eq[s]) assert.ok(!inv.eq[s].loaner, `${s} not loaner`);

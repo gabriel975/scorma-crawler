@@ -101,7 +101,7 @@ export function equipFreeLoadoutLoaners(inv) {
   inv.ensureBagSlots();
   inv.add(makeItem('ammo_light', 36));
   inv.eq.quick1 = makeItem('c_bandage', 2);
-  inv.add(makeItem('c_flare', 1));
+  inv.eq.quick2 = makeItem('c_flare', 1);
   return inv;
 }
 

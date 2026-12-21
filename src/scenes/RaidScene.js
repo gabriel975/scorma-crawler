@@ -1863,6 +1863,8 @@ export default class RaidScene extends Phaser.Scene {
         else if (kind === 'flare') {
           const fl = this.add.image(tx, ty, 'flare').setDepth(ty);
           this.time.delayedCall(20000, () => fl.destroy());
+          if (!this.flareReveals) this.flareReveals = [];
+          this.flareReveals.push({ x: tx, y: ty, r: 120, until: this.time_ + 20 });
           this.req('light', { x: tx, y: ty, r: 90, ttl: 20 }, () => this.addLight(tx, ty, 90, 20));
           this.noise(tx, ty, 220);
         } else if (kind === 'smoke') {
@@ -3921,9 +3923,19 @@ export default class RaidScene extends Phaser.Scene {
   updateVisibility() {
     const v = this.vision;
     const me = this.me;
+    const now = this.time_ || 0;
+    if (Array.isArray(this.flareReveals) && this.flareReveals.length) {
+      this.flareReveals = this.flareReveals.filter((f) => f && f.until > now);
+    }
+    const flares = this.flareReveals || [];
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
-      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE))) || scanReveals(this, e.x, e.y);
+      let flareLit = false;
+      for (let i = 0; i < flares.length; i++) {
+        const f = flares[i];
+        if (Math.hypot(e.x - f.x, e.y - f.y) <= f.r) { flareLit = true; break; }
+      }
+      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE))) || scanReveals(this, e.x, e.y) || flareLit;
       e.visible = vis;
       e.sprite.setVisible(vis);
       if (vis) e.seenOnce = true;
