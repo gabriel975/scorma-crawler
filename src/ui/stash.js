@@ -2560,8 +2560,6 @@ class StashScreen {
   // ------------------------------------------------------------ Lobby / Quests / Pre-raid
   renderQuestsTab(body) {
     body.classList.add('lobby-body');
-    body.style.gridTemplateColumns = '1fr';
-    const wrap = h('div.quests-tab');
     const d = this.d;
 
     const rewardText = (r = {}) => {
@@ -2583,63 +2581,74 @@ class StashScreen {
       this.render();
     };
 
-    // 1. Daily Contracts (3/day)
-    const dailies = ensureDailyContracts(d);
-    wrap.appendChild(h('h2', 'Daily Contracts'));
-    wrap.appendChild(h('p.muted.small', 'Three rotating contracts per day. Combat & looting count even if you die.'));
-    const dailyGrid = h('div.quest-cards');
-    for (const c of dailies) {
+    const entries = [];
+    for (const c of ensureDailyContracts(d)) {
       const def = DAILY_BY_ID[c.id];
       if (!def) continue;
       const prog = Math.min(c.target, c.progress || 0);
-      const ready = !c.claimed && prog >= c.target;
-      const card = h('div.quest-card',
-        h('div.quest-card-title', def.title),
-        h('div.quest-card-blurb', def.desc),
-        h('div.small.muted', `Progress: ${prog} / ${c.target}`),
-        h('div.tiny.gold', `Reward: ${rewardText(def.rewards)}`),
-        c.claimed
-          ? h('div.tiny.muted', 'CLAIMED')
-          : ready
-            ? btn('Claim Reward', () => doClaim(c.id), 'small primary')
-            : h('div.tiny.muted', 'In progress'));
-      dailyGrid.appendChild(card);
+      entries.push({ id: c.id, group: 'Daily Contracts', title: def.title, sub: 'Daily', desc: def.desc,
+        prog, target: c.target, rewards: def.rewards, claimed: !!c.claimed, ready: !c.claimed && prog >= c.target,
+        note: 'Combat & looting count even if you die.' });
     }
-    wrap.appendChild(dailyGrid);
-
-    // 2. Story Tracks (Mines / Roots / Tombs — 5 quests each)
-    wrap.appendChild(h('h2.mt', 'Story Quests'));
-    wrap.appendChild(h('p.muted.small', 'Multi-raid biome progression tracks. Auto-tracked as you play.'));
-    const storyGrid = h('div.quest-cards');
     for (const track of STORY_TRACKS) {
       const biome = BIOMES[track];
       const doneCount = getTrackClaimedCount(d, track);
       const q = getActiveStoryQuest(d, track);
       if (!q) {
-        storyGrid.appendChild(h('div.quest-card',
-          h('div.quest-card-title', `${biome?.name || track} (${doneCount}/5)`),
-          h('div.small.green', 'Track Complete!')));
+        entries.push({ id: 'track_' + track, group: 'Story Quests', title: `${biome?.name || track} (${doneCount}/5)`,
+          sub: 'Track complete', desc: 'All quests in this track are done.', prog: 1, target: 1, claimed: true, noClaim: true });
         continue;
       }
       const prog = Math.min(q.target, d.questProgress?.[q.id] || 0);
-      const ready = prog >= q.target;
-      storyGrid.appendChild(h('div.quest-card',
-        h('div.quest-card-title', `${q.title}`),
-        h('div.quest-card-biome', `${biome?.name || track} · ${doneCount}/5 done`),
-        h('div.quest-card-blurb', q.desc),
-        h('div.small.muted', `Progress: ${prog} / ${q.target}`),
-        h('div.tiny.gold', `Reward: ${rewardText(q.rewards)}`),
-        ready
-          ? btn('Claim Reward', () => doClaim(q.id), 'small primary')
-          : h('div.tiny.muted', q.requireExtract ? 'Requires extract' : 'Counts even on death')));
+      entries.push({ id: q.id, group: 'Story Quests', title: q.title, sub: `${biome?.name || track} · ${doneCount}/5`,
+        desc: q.desc, prog, target: q.target, rewards: q.rewards, ready: prog >= q.target,
+        note: q.requireExtract ? 'Requires extract' : 'Counts even on death' });
     }
-    wrap.appendChild(storyGrid);
+    for (const q of LOBBY_QUESTS) {
+      entries.push({ id: 'raid_' + q.id, group: 'In-Raid Biome Quests', title: q.title, sub: BIOMES[q.biomeId]?.name || '',
+        desc: q.desc || q.blurb || '', noClaim: true, note: 'Completed inside a raid; unlocks a reward cache or vault.' });
+    }
+    if (!entries.some((x) => x.id === this.selectedQuestId)) {
+      this.selectedQuestId = (entries.find((x) => x.ready) || entries[0])?.id;
+    }
+    const sel = entries.find((x) => x.id === this.selectedQuestId);
 
-    // 3. Existing in-raid biome quests overview
-    wrap.appendChild(h('h2.mt', 'In-Raid Biome Quests'));
-    wrap.appendChild(h('p.muted.small', 'Each biome carries one raid quest. Completing it unlocks a reward cache or vault.'));
-    wrap.appendChild(this.renderQuestCards(true));
-    body.appendChild(wrap);
+    const list = h('div.stash-main.quest-list');
+    let lastGroup = null;
+    for (const en of entries) {
+      if (en.group !== lastGroup) { lastGroup = en.group; list.appendChild(h('h3.mt', en.group)); }
+      const status = en.noClaim ? '' : en.claimed ? 'CLAIMED' : en.ready ? 'READY' : `${en.prog}/${en.target}`;
+      const row = h('div.quest-card.quest-row' + (en.id === this.selectedQuestId ? '.selected' : '') + (en.ready ? '.ready' : ''),
+        h('div.quest-card-title', en.title),
+        h('div.tiny.muted', `${en.sub}${status ? ' · ' + status : ''}`));
+      row.style.cursor = 'pointer';
+      row.onclick = () => { this.selectedQuestId = en.id; this.render(); };
+      list.appendChild(row);
+    }
+
+    const side = h('div.stash-side.quest-detail');
+    if (sel) {
+      side.appendChild(h('h2', sel.title));
+      side.appendChild(h('div.type', sel.sub));
+      side.appendChild(h('p.lore-text.mt', sel.desc));
+      if (sel.target) {
+        const pct = Math.round((sel.prog / sel.target) * 100);
+        side.appendChild(h('div.small.muted', `Progress: ${sel.prog} / ${sel.target}`));
+        const bar = h('div.quest-bar', h('div.quest-bar-fill'));
+        bar.style.cssText = 'height:8px;background:#222;border-radius:4px;margin:6px 0;overflow:hidden';
+        bar.firstChild.style.cssText = `height:100%;width:${pct}%;background:#d9a441`;
+        side.appendChild(bar);
+      }
+      if (sel.rewards) side.appendChild(h('div.small.gold', `Reward: ${rewardText(sel.rewards)}`));
+      if (sel.note) side.appendChild(h('div.tiny.muted.mt', sel.note));
+      if (!sel.noClaim) {
+        side.appendChild(sel.claimed ? h('div.tiny.muted.mt', 'CLAIMED')
+          : sel.ready ? btn('Claim Reward', () => doClaim(sel.id), 'small primary')
+          : h('div.tiny.muted.mt', 'In progress'));
+      }
+    }
+    body.style.gridTemplateColumns = '1fr 340px';
+    body.append(list, side);
   }
 
   renderQuestCards(detailed = false) {
