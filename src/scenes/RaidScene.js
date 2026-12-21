@@ -2745,9 +2745,14 @@ export default class RaidScene extends Phaser.Scene {
       this._damageFlashEl.style.opacity = String(this._dmgFlash);
     }
     const w = me.weapon?.();
-    const vmType = weaponViewmodelType(w ? ITEMS[w.id] : null);
-    if (r.viewmodelType !== vmType) {
-      r.setWeaponViewmodel(vmType, { element: w ? ITEMS[w.id]?.element : undefined });
+    const wDef = w ? ITEMS[w.id] : null;
+    const vmType = weaponViewmodelType(wDef);
+    const vmTier = wDef?.tier ?? 1;
+    const vmEl = wDef?.element;
+    const vmKey = `${vmType}:${w?.id || ''}:${vmTier}:${vmEl || ''}`;
+    if (this._vmKey !== vmKey || r.viewmodelType !== vmType) {
+      this._vmKey = vmKey;
+      r.setWeaponViewmodel(vmType, { tier: vmTier, element: vmEl });
     }
     if (Array.isArray(this._activeTelegraphs) && this._activeTelegraphs.length) {
       const now = this.time_ || 0;
