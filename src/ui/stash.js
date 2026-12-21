@@ -1,5 +1,7 @@
 import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
 import { save } from '../systems/save.js';
+import { STORY_TRACKS, DAILY_BY_ID } from '../data/questChains.js';
+import { ensureDailyContracts, getActiveStoryQuest, getTrackClaimedCount, claimQuestReward } from '../systems/questTracker.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
 import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot, isFreeLoadoutPending } from '../systems/inventory.js';
@@ -2560,7 +2562,81 @@ class StashScreen {
     body.classList.add('lobby-body');
     body.style.gridTemplateColumns = '1fr';
     const wrap = h('div.quests-tab');
-    wrap.appendChild(h('h2', 'Raid Quests'));
+    const d = this.d;
+
+    const rewardText = (r = {}) => {
+      const parts = [];
+      if (r.xp) parts.push(`${r.xp} XP`);
+      if (r.credits) parts.push(`${r.credits} cr`);
+      if (Array.isArray(r.items)) {
+        for (const it of r.items) parts.push(`${it.qty || 1}× ${ITEMS[it.id]?.name || it.id}`);
+      }
+      return parts.join(' · ');
+    };
+
+    const doClaim = (questId) => {
+      const res = claimQuestReward(d, questId);
+      if (!res.ok) { toast('Cannot claim yet'); return; }
+      sfx.play('buy');
+      save.commit();
+      toast(`Claimed ${res.title}: ${rewardText(res.rewards)}`);
+      this.render();
+    };
+
+    // 1. Daily Contracts (3/day)
+    const dailies = ensureDailyContracts(d);
+    wrap.appendChild(h('h2', 'Daily Contracts'));
+    wrap.appendChild(h('p.muted.small', 'Three rotating contracts per day. Combat & looting count even if you die.'));
+    const dailyGrid = h('div.quest-cards');
+    for (const c of dailies) {
+      const def = DAILY_BY_ID[c.id];
+      if (!def) continue;
+      const prog = Math.min(c.target, c.progress || 0);
+      const ready = !c.claimed && prog >= c.target;
+      const card = h('div.quest-card',
+        h('div.quest-card-title', def.title),
+        h('div.quest-card-blurb', def.desc),
+        h('div.small.muted', `Progress: ${prog} / ${c.target}`),
+        h('div.tiny.gold', `Reward: ${rewardText(def.rewards)}`),
+        c.claimed
+          ? h('div.tiny.muted', 'CLAIMED')
+          : ready
+            ? btn('Claim Reward', () => doClaim(c.id), 'small primary')
+            : h('div.tiny.muted', 'In progress'));
+      dailyGrid.appendChild(card);
+    }
+    wrap.appendChild(dailyGrid);
+
+    // 2. Story Tracks (Mines / Roots / Tombs — 5 quests each)
+    wrap.appendChild(h('h2.mt', 'Story Quests'));
+    wrap.appendChild(h('p.muted.small', 'Multi-raid biome progression tracks. Auto-tracked as you play.'));
+    const storyGrid = h('div.quest-cards');
+    for (const track of STORY_TRACKS) {
+      const biome = BIOMES[track];
+      const doneCount = getTrackClaimedCount(d, track);
+      const q = getActiveStoryQuest(d, track);
+      if (!q) {
+        storyGrid.appendChild(h('div.quest-card',
+          h('div.quest-card-title', `${biome?.name || track} (${doneCount}/5)`),
+          h('div.small.green', 'Track Complete!')));
+        continue;
+      }
+      const prog = Math.min(q.target, d.questProgress?.[q.id] || 0);
+      const ready = prog >= q.target;
+      storyGrid.appendChild(h('div.quest-card',
+        h('div.quest-card-title', `${q.title}`),
+        h('div.quest-card-biome', `${biome?.name || track} · ${doneCount}/5 done`),
+        h('div.quest-card-blurb', q.desc),
+        h('div.small.muted', `Progress: ${prog} / ${q.target}`),
+        h('div.tiny.gold', `Reward: ${rewardText(q.rewards)}`),
+        ready
+          ? btn('Claim Reward', () => doClaim(q.id), 'small primary')
+          : h('div.tiny.muted', q.requireExtract ? 'Requires extract' : 'Counts even on death')));
+    }
+    wrap.appendChild(storyGrid);
+
+    // 3. Existing in-raid biome quests overview
+    wrap.appendChild(h('h2.mt', 'In-Raid Biome Quests'));
     wrap.appendChild(h('p.muted.small', 'Each biome carries one raid quest. Completing it unlocks a reward cache or vault.'));
     wrap.appendChild(this.renderQuestCards(true));
     body.appendChild(wrap);

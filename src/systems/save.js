@@ -73,6 +73,10 @@ function defaults() {
     selectedMap: 'mines',
     traderDay: -1,
     traderStock: null,
+    questProgress: {},
+    questClaimed: [],
+    dailyDay: -1,
+    dailyContracts: [],
   };
 }
 

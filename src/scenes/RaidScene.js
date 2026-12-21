@@ -12,6 +12,7 @@ import { Vision } from '../systems/vision.js';
 import { Effects } from '../systems/effects.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
+import { recordRaidQuestEvents } from '../systems/questTracker.js';
 import { sfx } from '../systems/sfx.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
@@ -2033,7 +2034,10 @@ export default class RaidScene extends Phaser.Scene {
       }));
       if (c.bonusItems?.length) items.push(...c.bonusItems.map((it) => (typeof it === 'string' ? makeItem(it) : { ...it })));
     }
-    if (by === this.myId) keystoneCarefulBonus(this.me, c, items);
+    if (by === this.myId) {
+      keystoneCarefulBonus(this.me, c, items);
+      this.containersOpened = (this.containersOpened || 0) + 1;
+    }
     this.noise(c.wx, c.wy, 48 * (this.me?.stats?.noiseMul || 1) * keystoneContainerNoiseMul(this.me), true);
     const opener = by === this.myId ? this.me : this.remote.get(by);
     const safeDrop = (px, py) => this.safeLootDropPos(c, px, py, opener);
@@ -4247,6 +4251,16 @@ export default class RaidScene extends Phaser.Scene {
     d.freeKit = false;
     d.freeLoadout = false;
     d.stats.raids++;
+    recordRaidQuestEvents(d, {
+      biome: this.biome?.id || null,
+      training: !!this.training,
+      extracted: false,
+      kills: me.kills || 0,
+      eliteKills: this.eliteKills || 0,
+      bossKilled: !!this.bossKilled,
+      containersOpened: this.containersOpened || 0,
+      biomeQuestCompleted: !!this.quest?.complete,
+    });
     let gained = me.xp + RULES.xp.deathFlat;
     d.xp += gained;
     let levels = 0;
@@ -4388,6 +4402,16 @@ export default class RaidScene extends Phaser.Scene {
       d.freeKit = false;
       d.freeLoadout = false;
       d.stats.raids++;
+      recordRaidQuestEvents(d, {
+        biome: this.biome?.id || null,
+        training: !!this.training,
+        extracted: true,
+        kills: me.kills || 0,
+        eliteKills: this.eliteKills || 0,
+        bossKilled: !!this.bossKilled,
+        containersOpened: this.containersOpened || 0,
+        biomeQuestCompleted: !!this.quest?.complete,
+      });
       gained = Math.round((me.xp + RULES.xp.extractFlat + Math.round(this.time_ * RULES.xp.extractPerSecond)) * rewardMul);
       d.xp += gained;
       while (d.xp >= xpForLevel(d.level)) {
