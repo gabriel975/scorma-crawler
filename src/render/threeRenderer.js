@@ -87,6 +87,10 @@ export class ThreeRaidRenderer {
 
   _applyLighting() {
     if (!this.scene) return;
+    if (this.ambientLight) {
+      this.scene.remove(this.ambientLight);
+      this.ambientLight = null;
+    }
     if (this.hemiLight) {
       this.scene.remove(this.hemiLight);
       this.hemiLight = null;
@@ -96,10 +100,11 @@ export class ThreeRaidRenderer {
       this.headlamp = null;
     }
     if (this.quality.mode === 'standard') {
-      this.hemiLight = new THREE.HemisphereLight(0xdcd6e8, 0x1a1820, 0.85);
-      this.headlamp = new THREE.PointLight(0xfff1d6, 2.2, 16, 1.6);
+      this.ambientLight = new THREE.AmbientLight(0x8e8a9c, 0.55);
+      this.hemiLight = new THREE.HemisphereLight(0xdcd6e8, 0x5c5868, 0.95);
+      this.headlamp = new THREE.PointLight(0xfff1d6, 2.4, 18, 1.5);
       this.headlamp.position.copy(this.camera.position);
-      this.scene.add(this.hemiLight, this.headlamp);
+      this.scene.add(this.ambientLight, this.hemiLight, this.headlamp);
     }
     this.lightingRig?.update?.({
       cameraPos: this.camera?.position,
