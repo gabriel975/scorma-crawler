@@ -171,6 +171,11 @@ export function showSettings(onClose) {
   try { turn = JSON.parse(localStorage.getItem('scorma.turn') || '{}') || {}; } catch (e) { turn = {}; }
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
+  const qualitySel = h('select.field.normal', { value: d.settings.graphicsQuality === 'low' ? 'low' : 'standard' },
+    h('option', { value: 'standard' }, 'Standard'),
+    h('option', { value: 'low' }, 'Low (weak GPUs)'),
+  );
+  qualitySel.value = d.settings.graphicsQuality === 'low' ? 'low' : 'standard';
   const turnUrl = h('input.field.normal', { value: turn.urls || '', placeholder: 'turn:relay.example.com:3478' });
   const turnUser = h('input.field.normal', { value: turn.username || '', placeholder: 'username' });
   const turnPass = h('input.field.normal', { value: turn.credential || '', placeholder: 'credential' });
@@ -185,6 +190,7 @@ export function showSettings(onClose) {
   const body = h('div.col',
     h('div.settings-row', h('span', 'Sound'), sound),
     h('div.settings-row', h('span', 'Screen shake'), shake),
+    h('div.settings-row', h('span', '3D quality'), qualitySel),
     h('h3.mt', 'Controls'),
     controls,
     advanced,
@@ -197,6 +203,7 @@ export function showSettings(onClose) {
     teardown();
     d.settings.sound = sound.checked;
     d.settings.shake = shake.checked;
+    d.settings.graphicsQuality = qualitySel.value === 'low' ? 'low' : 'standard';
     sfx.setEnabled(d.settings.sound);
     saveBinds(draft);
     reloadBinds();
