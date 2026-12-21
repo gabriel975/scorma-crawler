@@ -46,9 +46,14 @@ assert.deepStrictEqual(
   'Training strips tier and mutators',
 );
 assert.deepStrictEqual(
-  normalizeRaidSetup({ tier: 'standard', mutators: ['blackout', 'glass'], seed: 1 }),
+  normalizeRaidSetup({ tier: 'standard', mutators: ['blackout', 'glass', 'armored'], seed: 1 }),
+  { tier: 'standard', mutators: ['blackout', 'glass'] },
+  'Standard allows up to 2 mutators',
+);
+assert.deepStrictEqual(
+  normalizeRaidSetup({ tier: 'standard', mutators: ['blackout', 'glass'], seed: 1, raidTiers: {}, biomeId: 'mines' }),
   { tier: 'standard', mutators: [] },
-  'Standard allows 0 mutators',
+  'Locked Standard strips optional mutators when raidTiers+biomeId supplied',
 );
 assert.deepStrictEqual(
   normalizeRaidSetup({ tier: 'hardened', mutators: ['blackout', 'blackout', 'glass', 'armored', 'bogus'], seed: 1 }),
