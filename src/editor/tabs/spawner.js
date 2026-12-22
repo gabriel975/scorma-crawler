@@ -22,7 +22,25 @@ export function renderSpawnerTab(root) {
     ...Object.keys(ENEMIES).map((k) => el('option', { value: k }, k)),
     ...Object.keys(BOSSES || {}).filter((k) => !ENEMIES[k]).map((k) => el('option', { value: k }, `boss:${k}`)),
   );
-  const itemSel = el('select', {}, ...Object.keys(ITEMS).slice(0, 200).map((k) => el('option', { value: k }, k)));
+  const allItemIds = Object.keys(ITEMS).sort();
+  const itemSel = el('select', {});
+  const fillItemOptions = (q = '') => {
+    const query = q.trim().toLowerCase();
+    const prev = itemSel.value;
+    clear(itemSel);
+    const list = query
+      ? allItemIds.filter((k) => k.toLowerCase().includes(query) || (ITEMS[k]?.name || '').toLowerCase().includes(query))
+      : allItemIds;
+    for (const k of list) itemSel.appendChild(el('option', { value: k }, `${k} (${ITEMS[k]?.name || k})`));
+    if (list.includes(prev)) itemSel.value = prev;
+  };
+  fillItemOptions('');
+  const itemSearch = el('input', {
+    type: 'search',
+    placeholder: `Search ${allItemIds.length} items…`,
+    oninput: (e) => fillItemOptions(e.target.value),
+    onkeydown: (e) => e.stopPropagation(),
+  });
   const propSel = el('select', {}, ...'barrel,bones,mushroom,glowshroom,pillar,candles,scrap,root,pod,lamp_post,rail'.split(',').map((k) => el('option', { value: k }, k)));
 
   const cursor = () => {
@@ -66,6 +84,7 @@ export function renderSpawnerTab(root) {
       if (s.spawnEnemy) s.spawnEnemy(type, c.x, c.y);
       else s.addEnemy?.({ id: 'ed' + Date.now(), type, x: c.x, y: c.y });
     }, 'primary')),
+    el('div', { class: 'ed-row' }, itemSearch),
     el('div', { class: 'ed-row' }, itemSel, btn('Drop item', () => {
       const c = cursor();
       s.spawnPickup?.({ x: c.x, y: c.y, item: makeItem(itemSel.value) });
