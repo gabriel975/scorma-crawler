@@ -2223,6 +2223,7 @@ class StashScreen {
         this.treeSearchCaret = e.target.selectionStart || 0;
         this.render();
       },
+      onKeydown: (e) => e.stopPropagation(),
     });
     // State key shares the search/filter toolbar row (no dedicated full-width row).
     const stateLegend = h('div.tree-state-legend', { 'aria-label': 'Node state legend' },
