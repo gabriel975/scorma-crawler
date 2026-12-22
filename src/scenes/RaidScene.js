@@ -4241,7 +4241,7 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     me.downed = true;
-    me.bleed = 30 + (me.stats.bleedOutBonus || 0);
+    me.bleed = 60 + (me.stats.bleedOutBonus || 0);
     me.casting = 0;
     me.reloading = 0;
     me.reloadTotal = 0;
