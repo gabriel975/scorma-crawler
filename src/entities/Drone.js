@@ -1,6 +1,9 @@
 import { ITEMS } from '../data/items.js';
 import { ensureWeaponArrays, droneMaxHp, droneTurretAmmoCap } from '../systems/modUi.js';
 import { keystoneSalvageDrone } from '../systems/keystones.js';
+import { TILE } from '../config.js';
+import { isSolid } from '../gen/cave.js';
+import { findPath } from '../systems/pathfind.js';
 
 const FOLLOW = 22;
 
@@ -96,19 +99,70 @@ export class PlayerDrone {
     this.item.hp = this.hp;
   }
 
+  canStandAt(x, y) {
+    const s = this.scene;
+    if (!s?.level) return true;
+    const tx = Math.floor(x / TILE);
+    const ty = Math.floor(y / TILE);
+    if (tx < 0 || ty < 0 || tx >= s.level.w || ty >= s.level.h) return false;
+    return !isSolid(s.level, tx, ty);
+  }
+
   follow(dt) {
+    const s = this.scene;
     const p = this.owner;
     const thruster = attEff(this.item, 'drone_att_thruster', 'speed', 0);
     const tight = thruster ? 0.7 : 1;
-    const tx = p.x + Math.cos(p.aim + 2.4) * FOLLOW * tight;
-    const ty = p.y + Math.sin(p.aim + 2.4) * FOLLOW * tight;
+    let tx = p.x + Math.cos(p.aim + 2.4) * FOLLOW * tight;
+    let ty = p.y + Math.sin(p.aim + 2.4) * FOLLOW * tight;
+    if (!this.canStandAt(tx, ty)) {
+      tx = p.x;
+      ty = p.y;
+    }
     const spd = 90 * (1 + thruster) * (this.ownerStats().droneSpeedMul || 1);
-    const dx = tx - this.x;
-    const dy = ty - this.y;
+
+    // Pathfind around walls when the drone and target are on different tiles.
+    let goalX = tx;
+    let goalY = ty;
+    if (s?.level && s.passable) {
+      const sx = Math.floor(this.x / TILE);
+      const sy = Math.floor(this.y / TILE);
+      const gx = Math.floor(tx / TILE);
+      const gy = Math.floor(ty / TILE);
+      if (sx !== gx || sy !== gy) {
+        this._pathTimer = (this._pathTimer || 0) - dt;
+        const goalMoved = this._pathGoalX !== gx || this._pathGoalY !== gy;
+        if (!this._path || goalMoved || this._pathTimer <= 0) {
+          this._pathTimer = 0.25;
+          this._pathGoalX = gx;
+          this._pathGoalY = gy;
+          this._path = findPath(s.level.w, s.level.h, s.passable, sx, sy, gx, gy, 1800) || null;
+          this._pathIdx = 1;
+        }
+        while (this._path && this._pathIdx < this._path.length) {
+          const [wx, wy] = this._path[this._pathIdx];
+          const px = wx * TILE + TILE * 0.5;
+          const py = wy * TILE + TILE * 0.5;
+          if (Math.hypot(px - this.x, py - this.y) < 4) this._pathIdx++;
+          else {
+            goalX = px;
+            goalY = py;
+            break;
+          }
+        }
+      } else {
+        this._path = null;
+      }
+    }
+
+    const dx = goalX - this.x;
+    const dy = goalY - this.y;
     const d = Math.hypot(dx, dy) || 1;
     const step = Math.min(d, spd * dt);
-    this.x += (dx / d) * step;
-    this.y += (dy / d) * step;
+    const nx = this.x + (dx / d) * step;
+    const ny = this.y + (dy / d) * step;
+    if (this.canStandAt(nx, this.y)) this.x = nx;
+    if (this.canStandAt(this.x, ny)) this.y = ny;
     this.sprite.setPosition(this.x, this.y);
   }
 
