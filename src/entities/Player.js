@@ -352,7 +352,7 @@ export class Player {
     }
     if (this.downed) {
       b.setVelocity(0, 0);
-      this.bleed -= dt;
+      if (!(s.beingRevivedUntil > s.time_)) this.bleed -= dt;
       this.avatar.setVisual(this.x, this.y, this.aim, false, null, true);
       if (this.bleed <= 0) s.onLocalDeath('bled out');
       return;
