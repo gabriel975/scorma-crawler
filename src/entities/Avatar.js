@@ -6,8 +6,8 @@ export class Avatar {
     this.body.setDepth(10);
     this.held = scene.add.image(x, y, 'held_melee').setOrigin(0.2, 0.5).setDepth(11);
     this.shadow = scene.add.image(x, y + 7, 'shadow').setDepth(9).setAlpha(0.6);
-    this.label = label ? scene.add.text(x, y - 14, label, { fontFamily: 'monospace', fontSize: '8px', color, stroke: '#000', strokeThickness: 2, resolution: 2 }).setOrigin(0.5).setDepth(12) : null;
-    this.dot = label ? scene.add.image(x, y - 20, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12).setScale(0.75) : null;
+    this.label = label ? scene.add.text(x, y - 13, label, { fontFamily: 'monospace', fontSize: '5px', color, stroke: '#000', strokeThickness: 1, resolution: 4 }).setOrigin(0.5).setDepth(12) : null;
+    this.dot = label ? scene.add.image(x, y - 18, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12).setScale(0.6) : null;
     for (const d of ['down', 'up', 'side']) {
       const key = `player_${d}_walk`;
       if (!scene.anims.exists(key)) scene.anims.create({ key, frames: scene.anims.generateFrameNumbers(`player_${d}`, { start: 0, end: 1 }), frameRate: 9, repeat: -1 });
