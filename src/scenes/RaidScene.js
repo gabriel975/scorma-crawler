@@ -4135,6 +4135,21 @@ export default class RaidScene extends Phaser.Scene {
         g.fillRect(x, y + (e.maxShield ? 3 : 2), w, 1);
       }
     }
+    const dr = this.me?.drone;
+    if (dr && dr.hp > 0 && dr.maxHp > 0) {
+      const w = 14;
+      const x = dr.x - w / 2;
+      const y = dr.y + 8;
+      const hasSh = dr.maxShield > 0;
+      g.fillStyle(0x000000, 0.75);
+      g.fillRect(x - 1, y - 1, w + 2, hasSh ? 5 : 3);
+      g.fillStyle(0x6be0a0, 1);
+      g.fillRect(x, y, Math.max(0, w * (dr.hp / dr.maxHp)), 1);
+      if (hasSh) {
+        g.fillStyle(0x7fd0ff, 1);
+        g.fillRect(x, y + 2, Math.max(0, w * (dr.shield / dr.maxShield)), 1);
+      }
+    }
     this.drawReloadRing(g);
   }
 
