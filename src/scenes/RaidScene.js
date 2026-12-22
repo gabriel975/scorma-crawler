@@ -2667,6 +2667,10 @@ export default class RaidScene extends Phaser.Scene {
     this.wheelInput();
     const input = this.gatherInput();
     if (!this.paused) me.update(dt, input);
+    if (!this.solo && me.downed && !me.dead) {
+      const hasStandingMate = [...this.remote.values()].some((r) => r.team === me.team && !r.dead && !r.extracted && !r.downed);
+      if (!hasStandingMate) this.onLocalDeath('squad wiped');
+    }
     this.handleInteraction(dt, input);
     this.updateEntities(dt);
     if (this.isAuthority) this.authorityTick(dt);
