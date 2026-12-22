@@ -3090,7 +3090,7 @@ class StashScreen {
         this.preRaid = true;
         this.mapSelectOpen = false;
         this.setJoinOpen(false);
-        this.render();
+        this.applyFreeKit({ confirm: false });
       }, 'primary big lobby-action-ready'));
     }
 
