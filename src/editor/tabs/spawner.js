@@ -86,8 +86,9 @@ export function renderSpawnerTab(root) {
     }, 'primary')),
     el('div', { class: 'ed-row' }, itemSearch),
     el('div', { class: 'ed-row' }, itemSel, btn('Drop item', () => {
-      const c = cursor();
-      s.spawnPickup?.({ x: c.x, y: c.y, item: makeItem(itemSel.value) });
+      if (!itemSel.value) return;
+      const item = makeItem(itemSel.value);
+      s.spawnPickup?.({ x: s.me.x + (Math.random() - 0.5) * 16, y: s.me.y + (Math.random() - 0.5) * 16, item });
     })),
     el('div', { class: 'ed-row' },
       ...['ammo', 'main_small', 'main_big', 'breach', 'vault', 'weapon'].map((k) => btn(k, () => placeContainer(k))),
