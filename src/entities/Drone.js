@@ -112,14 +112,26 @@ export class PlayerDrone {
     const s = this.scene;
     const p = this.owner;
     const thruster = attEff(this.item, 'drone_att_thruster', 'speed', 0);
-    const tight = thruster ? 0.7 : 1;
-    let tx = p.x + Math.cos(p.aim + 2.4) * FOLLOW * tight;
-    let ty = p.y + Math.sin(p.aim + 2.4) * FOLLOW * tight;
+    const tight = thruster ? 0.75 : 1;
+
+    // Gentle wandering orbit around the player instead of staying rigidly behind them.
+    this._bobT = (this._bobT || 0) + dt;
+    this._wanderTimer = (this._wanderTimer || 0) - dt;
+    if (this._wanderAng == null || this._wanderTimer <= 0) {
+      this._wanderTimer = 1.6 + Math.random() * 1.6;
+      const baseAng = this._wanderAng == null ? p.aim + 2.2 : this._wanderAng + (Math.random() - 0.5) * 2.4;
+      this._wanderAng = baseAng;
+      this._wanderDist = (FOLLOW * 0.85 + Math.random() * 16) * tight;
+    }
+    // Slowly drift angle so the drone orbits lazily between target shifts.
+    this._wanderAng += dt * 0.35;
+    let tx = p.x + Math.cos(this._wanderAng) * this._wanderDist;
+    let ty = p.y + Math.sin(this._wanderAng) * this._wanderDist;
     if (!this.canStandAt(tx, ty)) {
       tx = p.x;
       ty = p.y;
     }
-    const spd = 90 * (1 + thruster) * (this.ownerStats().droneSpeedMul || 1);
+    const maxSpd = 95 * (1 + thruster) * (this.ownerStats().droneSpeedMul || 1);
 
     // Pathfind around walls when the drone and target are on different tiles.
     let goalX = tx;
@@ -155,15 +167,26 @@ export class PlayerDrone {
       }
     }
 
+    // Smooth steering velocity so the drone eases into stops and turns.
     const dx = goalX - this.x;
     const dy = goalY - this.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const step = Math.min(d, spd * dt);
-    const nx = this.x + (dx / d) * step;
-    const ny = this.y + (dy / d) * step;
+    const dist = Math.hypot(dx, dy);
+    const desiredSpd = dist < 4 ? 0 : Math.min(maxSpd, dist * 3.2);
+    const dvx = dist > 0.01 ? (dx / dist) * desiredSpd : 0;
+    const dvy = dist > 0.01 ? (dy / dist) * desiredSpd : 0;
+    const blend = Math.min(1, dt * 6);
+    this._vx = (this._vx || 0) + (dvx - (this._vx || 0)) * blend;
+    this._vy = (this._vy || 0) + (dvy - (this._vy || 0)) * blend;
+
+    const nx = this.x + this._vx * dt;
+    const ny = this.y + this._vy * dt;
     if (this.canStandAt(nx, this.y)) this.x = nx;
+    else this._vx = 0;
     if (this.canStandAt(this.x, ny)) this.y = ny;
-    this.sprite.setPosition(this.x, this.y);
+    else this._vy = 0;
+
+    const bob = Math.sin(this._bobT * 3.5) * 1.6;
+    this.sprite.setPosition(this.x, this.y + bob);
   }
 
   takeDamage(n) {
