@@ -53,7 +53,7 @@ export function peerOptions() {
     const turn = JSON.parse(localStorage.getItem('scorma.turn') || 'null');
     if (turn && turn.urls) ice.push({ urls: turn.urls, username: turn.username || undefined, credential: turn.credential || undefined });
   } catch (e) {
-    /* ignore */
+    console.warn('[net] failed to parse scorma.turn override:', e?.message || e);
   }
   ice.push({ urls: DEFAULT_TURN.urls, username: DEFAULT_TURN.username, credential: DEFAULT_TURN.credential });
   opts.config = { iceServers: ice };

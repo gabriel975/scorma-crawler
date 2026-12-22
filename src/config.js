@@ -13,11 +13,15 @@ export const PROTOCOL_VERSION = 1;
 /** Experimental PeerJS Open Rooms browser. Set false to fully disable without touching room codes. */
 export const OPEN_ROOMS_ENABLED = true;
 
-// Temporary public ExpressTURN free-tier relay (meant to ship in the client). Swap later if needed.
+// Public ExpressTURN free-tier relay fallback. Override at build time with VITE_TURN_URLS (comma-separated),
+// VITE_TURN_USERNAME, and VITE_TURN_CREDENTIAL if moving to ephemeral/private TURN provisioning.
+const _env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 export const DEFAULT_TURN = {
-  urls: ['turn:free.expressturn.com:3478', 'turn:free.expressturn.com:3478?transport=tcp'],
-  username: '000000002112872598',
-  credential: 'KkMGHD76a51RmqnacWBSDpruThI=',
+  urls: _env.VITE_TURN_URLS
+    ? String(_env.VITE_TURN_URLS).split(',').map((s) => s.trim()).filter(Boolean)
+    : ['turn:free.expressturn.com:3478', 'turn:free.expressturn.com:3478?transport=tcp'],
+  username: _env.VITE_TURN_USERNAME || '000000002112872598',
+  credential: _env.VITE_TURN_CREDENTIAL || 'KkMGHD76a51RmqnacWBSDpruThI=',
 };
 
 export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'];
