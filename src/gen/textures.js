@@ -334,6 +334,7 @@ export function bakeAllTextures(scene) {
 
   // Held weapons
   for (const [k, rows] of Object.entries(S.HELD)) bakeSprite(scene, `held_${k}`, rows);
+  for (const [k, rows] of Object.entries(S.ICONS)) bakeSprite(scene, `icon_${k}`, rows);
 
   // Icons as a sheet for in-world pickups
   const iconKeys = Object.keys(S.ICONS);
