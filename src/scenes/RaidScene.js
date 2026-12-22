@@ -3746,6 +3746,29 @@ export default class RaidScene extends Phaser.Scene {
       const ty = Math.floor(i / this.level.w);
       if (this.fogLayer.hasTileAt(tx, ty)) this.fogLayer.removeTileAt(tx, ty, false, false);
     }
+    // Shared ally vision in multiplayer (same team only).
+    const allyLights = [];
+    if (!this.solo) {
+      const allyR = Math.max(halo, Math.round(range * 0.55));
+      const tileR = Math.ceil(allyR / TILE);
+      for (const r of this.remote.values()) {
+        if (!r || r.dead || r.extracted || r.team !== me.team || r === observer) continue;
+        allyLights.push({ x: r.x, y: r.y, r: allyR });
+        const cx = Math.floor(r.x / TILE);
+        const cy = Math.floor(r.y / TILE);
+        for (let dy = -tileR; dy <= tileR; dy++) {
+          const ty = cy + dy;
+          if (ty < 0 || ty >= this.level.h) continue;
+          for (let dx = -tileR; dx <= tileR; dx++) {
+            const tx = cx + dx;
+            if (tx < 0 || tx >= this.level.w) continue;
+            if (dx * dx + dy * dy > tileR * tileR) continue;
+            if (this.fogLayer.hasTileAt(tx, ty)) this.fogLayer.removeTileAt(tx, ty, false, false);
+          }
+        }
+      }
+    }
+    this._allyLights = allyLights;
     this.lights = this.lights.filter((l) => l.until > this.time_);
   }
 
@@ -3792,6 +3815,13 @@ export default class RaidScene extends Phaser.Scene {
       li.setAlpha(0.35);
       li.setScale((280 * 2) / 128);
       rt.erase(li, me.drone.x + sx, me.drone.y + sy);
+    }
+    if (this._allyLights?.length) {
+      li.setAlpha(0.85);
+      for (const al of this._allyLights) {
+        li.setScale((al.r * 2) / 128);
+        rt.erase(li, al.x + sx, al.y + sy);
+      }
     }
     const view = cam.worldView;
     const drawLight = (l) => {
@@ -3995,6 +4025,14 @@ export default class RaidScene extends Phaser.Scene {
       this.flareReveals = this.flareReveals.filter((f) => f && f.until > now);
     }
     const flares = this.flareReveals || [];
+    const allyLights = this._allyLights || [];
+    const allySees = (x, y) => {
+      for (let i = 0; i < allyLights.length; i++) {
+        const al = allyLights[i];
+        if (Math.hypot(x - al.x, y - al.y) <= al.r) return true;
+      }
+      return false;
+    };
     for (const e of this.enemies.values()) {
       if (e.dead) continue;
       let flareLit = false;
@@ -4002,18 +4040,18 @@ export default class RaidScene extends Phaser.Scene {
         const f = flares[i];
         if (Math.hypot(e.x - f.x, e.y - f.y) <= f.r) { flareLit = true; break; }
       }
-      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE))) || scanReveals(this, e.x, e.y) || flareLit;
+      const vis = v.canSee(e.x, e.y, e.def.size / 2) || (e.burn > 0 && v.isExplored(Math.floor(e.x / TILE), Math.floor(e.y / TILE))) || scanReveals(this, e.x, e.y) || flareLit || allySees(e.x, e.y);
       e.visible = vis;
       e.sprite.setVisible(vis);
       if (vis) e.seenOnce = true;
     }
     for (const o of this.remote.values()) {
-      const vis = o.team === me.team || v.canSee(o.x, o.y, 8);
+      const vis = o.team === me.team || v.canSee(o.x, o.y, 8) || allySees(o.x, o.y);
       o.setVisible(vis);
     }
     for (const pk of this.pickups.values()) {
       if (pk.taken) continue;
-      if (!pk.seen && v.canSee(pk.x, pk.y, 6)) pk.seen = true;
+      if (!pk.seen && (v.canSee(pk.x, pk.y, 6) || allySees(pk.x, pk.y))) pk.seen = true;
       const eye = keystoneScavengerEye(me) && Math.hypot(pk.x - me.x, pk.y - me.y) <= 90;
       const scanned = scanReveals(this, pk.x, pk.y);
       pk.sprite.setVisible(pk.seen || eye || scanned);
