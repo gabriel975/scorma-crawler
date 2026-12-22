@@ -789,6 +789,10 @@ export default class RaidScene extends Phaser.Scene {
       else if (m.kind === 'zone') this.addZone(m.zone);
       else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
       else if (m.kind === 'trap') this.addTrap(m.x, m.y, m.owner);
+      else if (m.kind === 'reviving') {
+        if (m.to === this.myId) this.beingRevivedUntil = this.time_ + 0.6;
+        else this.net.sendTo(m.to, { t: 'reviving', by: from });
+      }
       else if (m.kind === 'revive') {
         // sendTo(self) is a no-op (no PeerJS self-conn); apply locally when host is the target.
         if (m.to === this.myId) this.reviveLocal();
@@ -805,6 +809,7 @@ export default class RaidScene extends Phaser.Scene {
       else if (m.kind === 'light') this.addLight(m.x, m.y, m.r, m.ttl);
       else if (m.kind === 'alert') this.noise(m.x, m.y, m.r);
     });
+    on('reviving', () => { this.beingRevivedUntil = this.time_ + 0.6; });
     on('revived', (m) => this.reviveLocal());
     on('died', (m, from) => {
       if (!this.isAuthority) return;
@@ -2974,7 +2979,11 @@ export default class RaidScene extends Phaser.Scene {
       return;
     }
     if (me.downed) {
-      this.hud.prompt(`<b>DOWNED</b> · bleeding out in ${Math.ceil(me.bleed)}s · a squadmate can revive you`);
+      if (this.beingRevivedUntil > this.time_) {
+        this.hud.prompt(`<b>DOWNED</b> · being revived… (${Math.ceil(me.bleed)}s)`);
+      } else {
+        this.hud.prompt(`<b>DOWNED</b> · bleeding out in ${Math.ceil(me.bleed)}s · a squadmate can revive you`);
+      }
       return;
     }
     const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
@@ -3092,6 +3101,10 @@ export default class RaidScene extends Phaser.Scene {
       if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
       prompt = `Hold <b>${E}</b> to revive ${o.name}`;
       holdTime = (Ix.reviveHold ?? 4) * (me.stats.reviveSpeedMul || 1);
+      if (input.interact && this.time_ - (this._lastRevivePing || 0) > 0.25) {
+        this._lastRevivePing = this.time_;
+        this.req('reviving', { to: o.id }, () => this.net.sendTo(o.id, { t: 'reviving', by: this.myId }));
+      }
       action = () => {
         // Clear locally so the hold UI does not restart while waiting for the revived player's next ps.
         o.downed = false;
