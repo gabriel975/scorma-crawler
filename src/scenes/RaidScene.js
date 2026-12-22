@@ -3888,10 +3888,11 @@ export default class RaidScene extends Phaser.Scene {
   }
 
   checkSpectateRaidEnd() {
-    if (!this.spectating || this.finished) return;
+    if (this.finished || this.solo) return;
+    if (!this.spectating && !(this.me?.dead && !this.me?.downed)) return;
     const others = this.livingSpectateTargets();
     if (others.length) return;
-    // Nobody left alive/downed — end for spectators with normal flow (already applied death result).
+    // Nobody left alive/downed — end raid with normal flow (already applied death result).
     this.leaveSpectateRaidEnded();
   }
 

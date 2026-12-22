@@ -1,6 +1,6 @@
 {
   "name": "scorma-crawler",
-  "version": "2.9.9",
+  "version": "2.9.10",
   "description": "Scorma Crawler: a top-down pixel-art extraction crawler for the browser, built with Phaser 3.",
   "private": true,
   "type": "module",
