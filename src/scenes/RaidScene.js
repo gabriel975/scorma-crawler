@@ -4576,6 +4576,7 @@ export default class RaidScene extends Phaser.Scene {
       window.removeEventListener('keydown', this._onRaidKeyDown, true);
       this._onRaidKeyDown = null;
     }
+    this.input?.keyboard?.clearCaptures?.();
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
     this.crosshair?.destroy?.();
