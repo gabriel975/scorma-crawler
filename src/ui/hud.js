@@ -22,12 +22,13 @@ export class Hud {
     root.appendChild(this.miasmaFx);
 
     // bottom-left bars
+    this.droneEl = h('div.hud-drone', { style: { display: 'none' } });
     this.weightEl = h('div.weight');
     this.hpBar = bar('hp');
     this.shieldBar = bar('shield thin');
     this.stamBar = bar('stam thin');
     this.manaBar = bar('mana thin');
-    root.appendChild(h('div.hud-bl', this.weightEl, this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
+    root.appendChild(h('div.hud-bl', this.droneEl, this.weightEl, this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
 
     // bottom-right: weapon row, then crowbar + quick-use grouped together (stays on-screen)
     this.weaponBox = h('div.weapon-box.primary');
@@ -223,6 +224,27 @@ export class Hud {
     const cap = p.inv.weightCap();
     this.weightEl.className = 'weight' + (weight > cap ? ' over' : '');
     this.weightEl.textContent = `${weight.toFixed(1)}/${cap} kg · ${p.inv.bagCount()}/${p.inv.slots()} slots${weight > cap ? ' · OVERWEIGHT' : ''}`;
+
+    if (this.droneEl) {
+      const dr = p.drone;
+      if (dr && dr.hp > 0) {
+        this.droneEl.style.display = '';
+        clear(this.droneEl);
+        const mods = (dr.item?.modules || []).filter(Boolean);
+        const parts = [`HP ${Math.ceil(dr.hp)}/${dr.maxHp}`];
+        if (dr.shieldMax > 0) parts.push(`SH ${Math.ceil(dr.shield)}/${dr.shieldMax}`);
+        for (const id of mods) {
+          if (id === 'drone_mod_turret') parts.push(`Turret ${dr.item?.turretAmmo ?? 0}`);
+          else if (id === 'drone_mod_collector') parts.push(`Loot ${(dr.item?.collector || []).length}`);
+          else if (id === 'drone_mod_shield') parts.push(dr.shieldCd > 0 ? `Relay ${Math.ceil(dr.shieldCd)}s` : 'Relay OK');
+          else parts.push(ITEMS[id]?.name?.replace(' Module', '') || id);
+        }
+        this.droneEl.textContent = `DRONE · ${parts.join(' · ')}`;
+      } else {
+        this.droneEl.style.display = 'none';
+        this.droneEl.textContent = '';
+      }
+    }
 
     // Countdown from raid duration (default 10:00)
     const duration = RULES.raid.duration ?? 600;

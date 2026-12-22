@@ -910,3 +910,4 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .lobby-map-static { cursor: default; }
 .melee-icon.held { transform: scale(1.22); border-color: var(--gold); box-shadow: 0 0 0 2px #000, 0 0 0 3px var(--gold), 0 0 10px rgba(217, 164, 65, 0.55); z-index: 2; }
 .tree-nodes .node.family-hit { filter: drop-shadow(0 0 7px rgba(255, 211, 90, 0.95)); } .tree-nodes .node.family-hit circle:not(.node-hit), .tree-nodes .node.family-hit polygon, .tree-nodes .node.family-hit rect { stroke: #ffd35a !important; stroke-width: 3px !important; }
+.hud-drone { font-size: 11px; color: #6be0a0; text-shadow: 1px 1px 0 #000; margin-bottom: 2px; }
