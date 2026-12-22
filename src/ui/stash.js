@@ -2283,6 +2283,9 @@ class StashScreen {
     }
     rootG.appendChild(edgesG);
 
+    const selNode = this.selectedNode ? NODES[this.selectedNode] : null;
+    const selStatKeys = new Set(selNode ? [selNode.stat, ...Object.keys(selNode.stats || {})].filter(Boolean) : []);
+
     for (const n of Object.values(NODES)) {
       const g = svgEl('g');
       const isActive = active.includes(n.id);
@@ -2291,12 +2294,16 @@ class StashScreen {
       const off = kind === 'keystone' && isActive && !keystoneIsOn(this.d, n.id);
       const match = nodeMatchesQuery(n, query);
       const filtered = branchFilter && n.branch && n.branch !== branchFilter && n.id !== 'core';
+      const inFamily = selStatKeys.size > 0 && n.id !== this.selectedNode && (
+        (n.stat && selStatKeys.has(n.stat)) || Object.keys(n.stats || {}).some((k) => selStatKeys.has(k))
+      );
       const cls = [
         'node',
         `kind-${kind}`,
         isActive ? 'active' : avail ? 'available' : 'locked',
         off ? 'keystone-off' : '',
         this.selectedNode === n.id ? 'selected' : '',
+        inFamily ? 'family-hit' : '',
         query && match ? 'search-hit' : '',
         query && !match ? 'search-miss' : '',
         filtered ? 'filtered' : '',
