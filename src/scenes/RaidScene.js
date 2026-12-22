@@ -2651,7 +2651,7 @@ export default class RaidScene extends Phaser.Scene {
     this.time_ += dt;
     const me = this.me;
     if (this.spectating) {
-      this.handleSpectateInput();
+      this.handleSpectateInput(dt);
       this.updateEntities(dt);
       if (this.isAuthority) this.authorityTick(dt);
       this.updateZones(dt);
@@ -3852,14 +3852,35 @@ export default class RaidScene extends Phaser.Scene {
 
   cycleSpectate(dir = 1) {
     const list = this.livingSpectateTargets();
-    if (list.length < 2) return;
+    if (list.length < 1) return;
     this.spectateIndex = (this.spectateIndex + dir + list.length * 10) % list.length;
     this.refreshSpectateHud();
     const t = this.spectateTarget();
-    if (t?.avatar?.body) this.cameras.main.startFollow(t.avatar.body, true, 0.15, 0.15);
+    if (t) this.ghostPos = { x: t.x, y: t.y };
   }
 
-  handleSpectateInput() {
+  handleSpectateInput(dt = 0.016) {
+    // Free-roaming ghost movement with WASD / arrows (ignores walls; vision still comes only from alive allies).
+    const k = this.keys || {};
+    const c = this.cursors || {};
+    let mx = 0;
+    let my = 0;
+    if (k.left?.isDown || c.left?.isDown) mx -= 1;
+    if (k.right?.isDown || c.right?.isDown) mx += 1;
+    if (k.up?.isDown || c.up?.isDown) my -= 1;
+    if (k.down?.isDown || c.down?.isDown) my += 1;
+    if (mx || my) {
+      if (!this.ghostPos) {
+        const t = this.spectateTarget();
+        this.ghostPos = { x: t ? t.x : this.me.x, y: t ? t.y : this.me.y };
+      }
+      const len = Math.hypot(mx, my) || 1;
+      const speed = 220;
+      const maxW = (this.level?.w || 100) * TILE;
+      const maxH = (this.level?.h || 100) * TILE;
+      this.ghostPos.x = Math.max(0, Math.min(maxW, this.ghostPos.x + (mx / len) * speed * dt));
+      this.ghostPos.y = Math.max(0, Math.min(maxH, this.ghostPos.y + (my / len) * speed * dt));
+    }
     const p = this.input.activePointer;
     if (p.leftButtonDown() && !this._specClickL) {
       this._specClickL = true;
@@ -3876,7 +3897,7 @@ export default class RaidScene extends Phaser.Scene {
       this.spectateIndex = 0;
       this.refreshSpectateHud();
       const t = this.spectateTarget();
-      if (t?.avatar?.body) this.cameras.main.startFollow(t.avatar.body, true, 0.15, 0.15);
+      if (t) this.ghostPos = { x: t.x, y: t.y };
     }
   }
 
@@ -3887,9 +3908,9 @@ export default class RaidScene extends Phaser.Scene {
     const t = this.spectateTarget();
     const name = t?.name || '—';
     const el = h('div.spectate-hud',
-      h('div.spectate-title', 'SPECTATING'),
+      h('div.spectate-title', 'GHOST SPECTATING'),
       h('div.spectate-name', name),
-      h('div.muted.small', 'A/D or click · cycle targets'),
+      h('div.muted.small', 'WASD move · click snap to ally'),
       btn('Leave', () => this.leaveSpectateToParty(), 'small danger'),
     );
     ui().appendChild(el);
@@ -4145,8 +4166,17 @@ export default class RaidScene extends Phaser.Scene {
     const oy = Math.sin(me.aim) * look;
     cam.setFollowOffset(-ox, -oy);
     if ((me.dead || this.spectating) && !this.solo) {
-      const t = this.spectateTarget();
-      if (t && t !== me && t.avatar?.body) cam.startFollow(t.avatar.body, true, 0.1, 0.1);
+      if (this.spectating) {
+        if (!this.ghostPos) {
+          const t = this.spectateTarget();
+          this.ghostPos = { x: t ? t.x : me.x, y: t ? t.y : me.y };
+        }
+        cam.stopFollow();
+        cam.centerOn(this.ghostPos.x, this.ghostPos.y);
+      } else {
+        const t = this.spectateTarget();
+        if (t && t !== me && t.avatar?.body) cam.startFollow(t.avatar.body, true, 0.1, 0.1);
+      }
     }
   }
 
