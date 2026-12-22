@@ -687,11 +687,6 @@ export default class RaidScene extends Phaser.Scene {
       }
       return;
     }
-    if (this.spectating && (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
-      e.preventDefault();
-      this.cycleSpectate(e.code === 'KeyD' || e.code === 'ArrowRight' ? 1 : -1);
-      return;
-    }
     if (eventMatchesBind(e, 'pause')) {
       e.preventDefault();
       this.handleEsc();
