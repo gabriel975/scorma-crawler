@@ -2,6 +2,7 @@ import {
   applyEconomyFromRecipes, ITEMS, registerBlueprints,
   recipeRequiresBlueprint, recipeIsUnlocked,
 } from './items.js';
+import { ARMOR_PIECES, GEM_TYPES } from './armor.js';
 
 // Crafting recipes at the stash workbench. in: { itemId: qty }, out: { id, qty }.
 export const RECIPES = [];
@@ -23,8 +24,6 @@ r('r_grenade_ammo', 'Launcher Shells ×4', { mat_scrap: 3, mat_powder: 3, mat_vo
 r('r_bandage', 'Bandage ×3', { mat_cloth: 3 }, 'c_bandage', 3, 'Supplies');
 r('r_medkit', 'Medkit', { mat_cloth: 3, mat_med: 2 }, 'c_medkit', 1, 'Supplies');
 r('r_heartbloom', 'Heartbloom', { quest_heart_seed: 2, mat_med: 4, mat_relic: 1 }, 'c_heartbloom', 1, 'Supplies');
-r('r_cell', 'Shield Cell ×2', { mat_scrap: 2, mat_crystal: 1 }, 'c_cell_s', 2, 'Supplies');
-r('r_cell_l', 'Heavy Shield Cell', { mat_alloy: 2, mat_crystal: 2, mat_circuit: 1 }, 'c_cell_l', 1, 'Supplies');
 r('r_mana', 'Mana Vial ×2', { mat_arcane_dust: 3, mat_fiber: 1 }, 'c_mana', 2, 'Supplies');
 r('r_mana_g', 'Greater Mana Flask', { mat_crystal: 2, mat_arcane_dust: 2, mat_void: 1 }, 'c_mana_g', 1, 'Supplies');
 r('r_stim', 'Stim Shot ×2', { mat_med: 2, mat_fiber: 2 }, 'c_stim', 2, 'Supplies');
@@ -89,18 +88,21 @@ for (const a of ARCH) {
 }
 
 // ===================================================================== Shields
-r('r_shield_core_0', 'Scrap Core Shield', { mat_scrap: 4, mat_arcane_dust: 1 }, 'shield_core_0', 1, 'Shields');
-r('r_shield_core_1', 'Riveted Core Shield', { shield_core_0: 1, mat_scrap: 4, mat_crystal: 1 }, 'shield_core_1', 1, 'Shields');
-r('r_shield_core_2', 'Hardened Core Shield', { shield_core_1: 1, mat_alloy: 3, mat_crystal: 2, mat_circuit: 1 }, 'shield_core_2', 1, 'Shields');
-r('r_shield_core_3', 'Warded Core Shield', { shield_core_2: 1, mat_alloy: 3, mat_crystal: 3, mat_void: 1 }, 'shield_core_3', 1, 'Shields');
-r('r_shield_core_4', 'Aegis Core Shield', { shield_core_3: 1, mat_alloy: 4, mat_crystal: 4, mat_titan: 1 }, 'shield_core_4', 1, 'Shields');
+// ===================================================================== Armor (class-grouped) + Gemstones
+for (const p of ARMOR_PIECES) {
+  if (!p.recipe) continue;
+  r(`r_${p.id}`, p.name, p.recipe, p.id, 1, 'Armor');
+}
 
-r('r_shield_regen_0', 'Regen Shield', { mat_alloy: 3, mat_crystal: 3, mat_circuit: 2 }, 'shield_regen_0', 1, 'Shields');
-r('r_shield_regen_1', 'Epic Regen Shield', { shield_regen_0: 1, mat_crystal: 3, mat_void: 2, mat_circuit: 2 }, 'shield_regen_1', 1, 'Shields');
-r('r_shield_reactive_0', 'Reactive Shield', { mat_alloy: 3, mat_crystal: 2, mat_powder: 3 }, 'shield_reactive_0', 1, 'Shields');
-r('r_shield_reactive_1', 'Epic Reactive Shield', { shield_reactive_0: 1, mat_crystal: 2, mat_void: 2, mat_powder: 3 }, 'shield_reactive_1', 1, 'Shields');
-r('r_shield_aegis_0', 'Aegis Plate', { mat_alloy: 5, mat_crystal: 3, mat_carbon: 2 }, 'shield_aegis_0', 1, 'Shields');
-r('r_shield_aegis_1', 'Legendary Aegis Plate', { shield_aegis_0: 1, mat_alloy: 5, mat_crystal: 4, mat_carbon: 3, mat_titan: 1 }, 'shield_aegis_1', 1, 'Shields');
+for (const [typeId, type] of Object.entries(GEM_TYPES)) {
+  r(`r_gem_${typeId}_flawed`, `Flawed ${type.name}`, type.craft, `gem_${typeId}_flawed`, 1, 'Armor');
+  r(`r_gem_${typeId}_fine`, `Fine ${type.name}`, {
+    [`gem_${typeId}_flawed`]: 3, mat_alloy: 1, mat_rune_stone: 1,
+  }, `gem_${typeId}_fine`, 1, 'Armor');
+  r(`r_gem_${typeId}_perfect`, `Perfect ${type.name}`, {
+    [`gem_${typeId}_fine`]: 3, mat_void: 1, mat_circuit: 1,
+  }, `gem_${typeId}_perfect`, 1, 'Armor');
+}
 
 // ===================================================================== Drones
 r('r_drone_epic', 'Epic Drone', { mat_alloy: 6, mat_servo: 4, mat_ai: 2, mat_circuit: 4 }, 'drone_epic', 1, 'Drones');
@@ -108,7 +110,7 @@ r('r_drone_leg', 'Legendary Drone', { drone_epic: 1, mat_alloy: 6, mat_servo: 4,
 
 r('r_dmod_turret', 'Turret Module', { mat_alloy: 3, mat_servo: 2, mat_prec_parts: 2, mat_circuit: 2, mat_ai: 1 }, 'drone_mod_turret', 1, 'Drones');
 r('r_dmod_medic', 'Medic Module', { mat_alloy: 3, mat_servo: 2, mat_ai: 1, mat_med: 4, quest_heart_seed: 1 }, 'drone_mod_medic', 1, 'Drones');
-r('r_dmod_shield', 'Shield Relay Module', { mat_alloy: 3, mat_servo: 2, mat_ai: 1, mat_crystal: 4 }, 'drone_mod_shield', 1, 'Drones');
+r('r_dmod_shield', 'Drone Bulwark Module', { mat_alloy: 3, mat_servo: 2, mat_ai: 1, mat_crystal: 4 }, 'drone_mod_shield', 1, 'Drones');
 r('r_dmod_scout', 'Scout Module', { mat_alloy: 4, mat_servo: 3, mat_ai: 2, mat_relic: 1 }, 'drone_mod_scout', 1, 'Drones');
 r('r_dmod_collector', 'Collector Module', { mat_alloy: 3, mat_servo: 3, mat_kevlar: 2, mat_circuit: 2 }, 'drone_mod_collector', 1, 'Drones');
 r('r_dmod_zapper', 'Arc Zapper Module', { mat_alloy: 4, mat_servo: 2, mat_ai: 2, mat_void: 3, mat_relic: 1, mat_titan: 1 }, 'drone_mod_zapper', 1, 'Drones');
@@ -122,8 +124,8 @@ r('r_datt_stealth_0', 'Stealth Rotors', { mat_alloy: 2, mat_servo: 1, mat_kevlar
 r('r_datt_stealth_1', 'Stealth Rotors II', { drone_att_stealth_0: 1, mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_carbon: 2 }, 'drone_att_stealth_1', 1, 'Drones');
 r('r_datt_nano_0', 'Nano-Repair Frame', { mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_med: 3 }, 'drone_att_nano_0', 1, 'Drones');
 r('r_datt_nano_1', 'Nano-Repair Frame II', { drone_att_nano_0: 1, mat_servo: 2, mat_ai: 1, mat_titan: 1, quest_heart_seed: 1 }, 'drone_att_nano_1', 1, 'Drones');
-r('r_datt_shield_0', 'Drone Shield Plating', { mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_crystal: 3 }, 'drone_att_shield_0', 1, 'Drones');
-r('r_datt_shield_1', 'Drone Shield Plating II', { drone_att_shield_0: 1, mat_servo: 2, mat_ai: 1, mat_titan: 1, mat_crystal: 3, mat_void: 2 }, 'drone_att_shield_1', 1, 'Drones');
+r('r_datt_shield_0', 'Drone Armor Plating', { mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_crystal: 3 }, 'drone_att_shield_0', 1, 'Drones');
+r('r_datt_shield_1', 'Drone Armor Plating II', { drone_att_shield_0: 1, mat_servo: 2, mat_ai: 1, mat_titan: 1, mat_crystal: 3, mat_void: 2 }, 'drone_att_shield_1', 1, 'Drones');
 r('r_datt_decoy', 'Decoy Beacon', { mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_circuit: 2, mat_powder: 2 }, 'drone_att_decoy', 1, 'Drones');
 r('r_datt_recall', 'Emergency Recall', { mat_alloy: 2, mat_servo: 2, mat_ai: 1, mat_void: 2, mat_crystal: 2 }, 'drone_att_recall', 1, 'Drones');
 r('r_datt_sd', 'Self-Destruct Core', { mat_servo: 2, mat_ai: 1, mat_titan: 1, mat_powder: 4 }, 'drone_att_sd', 1, 'Drones');
@@ -139,8 +141,8 @@ r('r_dmatt_hop_0', 'Ammo Hopper', { mat_circuit: 2, mat_servo: 1, mat_scrap: 3 }
 r('r_dmatt_hop_1', 'Ammo Hopper II', { drone_matt_hopper_0: 1, mat_servo: 2, mat_ai: 1, mat_alloy: 2 }, 'drone_matt_hopper_1', 1, 'Drones');
 r('r_dmatt_bio_0', 'Bio-Efficiency Core', { mat_circuit: 2, mat_servo: 2, mat_ai: 1, mat_med: 3 }, 'drone_matt_bio_0', 1, 'Drones');
 r('r_dmatt_bio_1', 'Bio-Efficiency Core II', { drone_matt_bio_0: 1, mat_ai: 2, mat_relic: 1, quest_heart_seed: 1, mat_med: 3 }, 'drone_matt_bio_1', 1, 'Drones');
-r('r_dmatt_cap_0', 'Capacitor Bank', { mat_circuit: 2, mat_servo: 2, mat_ai: 1, mat_crystal: 3 }, 'drone_matt_cap_0', 1, 'Drones');
-r('r_dmatt_cap_1', 'Capacitor Bank II', { drone_matt_cap_0: 1, mat_ai: 2, mat_titan: 1, mat_crystal: 3, mat_void: 2 }, 'drone_matt_cap_1', 1, 'Drones');
+r('r_dmatt_cap_0', 'Reinforced Chassis', { mat_circuit: 2, mat_servo: 2, mat_ai: 1, mat_crystal: 3 }, 'drone_matt_cap_0', 1, 'Drones');
+r('r_dmatt_cap_1', 'Servo Matrix', { drone_matt_cap_0: 1, mat_ai: 2, mat_titan: 1, mat_crystal: 3, mat_void: 2 }, 'drone_matt_cap_1', 1, 'Drones');
 r('r_dmatt_track', 'Threat Tracker', { mat_circuit: 2, mat_servo: 2, mat_ai: 2, mat_relic: 1, mat_void: 3 }, 'drone_matt_tracker', 1, 'Drones');
 r('r_dmatt_chain', 'Arc Chain Coil', { mat_circuit: 2, mat_servo: 2, mat_ai: 2, mat_relic: 1, mat_crystal: 3, mat_void: 3 }, 'drone_matt_chain', 1, 'Drones');
 r('r_dmatt_cargo_0', 'Expanded Cargo Bay', { mat_circuit: 2, mat_servo: 1, mat_kevlar: 2 }, 'drone_matt_cargo_0', 1, 'Drones');
@@ -311,8 +313,6 @@ export function blueprintDropHint(recipe) {
 /** Field-crafting recipes available inside a raid (worse yield / higher cost than stash crafting). */
 export const FIELD_RECIPES = [
   { id: 'fr_bandage', name: 'Bandage ×2', in: { mat_cloth: 3 }, out: { id: 'c_bandage', qty: 2 }, cat: 'Supplies' },
-  { id: 'fr_cell', name: 'Shield Cell', in: { mat_scrap: 2, mat_crystal: 1 }, out: { id: 'c_cell_s', qty: 1 }, cat: 'Supplies' },
-  { id: 'fr_cell_l', name: 'Heavy Shield Cell', in: { mat_alloy: 3, mat_crystal: 2, mat_circuit: 1 }, out: { id: 'c_cell_l', qty: 1 }, cat: 'Supplies' },
   { id: 'fr_stim', name: 'Stim Shot', in: { mat_med: 2, mat_fiber: 2 }, out: { id: 'c_stim', qty: 1 }, cat: 'Supplies' },
   { id: 'fr_trap', name: 'Spike Trap', in: { mat_scrap: 4, mat_bone: 4 }, out: { id: 'tool_trap', qty: 1 }, cat: 'Tools' },
   { id: 'fr_light', name: 'Light Rounds ×28', in: { mat_scrap: 2, mat_powder: 1 }, out: { id: 'ammo_light', qty: 28 }, cat: 'Ammo' },
