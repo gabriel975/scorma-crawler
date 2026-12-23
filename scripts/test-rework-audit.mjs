@@ -226,7 +226,7 @@ check('rune additive stacking', () => {
 console.log('\nLoadouts & shields');
 check('Free Loadout capacity', () => {
   const k = ITEMS.kit_basic;
-  assert.equal(k.slots, 6);
+  assert.equal(k.slots, 10);
   assert.equal(k.weightCap, 12);
   assert.equal(k.quickUse, 3);
   assert.equal(k.safeSlots, 0);
