@@ -26,7 +26,14 @@ for (const [id, d] of Object.entries(ITEMS)) {
   const held = heldTextureFor({ id }, ITEMS);
   if (held) {
     heldByItem.push({ id, held, type: d.type });
-    if (!heldKeys.has(held)) missingHeld.push(`${id} -> ${held}`);
+    // Consumables/tools/throwables reuse baked ICONS as the in-hand sprite (`icon_*`).
+    // Guns/magic/melee use dedicated HELD sprites (`held_*`).
+    if (held.startsWith('icon_')) {
+      const iconId = held.slice('icon_'.length);
+      if (!iconKeys.has(iconId)) missingIcons.push(`${id} held -> ${held}`);
+    } else if (!heldKeys.has(held)) {
+      missingHeld.push(`${id} -> ${held}`);
+    }
   } else if (d.type === 'gun' || d.type === 'magic' || d.type === 'melee') {
     missingHeld.push(`${id} -> (heldTextureFor returned null)`);
   }

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Armor System catalog — Helmet / Vest / Boots, class sets, gemstones, repair.
  * Values match the approved Armor System Rework Blueprint.

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Pure helpers for deliberate host transfer (no PeerJS).
  * Ensures only the designated successor claims the room-code peer id;
@@ -10,7 +11,10 @@ export const TRANSFER_RETRY_MAX_MS = 1200;
 export const TRANSFER_HANDOFF_FLUSH_MS = 150;
 export const TRANSFER_PEER_FREE_MS = 250;
 
-/** Who should claim the shared room peer vs rejoin as client. */
+/**
+ * Who should claim the shared room peer vs rejoin as client.
+ * @param {{ myId?: any, myJoinSeq?: any, nextId?: any, nextJoinSeq?: any }} [opts]
+ */
 export function deliberateTransferRole({
   myId,
   myJoinSeq = null,
@@ -63,6 +67,13 @@ export function isJoinRetryableError(err) {
 /**
  * Simulate the deliberate-transfer state machine without PeerJS.
  * `claimFn` / `joinFn` should throw retryable errors until ready.
+ * @param {{
+ *   role?: 'claim' | 'rejoin',
+ *   claimFn?: (attempt: number) => Promise<any>,
+ *   joinFn?: (attempt: number) => Promise<any>,
+ *   sleepFn?: (ms: number) => Promise<any>,
+ *   delays?: number[],
+ * }} [opts]
  */
 export async function runDeliberateTransferAttempts({
   role,

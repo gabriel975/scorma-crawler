@@ -1,3 +1,4 @@
+// @ts-check
 // Keystone trigger helpers. Toggle: saveData.keystoneToggles[id] !== false.
 
 import { ITEMS, makeItem } from '../data/items.js';

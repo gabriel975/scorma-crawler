@@ -1,3 +1,4 @@
+// @ts-check
 // Active abilities: definitions, slot resolution, activation, and scene effects.
 // Imports skill-tree catalogs from attributes.js when the data worker has landed;
 // otherwise uses local fallbacks that match the blueprint IDs.

@@ -1,3 +1,4 @@
+// @ts-check
 // Dungeon-generation knobs. Defaults match the original cave.js magic numbers exactly
 // so the same seed+biome+hasBoss+players still produce identical maps.
 // The editor deep-merges overrides onto a copy; never mutate GEN_DEFAULTS in place.

@@ -14,3 +14,4 @@
   "include": ["src/**/*.js", "scripts/**/*.mjs"],
   "exclude": ["node_modules", "dist"]
 }
+

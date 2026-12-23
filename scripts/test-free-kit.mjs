@@ -12,8 +12,10 @@ import {
   isFreeLoadoutPending,
 } from '../src/systems/inventory.js';
 
+import { readRaidSources } from './readRaidSources.mjs';
+
 const stashSrc = fs.readFileSync('src/ui/stash.js', 'utf8');
-const raidSrc = fs.readFileSync('src/scenes/RaidScene.js', 'utf8');
+const raidSrc = readRaidSources();
 const css = fs.readFileSync('src/ui/style.css', 'utf8');
 
 assert.ok(ITEMS.armor_scrap_helmet, 'Scrap Helmet exists');

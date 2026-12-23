@@ -1,3 +1,4 @@
+// @ts-check
 import { TIERS, TIER_INDEX } from '../config.js';
 import { uid } from '../systems/rng.js';
 import {
@@ -349,6 +350,7 @@ addMod('mod_runic_grip', 'Runic Grip', 'grip', 'special', { everyNth: 3, empower
 function addRune(id, name, tier, eff, desc, kind = 'core', extra = {}) {
   def({ id, type: 'rune', name, tier, icon: 'rune', weight: 0.2, stack: 1, value: 0, eff, desc, runeKind: kind, ...extra });
 }
+/** @type {Array<[string, string, number[], (v: number) => object, (v: number) => string]>} */
 const CORE = [
   ['power', 'Rune of Power', [0.05, 0.1, 0.15, 0.2], (v) => ({ dmg: v }), (v) => `+${Math.round(v * 100)}% spell damage`],
   ['efficiency', 'Rune of Efficiency', [-0.05, -0.1, -0.15, -0.2], (v) => ({ mana: v }), (v) => `${Math.round(v * -100)}% mana cost`],

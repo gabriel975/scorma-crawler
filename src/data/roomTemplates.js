@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Hand-authored ROOM TEMPLATE library for the rooms-default dungeon generator.
  *

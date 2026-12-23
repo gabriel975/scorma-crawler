@@ -1,3 +1,4 @@
+// @ts-check
 import { ITEMS } from '../data/items.js';
 
 export const KEY_FOR_DOOR = {
@@ -18,7 +19,11 @@ function isMaster(item) {
   return item?.id === 'key_master' && (item.uses == null || item.uses > 0);
 }
 
-/** Find a key that opens this door/hatch. Master key works on any lock. */
+/**
+ * Find a key that opens this door/hatch. Master key works on any lock.
+ * @param {any} inv
+ * @param {{ id?: string, map?: any, hatch?: boolean }} [opts]
+ */
 export function findKey(inv, { id, map = null, hatch = false } = {}) {
   const items = inv.allItems();
   if (hatch) {

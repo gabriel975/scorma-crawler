@@ -1,3 +1,4 @@
+// @ts-check
 // Skill tree data layer: 5 radial branches, 79 stats, actives, keystones, slot unlocks.
 // Node positions and links come from skillTreeLayout.json so the editor can re-place
 // without rewriting unlock logic. A node can be bought when any connected neighbor is active.

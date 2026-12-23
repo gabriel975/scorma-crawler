@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Pure trader multi-buy helpers: pricing, clamps, stash insertion, and purchase.
  * Hub stash has no hard slot cap; "capacity" here means stack-fill rules when inserting.
@@ -104,7 +105,7 @@ export function countInStash(stash, itemId) {
  * Atomically buy `packs` of a stock row into `data.stash`, deducting credits.
  * Never charges unless the full delivery succeeds (stash insert is infallible here).
  * Mutates `data` and `stock`.
- * @returns {{ ok: true, cost: number, deliveredUnits: number, packs: number }
+ * @returns {{ ok: true, cost: number, deliveredUnits: number, packs: number, unitPrice: number }
  *         | { ok: false, reason: string }}
  */
 export function executeTraderBuy(data, stock, packs) {
@@ -114,7 +115,7 @@ export function executeTraderBuy(data, stock, packs) {
   const unitPrice = packUnitPrice(def, packQty);
   const p = Math.floor(Number(packs));
   const check = canBuy(data.credits, unitPrice, p, stock);
-  if (!check.ok) return check;
+  if (!check.ok) return /** @type {{ ok: false, reason: string }} */ (check);
 
   const cost = totalCost(unitPrice, p);
   const deliveredUnits = packQty * p;

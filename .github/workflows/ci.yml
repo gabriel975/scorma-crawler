@@ -20,7 +20,60 @@ jobs:
 
       - run: npm ci
       - run: npm run build
-      - run: node scripts/test-quest-system.mjs
-      - run: node scripts/test-phase7-modifiers.mjs
-      - run: node scripts/test-field-craft.mjs
-      - run: node scripts/test-skill-tree.mjs
+      - name: Version sync (README ↔ package.json)
+        run: node scripts/check-version-sync.mjs
+      - run: npm run lint -- --quiet
+      - run: npm run typecheck
+      - name: Full non-browser test suite
+        run: npm test
+
+  playwright-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium --with-deps
+
+      - name: Install Playwright system deps (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Build for E2E
+        run: npm run build
+
+      - name: Field Craft layout E2E
+        run: node scripts/playwright/field-craft-layout.mjs
+
+      - name: Armor system E2E
+        run: npm run test:armor-e2e
+
+      - name: Blueprints E2E
+        run: npm run test:blueprints-e2e
+
+      - name: Lobby map persist (Playwright-backed)
+        # Start a shared Vite so the optional Playwright path in this script runs.
+        run: |
+          npx vite --port 5193 --strictPort --host 127.0.0.1 &
+          VITE_PID=$!
+          for i in $(seq 1 60); do
+            curl -sf "http://127.0.0.1:5193/scorma-crawler/" >/dev/null && break
+            sleep 0.5
+          done
+          SCORMA_URL="http://127.0.0.1:5193/scorma-crawler/" SCORMA_PORT=5193 node scripts/test-lobby-map-persist.mjs
+          kill $VITE_PID || true

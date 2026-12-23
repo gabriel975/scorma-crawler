@@ -1,3 +1,4 @@
+// @ts-check
 import { serializeQuest, applyQuestSnapshot } from './quests.js';
 import { resolveRaidMods } from '../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from './loot.js';

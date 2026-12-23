@@ -1,3 +1,4 @@
+// @ts-check
 const STORAGE_KEY = 'scorma.keybinds';
 
 // Phaser KeyCodes-compatible names (numeric values match Phaser.Input.Keyboard.KeyCodes).

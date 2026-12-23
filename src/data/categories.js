@@ -1,3 +1,4 @@
+// @ts-check
 // Shared item categories for stash filters, trader sections, and crafting.
 // Derived from item type + tags (and use.throw for throwables).
 

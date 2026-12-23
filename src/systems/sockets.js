@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Stash-only gemstone socketing / unsocketing / swapping.
  */

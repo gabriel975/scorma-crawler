@@ -1,3 +1,4 @@
+// @ts-check
 import { SAVE_KEY } from '../config.js';
 import { RULES } from '../data/rules.js';
 import { SKILL_TREE_VER, migrateSkillTree } from '../data/attributes.js';
