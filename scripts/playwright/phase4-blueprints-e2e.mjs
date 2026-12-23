@@ -184,17 +184,17 @@ async function main() {
       };
     });
 
-    assert('244 recipes in-app', craftStats.total === 244, String(craftStats.total));
-    assert('91 Blueprint-gated', craftStats.gated === 91, String(craftStats.gated));
-    assert('153 unlocked by default', craftStats.unlockedDefault === 153, String(craftStats.unlockedDefault));
+    assert('297 recipes in-app', craftStats.total === 297, String(craftStats.total));
+    assert('115 Blueprint-gated', craftStats.gated === 115, String(craftStats.gated));
+    assert('182 unlocked by default', craftStats.unlockedDefault === 182, String(craftStats.unlockedDefault));
     assert('17 Materials recipes', craftStats.mats === 17, String(craftStats.mats));
     assert('2 Legendary materials gated', craftStats.matsGated === 2
       && craftStats.matsGatedIds.includes('mat_titan')
       && craftStats.matsGatedIds.includes('mat_relic'), JSON.stringify(craftStats.matsGatedIds));
     assert('no Common/Heart Seed recipes', craftStats.commonsWithRecipes.length === 0, JSON.stringify(craftStats.commonsWithRecipes));
     assert('Hatch Key unlocked', craftStats.hatchUnlocked === true);
-    assert('91 Blueprint items registered', craftStats.bpCount === 91, String(craftStats.bpCount));
-    assert('no Blueprint progress counter in Workbench', craftStats.progress === '', craftStats.progress);
+    assert('115 Blueprint items registered', craftStats.bpCount === 115, String(craftStats.bpCount));
+    assert('Blueprint progress shows 0 / 115', /Blueprints:\s*0\s*\/\s*115/.test(craftStats.progress), craftStats.progress);
 
     // Materials category filter
     const matsBtn = page.locator('.filter-row .btn', { hasText: 'Materials' }).first();
@@ -211,7 +211,7 @@ async function main() {
     const lockedFilterBtn = await page.locator('.filter-row .btn', { hasText: /^(Locked|Unlocked)$/ }).count();
     assert('Locked/Unlocked filter removed', lockedFilterBtn === 0, String(lockedFilterBtn));
     const allCards = await page.locator('.stash-main .list-item').count();
-    assert('Workbench lists exactly the 153 unlocked recipes', allCards === 153, String(allCards));
+    assert('Workbench lists exactly the 182 unlocked recipes', allCards === 182, String(allCards));
 
     // Unlocked filter + craft a material recipe
     await page.locator('.filter-row .btn', { hasText: /^Materials$/ }).first().click();
@@ -285,7 +285,7 @@ async function main() {
     await page.click('text=Crafting');
     await page.waitForSelector('text=Blueprints:', { timeout: 5000 });
     const progress1 = await page.locator('.bp-progress').textContent();
-    assert('progress shows 1 / 91 after Learn', /Blueprints:\s*1\s*\/\s*91/.test(progress1), progress1);
+    assert('progress shows 1 / 115 after Learn', /Blueprints:\s*1\s*\/\s*115/.test(progress1), progress1);
 
     // Shadow Epic kit should now be unlocked
     await page.locator('.filter-row .btn', { hasText: /^Loadouts$/ }).click();
@@ -305,7 +305,7 @@ async function main() {
     await page.click('text=Crafting');
     await page.waitForSelector('.bp-progress', { timeout: 5000 });
     const progressReload = await page.locator('.bp-progress').textContent();
-    assert('progress persists after reload', /Blueprints:\s*1\s*\/\s*91/.test(progressReload), progressReload);
+    assert('progress persists after reload', /Blueprints:\s*1\s*\/\s*115/.test(progressReload), progressReload);
 
     // Duplicate / Already Learned: put another copy of the learned Epic BP
     await page.evaluate((key) => {
@@ -341,7 +341,7 @@ async function main() {
     assert('Already Learned badge present', dupStatus.known >= 1, JSON.stringify(dupStatus));
     assert('Already Learned detail has no Learn (or sell hint)', /Already Learned/i.test(alreadyMsg.text) && !alreadyMsg.hasLearn);
 
-    // Trader: no blueprints in stock; sell epic BP for 3000
+    // Trader: no blueprints in stock; sell epic BP at base sellRate (value × sellPriceBonus, default 1.0)
     await page.click('text=Trader');
     await page.waitForTimeout(400);
     const traderCheck = await page.evaluate(async (key) => {
@@ -353,13 +353,13 @@ async function main() {
       const leg = items.ITEMS.bp_r_mat_titan;
       return {
         bpInStock: bpInStock.length,
-        epicSell: Math.floor(epic.value * 0.5),
-        legSell: Math.floor(leg.value * 0.5),
+        epicSell: epic.value,
+        legSell: leg.value,
       };
     }, SAVE_KEY);
     assert('Trader stock has zero Blueprints', traderCheck.bpInStock === 0);
-    assert('Epic Blueprint sells for 3000', traderCheck.epicSell === 3000, String(traderCheck.epicSell));
-    assert('Legendary Blueprint sells for 7500', traderCheck.legSell === 7500, String(traderCheck.legSell));
+    assert('Epic Blueprint sell value is 6000', traderCheck.epicSell === 6000, String(traderCheck.epicSell));
+    assert('Legendary Blueprint sell value is 15000', traderCheck.legSell === 15000, String(traderCheck.legSell));
 
     // Sell epic duplicate via Trader UI (select then Sell)
     await page.evaluate(() => {
@@ -374,14 +374,14 @@ async function main() {
     const creditsBefore = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).credits, SAVE_KEY);
     const sold = await page.evaluate(() => {
       const btns = [...document.querySelectorAll('button.btn')];
-      const sell = btns.find((b) => /Sell/i.test(b.textContent) && /3000/.test(b.textContent));
+      const sell = btns.find((b) => /Sell/i.test(b.textContent) && /6000/.test(b.textContent));
       if (!sell) return { ok: false, labels: btns.filter((b) => /Sell/i.test(b.textContent)).map((b) => b.textContent) };
       sell.click();
       return { ok: true };
     });
     await page.waitForTimeout(300);
     const creditsAfter = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).credits, SAVE_KEY);
-    assert('sold Epic Blueprint for exactly 3000', sold.ok && creditsAfter - creditsBefore === 3000,
+    assert('sold Epic Blueprint for exactly 6000', sold.ok && creditsAfter - creditsBefore === 6000,
       `sold=${JSON.stringify(sold)} delta=${creditsAfter - creditsBefore}`);
 
     // Loot drop sampling + training never drops (unit-covered); verify in page module
@@ -457,7 +457,7 @@ async function main() {
         scrap: (d.stash || []).some((i) => i.id === 'mat_scrap'),
       };
     }, SAVE_KEY);
-    assert('legacy save shows 0 / 91', /Blueprints:\s*0\s*\/\s*91/.test(legacyProgress), legacyProgress);
+    assert('legacy save shows 0 / 115', /Blueprints:\s*0\s*\/\s*115/.test(legacyProgress), legacyProgress);
     assert('legacy unlockedBlueprints is []', Array.isArray(legacySave.unlocked) && legacySave.unlocked.length === 0);
     assert('legacy gear intact', legacySave.gun && legacySave.scrap && legacySave.credits === 777);
 

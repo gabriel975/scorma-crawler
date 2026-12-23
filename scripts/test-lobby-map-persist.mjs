@@ -190,25 +190,30 @@ await clickBtn(/Select Map/i, 'Select Map');
 await page.locator('.biome', { hasText: 'Ancient Tombs' }).click();
 await page.waitForTimeout(400);
 
-const mapBtnAfterSelect = await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find((x) => /Select Map/i.test(x.textContent || ''));
-  return (b?.textContent || '').replace(/\s+/g, ' ').trim();
-});
-assert.ok(/Ancient Tombs/i.test(mapBtnAfterSelect), `map button after select: ${mapBtnAfterSelect}`);
-
+// Map select stays open so difficulty/modifiers can be set; Done returns to lobby.
 const savedAfterSelect = await page.evaluate(() => {
   try { return JSON.parse(localStorage.getItem('scorma.save.v1') || '{}').selectedMap; }
   catch { return null; }
 });
 assert.strictEqual(savedAfterSelect, 'tombs', 'selectedMap persisted on select');
 
+await clickBtn(/^Done$/i, 'map Done');
+await page.waitForTimeout(300);
+
+const mapBtnAfterSelect = await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => /Select Map/i.test(x.textContent || ''));
+  return (b?.textContent || '').replace(/\s+/g, ' ').trim();
+});
+assert.ok(/Ancient Tombs/i.test(mapBtnAfterSelect), `map button after select: ${mapBtnAfterSelect}`);
+
 await clickBtn(/^Ready Up$/i, 'Ready Up');
-await clickBtn(/Ready Up with Free Loadout/i, 'Free ready');
+// Pre-raid: Free Kit is auto-selected; Ready Up launches the raid.
 const confirm = page.getByRole('button', { name: /Take it|Take Free Loadout|Deploy anyway/i });
 if (await confirm.count()) {
   await confirm.first().click();
   await page.waitForTimeout(500);
 }
+await clickBtn(/^Ready Up$/i, 'Ready deploy');
 
 let enteredRaid = false;
 for (let i = 0; i < 40; i++) {

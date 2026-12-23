@@ -19,7 +19,7 @@ Source of truth: `src/data/rules.js`, `src/data/items.js`, `src/data/recipes.js`
 
 ## Crafting & Blueprints
 
-- **244 recipes** total: **153** unlocked by default, **91** Blueprint-gated (60 Epic gear + 29 Legendary gear + 2 Legendary materials `mat_titan` and `mat_relic`).
+- **297 recipes** total: **182** unlocked by default, **115** Blueprint-gated (Epic/Legendary gear including class armor + 2 Legendary materials `mat_titan` and `mat_relic`).
 - Gate rule (`recipeRequiresBlueprint`): Epic/Legendary **gear** outputs gated; Legendary **materials** gated; **keys never gated** (including Hatch Key).
 - Common / Uncommon / Rare gear, **all keys**, and Uncommon / Rare / Epic **materials** stay unlocked by default.
 - Common materials (6) and Heart Seed (`quest_heart_seed`) have **no crafting recipes**.

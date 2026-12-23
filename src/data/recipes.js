@@ -313,6 +313,9 @@ export function blueprintDropHint(recipe) {
 /** Field-crafting recipes available inside a raid (worse yield / higher cost than stash crafting). */
 export const FIELD_RECIPES = [
   { id: 'fr_bandage', name: 'Bandage ×2', in: { mat_cloth: 3 }, out: { id: 'c_bandage', qty: 2 }, cat: 'Supplies' },
+  // Replaces removed Shield Cell field crafts (armor rework) — worse yield than stash.
+  { id: 'fr_mana', name: 'Mana Vial', in: { mat_arcane_dust: 3, mat_fiber: 1 }, out: { id: 'c_mana', qty: 1 }, cat: 'Supplies' },
+  { id: 'fr_antidote', name: 'Antidote', in: { mat_med: 2, mat_fiber: 2, mat_bone: 1 }, out: { id: 'c_antidote', qty: 1 }, cat: 'Supplies' },
   { id: 'fr_stim', name: 'Stim Shot', in: { mat_med: 2, mat_fiber: 2 }, out: { id: 'c_stim', qty: 1 }, cat: 'Supplies' },
   { id: 'fr_trap', name: 'Spike Trap', in: { mat_scrap: 4, mat_bone: 4 }, out: { id: 'tool_trap', qty: 1 }, cat: 'Tools' },
   { id: 'fr_light', name: 'Light Rounds ×28', in: { mat_scrap: 2, mat_powder: 1 }, out: { id: 'ammo_light', qty: 28 }, cat: 'Ammo' },

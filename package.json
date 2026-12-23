@@ -23,7 +23,8 @@
     "test:trader-buy": "node scripts/test-trader-buy.mjs",
     "test:trader-runtime": "node scripts/test-trader-buy-runtime.mjs",
     "test:armor": "node scripts/test-armor-system.mjs",
-    "test:armor-migration": "node scripts/test-armor-migration.mjs"
+    "test:armor-migration": "node scripts/test-armor-migration.mjs",
+    "test:armor-e2e": "node scripts/playwright/armor-system-e2e.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.4",

@@ -2175,6 +2175,8 @@ class StashScreen {
     body.append(main, side);
     main.appendChild(h('h2', 'Workbench'));
     main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Learn Blueprints from raids to unlock more recipes.'));
+    const bpUnlocked = countUnlockedBlueprints(this.d.unlockedBlueprints);
+    main.appendChild(h('div.bp-progress', `Blueprints: ${bpUnlocked} / ${BLUEPRINT_TOTAL}`));
 
     const catFilters = [{ id: 'all', label: 'All' }, ...CRAFT_CATS.map((c) => ({ id: c, label: c }))];
     main.appendChild(this.filterRow(catFilters, this.craftCatFilter, (id) => {
