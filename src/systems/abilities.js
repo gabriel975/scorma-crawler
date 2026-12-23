@@ -34,9 +34,9 @@ const FALLBACK_ACTIVES = {
     desc: '5s: −45% dmg, immune CC · −15% move',
   },
   surv_active_kinetic_pulse: {
-    id: 'surv_active_kinetic_pulse', name: 'Kinetic Pulse', short: 'Pulse',
+    id: 'surv_active_kinetic_pulse', name: 'Kinetic Barrier', short: 'Barrier',
     cd: 40, mana: 0, branch: 'surv',
-    desc: 'Shockwave · clear shots · +25 overshield 5s',
+    desc: 'Shockwave · clear shots · +30 DEF 5s',
   },
   mobility_active_holo_decoy: {
     id: 'mobility_active_holo_decoy', name: 'Holo Decoy', short: 'Decoy',
@@ -49,9 +49,9 @@ const FALLBACK_ACTIVES = {
     desc: '+20% move + free sprint 4s',
   },
   tech_active_emp_pulse: {
-    id: 'tech_active_emp_pulse', name: 'EMP Pulse', short: 'EMP',
+    id: 'tech_active_emp_pulse', name: 'Armor Shred Pulse', short: 'Shred',
     cd: 40, mana: 0, branch: 'tech',
-    desc: '160px stun machines 3s · disable traps · strip shields',
+    desc: '160px stun machines 3s · disable traps · 50% DEF shred 6s',
   },
   tech_active_tactical_scan: {
     id: 'tech_active_tactical_scan', name: 'Tactical Scan', short: 'Scan',
@@ -68,7 +68,7 @@ const FALLBACK_KEYSTONES = {
   arcane_keystone_mana_shield: { id: 'arcane_keystone_mana_shield', name: 'Mana Shield' },
   arcane_keystone_siphon_mind: { id: 'arcane_keystone_siphon_mind', name: 'Siphon Mind' },
   surv_keystone_second_wind: { id: 'surv_keystone_second_wind', name: 'Second Wind' },
-  surv_keystone_shield_siphon: { id: 'surv_keystone_shield_siphon', name: 'Shield Siphon' },
+  surv_keystone_shield_siphon: { id: 'surv_keystone_shield_siphon', name: 'Armor Siphon' },
   surv_keystone_last_stand: { id: 'surv_keystone_last_stand', name: 'Last Stand' },
   mobility_keystone_shadow_step: { id: 'mobility_keystone_shadow_step', name: 'Shadow Step' },
   mobility_keystone_light_pack: { id: 'mobility_keystone_light_pack', name: 'Light Pack' },
@@ -187,9 +187,6 @@ export function ensureGameplayStats(s) {
   addMul('breachNoiseMul', 'breachNoise');
   addMul('extractNoiseMul', 'extractNoise');
   addMul('healRecvMul', 'healRecv');
-  addMul('shieldRegenMul', 'shieldRegen');
-  addMul('cellRefillMul', 'cellRefill');
-  addMul('shieldCellMul', 'shieldCell');
   addMul('spellManaMul', 'spellMana');
   addMul('spellCostMul', 'spellCost');
   addMul('spellRangeMul', 'spellRange');
@@ -227,10 +224,6 @@ export function ensureGameplayStats(s) {
   if (s.dodgeInvulnBonus == null) s.dodgeInvulnBonus = s.dodgeInvuln || 0;
   if (s.dodgeInvuln == null) s.dodgeInvuln = s.dodgeInvulnBonus;
   if (s.castMoveSpeed == null) s.castMoveSpeed = 0.55 + (s.castMove || 0);
-  if (s.shieldRegenDelayBonus == null) s.shieldRegenDelayBonus = s.shieldRegenDelay || 0;
-  if (s.shieldRegenDelay == null) s.shieldRegenDelay = s.shieldRegenDelayBonus;
-  if (s.aegisDrBonus == null) s.aegisDrBonus = s.aegisRed || 0;
-  if (s.aegisRed == null) s.aegisRed = s.aegisDrBonus;
   if (s.hatchTimeBonus == null) s.hatchTimeBonus = s.hatchTime || 0;
   if (s.bleedOutBonus == null) s.bleedOutBonus = s.bleedTimeBonus || s.bleedTime || 0;
   if (s.bleedTimeBonus == null) s.bleedTimeBonus = s.bleedOutBonus;
@@ -243,8 +236,6 @@ export function ensureGameplayStats(s) {
   if (s.spellManaMul == null) s.spellManaMul = s.spellCostMul;
   if (s.spellDurationMul == null) s.spellDurationMul = s.spellDurMul || 1;
   if (s.spellDurMul == null) s.spellDurMul = s.spellDurationMul;
-  if (s.shieldCellMul == null) s.shieldCellMul = s.cellRefillMul || 1;
-  if (s.cellRefillMul == null) s.cellRefillMul = s.shieldCellMul;
   if (s.collectorSlotsBonus == null) s.collectorSlotsBonus = s.collectorSlots || 0;
   if (s.phaseInvulnBonus == null) s.phaseInvulnBonus = s.phaseBreakBonus || 0;
   if (s.activeSlots == null) s.activeSlots = activeAbilitySlots(save.data);
@@ -265,7 +256,8 @@ export function ensurePlayerAbilityState(player) {
   if (!player.keystoneState) player.keystoneState = {};
   if (player.abilityBuffs == null) {
     player.abilityBuffs = {
-      fortify: 0, burst: 0, overshield: 0, overshieldT: 0,
+      fortify: 0, burst: 0,
+      kineticDef: 0, kineticDefT: 0, siphonDef: 0, siphonDefT: 0,
       shadowStep: 0, secondWindMove: 0,
     };
   }
@@ -280,9 +272,19 @@ export function tickAbilities(player, dt) {
   const b = player.abilityBuffs;
   if (b.fortify > 0) b.fortify -= dt;
   if (b.burst > 0) b.burst -= dt;
-  if (b.overshieldT > 0) {
-    b.overshieldT -= dt;
-    if (b.overshieldT <= 0) b.overshield = 0;
+  if (b.kineticDefT > 0) {
+    b.kineticDefT -= dt;
+    if (b.kineticDefT <= 0) {
+      b.kineticDef = 0;
+      player.refreshStats?.();
+    }
+  }
+  if (b.siphonDefT > 0) {
+    b.siphonDefT -= dt;
+    if (b.siphonDefT <= 0) {
+      b.siphonDef = 0;
+      player.refreshStats?.();
+    }
   }
   if (b.shadowStep > 0) b.shadowStep -= dt;
   if (b.secondWindMove > 0) b.secondWindMove -= dt;
@@ -550,8 +552,9 @@ function doKineticPulse(player, s) {
     p.sprite?.destroy?.();
     s.fx.spark(p.x, p.y);
   }
-  player.abilityBuffs.overshield = 25;
-  player.abilityBuffs.overshieldT = 5;
+  player.abilityBuffs.kineticDef = 30;
+  player.abilityBuffs.kineticDefT = 5;
+  player.refreshStats?.();
   return true;
 }
 
@@ -628,7 +631,7 @@ function doEmp(player, s) {
   for (const e of s.enemies.values()) {
     if (e.dead) continue;
     if (Math.hypot(e.x - player.x, e.y - player.y) > r) continue;
-    if (e.shield > 0) e.shield = 0;
+    e.defShred = Math.max(e.defShred || 0, 6);
     const machine = e.def.family === 'machines' || e.type === 'turret' || e.def.atk === 'turret';
     if (machine) {
       e.stun = Math.max(e.stun, e.isBoss ? 1.2 : 3);

@@ -7,6 +7,10 @@ import {
   attachModInRaid, detachModInRaid, findAttachSlot, syncWeaponMag,
 } from '../systems/raidMods.js';
 import { SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isWeaponItem, isQuickUseItem } from '../systems/inventory.js';
+import { ARMOR_SLOTS, ARMOR_SETS, classDisplayName } from '../data/armor.js';
+import {
+  armorPieceBroken, formatArmorDurability, formatDefDr, readArmorHud,
+} from './armorUi.js';
 import {
   transferRaidBagToEquip,
   transferRaidEquipToBag,
@@ -110,8 +114,7 @@ export class RaidInventory {
       if (!slotAccepts(slot, item) || slot === 'kit') return;
       if (isSafeSlot(slot) && this.p.noSafePocket) return;
       if (!inv.visibleEquipSlots().includes(slot)) return;
-      if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
-      if (where === 'bag' || (where !== slot && (isWeaponItem(item) || isQuickUseItem(item) || isSafeSlot(slot) || slot === 'shield'))) {
+      if (where === 'bag' || (where !== slot && (isWeaponItem(item) || isQuickUseItem(item) || isSafeSlot(slot) || ARMOR_SLOTS.includes(slot)))) {
         if (where !== 'bag' && where !== slot) {
           const prev = inv.eq[slot];
           // Only need a free bag slot if swapping with an occupied item that cannot move back into `where`.
@@ -269,7 +272,7 @@ export class RaidInventory {
       const it = inv.eq[slot];
       const locked = isSafeSlot(slot) && lockedSafe;
       lo.appendChild(itemSlot(it, {
-        big: true, label: SLOT_NAMES[slot], locked,
+        big: true, label: SLOT_NAMES[slot] || slot, locked,
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
@@ -284,6 +287,26 @@ export class RaidInventory {
       }));
     }
     parent.appendChild(lo);
+  }
+
+  renderArmorReadout(parent, item) {
+    const d = itemDef(item);
+    if (!d || d.type !== 'armor') return;
+    const set = ARMOR_SETS[d.set];
+    parent.appendChild(h('div.small', `${classDisplayName(d.armorClass)} · ${formatDefDr(d.def || 0)}`));
+    parent.appendChild(h('div.small', { cls: armorPieceBroken(item) ? 'warn' : '' },
+      armorPieceBroken(item) ? `Broken · ${formatArmorDurability(item)}` : `Durability ${formatArmorDurability(item)}`));
+    const max = d.durabilityMax || 1;
+    const cur = item.durability != null ? item.durability : max;
+    parent.appendChild(h('div.dur-bar', { style: { position: 'relative', height: '6px', margin: '4px 0 8px' } },
+      h('div.fill', { style: { width: `${Math.round(Math.max(0, Math.min(1, cur / max)) * 100)}%`, height: '100%', background: cur <= 0 ? '#e03b3b' : '#9fa7b3' } })));
+    const socks = Array.isArray(item.sockets) ? item.sockets : [];
+    if (socks.length) {
+      parent.appendChild(h('div.small.muted', 'Sockets (stash to change)'));
+      parent.appendChild(h('div.sock-pips', { style: { position: 'static', marginBottom: '6px' } },
+        socks.map((g) => h('i', { cls: g ? 'on' : '', title: g ? (ITEMS[g]?.name || g) : 'empty' }))));
+    }
+    if (set?.bonusText) parent.appendChild(h('div.tiny.muted', `Set ${set.name}: ${set.bonusText}`));
   }
 
   renderModSlots(parent, item) {
@@ -386,7 +409,9 @@ export class RaidInventory {
     main.appendChild(wrow);
 
     main.appendChild(h('div.loadout-label', 'Gear'));
-    this.appendSlotRow(main, inv, ['kit', 'shield']);
+    this.appendSlotRow(main, inv, ['kit', ...ARMOR_SLOTS]);
+    const armorHud = readArmorHud(this.p);
+    main.appendChild(h('div.small.muted', `${armorHud.label}${armorHud.setName ? ` · ${armorHud.setName}` : ''}`));
 
     const qSlots = inv.activeQuickSlots();
     main.appendChild(h('div.loadout-label', `Quick Use (${qSlots.length})`));
@@ -467,6 +492,8 @@ export class RaidInventory {
     fillItemBody(body, item, { tierPrefix: true, desc: true });
     det.appendChild(body);
 
+    if (d.type === 'armor') this.renderArmorReadout(det, item);
+
     // Always show upgrade slots for attachable gear (equipped or in bag).
     this.renderModSlots(det, item);
 
@@ -475,7 +502,6 @@ export class RaidInventory {
       for (const slot of inv.visibleEquipSlots()) {
         if (!slotAccepts(slot, item)) continue;
         if (isSafeSlot(slot) && this.p.noSafePocket) continue;
-        if (slot === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) continue;
         if (slot === 'kit') continue;
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.notifyChanged(); this.render(); }, 'small primary'));
       }

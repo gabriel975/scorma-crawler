@@ -8,7 +8,7 @@ import {
   isWeaponItem,
   isQuickUseItem,
   slotAccepts,
-  shieldFitsLoadout,
+  armorSlotFor,
 } from './inventory.js';
 import { findAttachSlot, attachModInRaid } from './raidMods.js';
 import { canAttachMod as modUiCanAttach } from './modUi.js';
@@ -81,9 +81,10 @@ export function routeStashToLoadout(inv, item) {
     return { type: 'bag' };
   }
 
-  if (d.type === 'shield') {
-    if (!inv.eq.shield && slotAccepts('shield', item, inv.kitDef()) && shieldFitsLoadout(item, inv.kitDef())) {
-      return { type: 'equip', slot: 'shield' };
+  if (d.type === 'armor') {
+    const slot = armorSlotFor(item);
+    if (slot && !inv.eq[slot] && slotAccepts(slot, item, inv.kitDef())) {
+      return { type: 'equip', slot };
     }
     return { type: 'bag' };
   }
@@ -188,9 +189,10 @@ export function routeRaidBagItem(inv, item, { activeSlot = null, preferAttach = 
     }
   }
 
-  if (d.type === 'shield') {
-    if (!inv.eq.shield && slotAccepts('shield', item, inv.kitDef()) && shieldFitsLoadout(item, inv.kitDef())) {
-      return { type: 'equip', slot: 'shield' };
+  if (d.type === 'armor') {
+    const slot = armorSlotFor(item);
+    if (slot && !inv.eq[slot] && slotAccepts(slot, item, inv.kitDef())) {
+      return { type: 'equip', slot };
     }
     return { type: 'none' };
   }

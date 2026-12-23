@@ -7,6 +7,8 @@ export const STASH_FILTERS = [
   { id: 'ammo', label: 'Ammo' },
   { id: 'materials', label: 'Materials' },
   { id: 'kits', label: 'Loadouts' },
+  { id: 'armor', label: 'Armor' },
+  { id: 'gems', label: 'Gems' },
   { id: 'quickUse', label: 'Quick Use' },
 ];
 
@@ -14,14 +16,14 @@ export const TRADER_SECTIONS = [
   { id: 'ammo', label: 'Ammo' },
   { id: 'quickUse', label: 'Quick Use' },
   { id: 'weapons', label: 'Weapons' },
-  { id: 'shields', label: 'Shields' },
+  { id: 'armor', label: 'Armor' },
   { id: 'kits', label: 'Loadouts' },
   { id: 'materials', label: 'Materials' },
 ];
 
 /** Crafting section order. */
 export const CRAFT_CATS = [
-  'Quick Use', 'Drones', 'Ammo', 'Materials', 'Loadouts', 'Shields', 'Guns', 'Magic',
+  'Quick Use', 'Drones', 'Ammo', 'Materials', 'Loadouts', 'Armor', 'Guns', 'Magic',
   'Attachments', 'Runes', 'Keys', 'Other',
 ];
 
@@ -44,7 +46,8 @@ export function itemCategory(def) {
     case 'drone_mod':
     case 'drone_att':
     case 'drone_matt': return 'drones';
-    case 'shield': return 'shields';
+    case 'armor': return 'armor';
+    case 'gem': return 'gems';
     case 'kit': return 'kits';
     case 'material': return 'materials';
     case 'blueprint': return 'blueprints';
@@ -72,6 +75,8 @@ export function matchesStashFilter(def, filterId) {
     return itemCategory(def) === 'materials' || itemCategory(def) === 'blueprints';
   }
   if (filterId === 'kits') return itemCategory(def) === 'kits';
+  if (filterId === 'armor') return itemCategory(def) === 'armor';
+  if (filterId === 'gems') return itemCategory(def) === 'gems';
   return itemCategory(def) === filterId;
 }
 
@@ -100,7 +105,7 @@ function craftCategoryRaw(recipe, outDef) {
   const legacy = { Kits: 'Loadouts', Mods: 'Attachments', Weapons: outDef?.type === 'magic' ? 'Magic' : 'Guns', Gear: null };
   if (recipe.cat && recipe.cat !== 'Gear') return legacy[recipe.cat] || recipe.cat;
   const cat = itemCategory(outDef);
-  if (cat === 'shields') return 'Shields';
+  if (cat === 'armor' || cat === 'gems') return 'Armor';
   if (outDef?.type === 'gun') return 'Guns';
   if (outDef?.type === 'magic') return 'Magic';
   if (cat === 'throwables') return 'Throwables';

@@ -1,18 +1,22 @@
 import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID, NAKED_BAG_SLOTS } from '../data/items.js';
+import { ARMOR_SLOTS as ARMOR_SLOT_IDS, normalizeArmorInstance } from '../data/armor.js';
 
 export const WEAPON_SLOTS = ['weapon1', 'weapon2', 'weapon3'];
+export const ARMOR_SLOTS = ARMOR_SLOT_IDS;
 export const QUICK_SLOTS = [
   'quick1', 'quick2', 'quick3', 'quick4', 'quick5', 'quick6', 'quick7', 'quick8', 'quick9',
 ];
 export const SAFE_SLOTS = ['safe1', 'safe2', 'safe3'];
-export const EQUIP_SLOTS = [...WEAPON_SLOTS, 'kit', 'shield', ...QUICK_SLOTS, ...SAFE_SLOTS];
+export const EQUIP_SLOTS = [...WEAPON_SLOTS, 'kit', ...ARMOR_SLOTS, ...QUICK_SLOTS, ...SAFE_SLOTS];
 
 export const SLOT_NAMES = {
   weapon1: 'Weapon 1',
   weapon2: 'Weapon 2',
   weapon3: 'Weapon 3',
   kit: 'Loadout',
-  shield: 'Shield',
+  helmet: 'Helmet',
+  vest: 'Vest',
+  boots: 'Boots',
   quick1: 'Quick 1',
   quick2: 'Quick 2',
   quick3: 'Quick 3',
@@ -34,11 +38,16 @@ const FREE_LOADOUT = {
   name: 'Free Loadout',
   slots: 10,
   weightCap: 12,
-  maxShieldTier: 1,
   quickUse: 3,
   quickUseBonus: 0,
   safeSlots: 0,
   bonus: {},
+};
+
+const SCRAP_ARMOR = {
+  helmet: 'armor_scrap_helmet',
+  vest: 'armor_scrap_vest',
+  boots: 'armor_scrap_boots',
 };
 
 const TIER_QUICK = [4, 4, 5, 5, 6];
@@ -72,21 +81,14 @@ export function isWeaponSlot(slot) {
   return WEAPON_SLOTS.includes(slot);
 }
 
-export function maxShieldTierOf(kit) {
-  if (!kit) return FREE_LOADOUT.maxShieldTier;
-  if (kit.maxShieldTier != null) return kit.maxShieldTier;
-  if (kit.maxShieldTiers != null) return kit.maxShieldTiers;
-  if (kit.id === 'kit_basic' || kit.kitType === 'basic') return 1;
-  if (kit.id === 'kit_phantom' || kit.id === 'kit_archmage' || kit.tier === 'special') return 6;
-  return (Number(kit.kitTierIndex) || 0) + 1;
+export function isArmorSlot(slot) {
+  return ARMOR_SLOTS.includes(slot);
 }
 
-export function shieldFitsLoadout(shieldItem, kit) {
-  const d = itemDef(shieldItem);
-  if (!d || d.type !== 'shield') return false;
-  const max = maxShieldTierOf(kit);
-  const tier = d.shieldTier != null ? d.shieldTier : 1;
-  return tier <= max;
+export function armorSlotFor(item) {
+  const d = itemDef(item);
+  if (!d || d.type !== 'armor') return null;
+  return d.armorSlot || null;
 }
 
 /** Free Loadout gear issued at raid load-in (kept on extract, stackable, sellable). */
@@ -95,9 +97,9 @@ export function equipFreeLoadoutLoaners(inv) {
   inv.bag = [];
   inv.eq.weapon1 = makeItem('gun_scrap_smg', 1);
   inv.eq.kit = makeItem('kit_basic', 1);
-  const freeShield = makeItem('shield_core_0', 1);
-  freeShield.charge = ITEMS.shield_core_0.capacity;
-  inv.eq.shield = freeShield;
+  for (const slot of ARMOR_SLOTS) {
+    inv.eq[slot] = makeItem(SCRAP_ARMOR[slot], 1);
+  }
   inv.ensureBagSlots();
   inv.add(makeItem('ammo_light', 36));
   inv.eq.quick1 = makeItem('c_bandage', 2);
@@ -115,18 +117,20 @@ export function slotAccepts(slot, item, kit = null) {
   if (d.id === CROWBAR_ID) return false; // crowbar is fixed gear, never equipped
   if (isWeaponSlot(slot)) return d.type === 'gun' || d.type === 'magic';
   if (slot === 'kit') return d.type === 'kit';
-  if (slot === 'shield') {
-    if (d.type !== 'shield') return false;
-    if (kit) return shieldFitsLoadout(item, kit);
-    return true;
-  }
+  if (isArmorSlot(slot)) return d.type === 'armor' && d.armorSlot === slot;
   if (isQuickSlot(slot)) return isQuickUseItem(item);
   if (isSafeSlot(slot)) return true; // any item
   return false;
 }
 
 function cloneItem(i) {
-  return i ? { ...i } : null;
+  if (!i) return null;
+  const copy = { ...i };
+  if (Array.isArray(i.sockets)) copy.sockets = [...i.sockets];
+  if (Array.isArray(i.mods)) copy.mods = [...i.mods];
+  if (Array.isArray(i.modsR)) copy.modsR = [...i.modsR];
+  if (Array.isArray(i.runes)) copy.runes = [...i.runes];
+  return copy;
 }
 
 function isFreeLoadout(kit) {
@@ -169,16 +173,29 @@ function resolveKitDef(id) {
 export class Inventory {
   constructor(data = {}, bonus = {}) {
     this.eq = {};
-    for (const s of EQUIP_SLOTS) this.eq[s] = data[s] ? { ...data[s] } : null;
+    for (const s of EQUIP_SLOTS) this.eq[s] = cloneItem(data[s]);
     this.bonus = bonus; // { slots, weight } from attributes
-    const raw = (data.bag || []).map((i) => (i ? { ...i } : null));
+    const raw = (data.bag || []).map((i) => cloneItem(i));
     this.bag = raw;
     this.ensureBagSlots();
     this.trimInactiveSlots();
+    this.normalizeWornArmor();
   }
 
   kitDef() {
     return this.eq.kit ? resolveKitDef(this.eq.kit.id) : resolveKitDef('kit_basic');
+  }
+
+  normalizeWornArmor() {
+    for (const slot of ARMOR_SLOTS) {
+      const it = this.eq[slot];
+      const d = itemDef(it);
+      if (it && d?.type === 'armor') normalizeArmorInstance(it, d);
+    }
+    for (const it of this.bag) {
+      const d = itemDef(it);
+      if (it && d?.type === 'armor') normalizeArmorInstance(it, d);
+    }
   }
 
   /** Quick-use slots granted by current loadout (3–9). */
@@ -218,7 +235,7 @@ export class Inventory {
 
   /** Slots shown in loadout UI (hides unused quick/safe). */
   visibleEquipSlots() {
-    return [...WEAPON_SLOTS, 'kit', 'shield', ...this.activeQuickSlots(), ...this.activeSafeSlots()];
+    return [...WEAPON_SLOTS, 'kit', ...ARMOR_SLOTS, ...this.activeQuickSlots(), ...this.activeSafeSlots()];
   }
 
   /** Move items from inactive quick/safe slots into bag; returns overflow items that did not fit. */
@@ -273,10 +290,10 @@ export class Inventory {
   }
 
   serialize() {
-    const bag = this.bag.map((i) => (i ? { ...i } : null));
+    const bag = this.bag.map((i) => cloneItem(i));
     while (bag.length && bag[bag.length - 1] == null) bag.pop();
     const out = { bag };
-    for (const s of EQUIP_SLOTS) out[s] = this.eq[s] ? { ...this.eq[s] } : null;
+    for (const s of EQUIP_SLOTS) out[s] = cloneItem(this.eq[s]);
     return out;
   }
 
@@ -409,8 +426,8 @@ export class Inventory {
   }
 
   /**
-   * Raid loot routing: weapons → first empty weapon slot; shields → empty shield slot
-   * when the loadout allows; quick-use items → stack into matching quick slot, then
+   * Raid loot routing: weapons → first empty weapon slot; armor → empty matching
+   * helmet/vest/boots slot; quick-use items → stack into matching quick slot, then
    * first empty quick slot; otherwise fall back to bag `add`.
    * Returns leftover quantity (0 = fully taken), same contract as `add`.
    */
@@ -434,9 +451,12 @@ export class Inventory {
       return this.add({ ...item, qty: left });
     }
 
-    if (d.type === 'shield') {
-      if (!this.eq.shield && slotAccepts('shield', item, this.kitDef()) && shieldFitsLoadout(item, this.kitDef())) {
-        this.eq.shield = { ...item, qty: Math.min(1, left) };
+    if (d.type === 'armor') {
+      const slot = d.armorSlot;
+      if (slot && !this.eq[slot] && slotAccepts(slot, item, this.kitDef())) {
+        const copy = cloneItem({ ...item, qty: Math.min(1, left) });
+        normalizeArmorInstance(copy, d);
+        this.eq[slot] = copy;
         return 0;
       }
       return this.add(item);
@@ -494,10 +514,9 @@ export class Inventory {
       return this.canFit(item);
     }
 
-    if (d.type === 'shield') {
-      if (!this.eq.shield && slotAccepts('shield', item, this.kitDef()) && shieldFitsLoadout(item, this.kitDef())) {
-        return true;
-      }
+    if (d.type === 'armor') {
+      const slot = d.armorSlot;
+      if (slot && !this.eq[slot] && slotAccepts(slot, item, this.kitDef())) return true;
       return this.canFit(item);
     }
 
@@ -641,7 +660,7 @@ export class Inventory {
     const f = this.find(uid);
     if (!f || !slotAccepts(slot, f.item, this.kitDef())) return false;
     if (f.where === slot) return true;
-    if (slot === 'shield' && !shieldFitsLoadout(f.item, this.kitDef())) return false;
+    if (isArmorSlot(slot) && !slotAccepts(slot, f.item, this.kitDef())) return false;
     if (isQuickSlot(slot) && ITEMS[f.item.id]?.type === 'drone') {
       const existing = this.equippedDrone();
       if (existing && existing.item.uid !== f.item.uid) return false;

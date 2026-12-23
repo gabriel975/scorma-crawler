@@ -160,11 +160,11 @@ check('executeTraderBuy never charges when stock insufficient', () => {
 
 check('executeTraderBuy decrements limited stock on success', () => {
   const data = { credits: 999999, stash: [] };
-  const stock = { id: 'shield_core_0', qty: 1, infinite: false, left: 1 };
+  const stock = { id: 'armor_scrap_vest', qty: 1, infinite: false, left: 1 };
   const res = executeTraderBuy(data, stock, 1);
   assert.equal(res.ok, true);
   assert.equal(stock.left, 0);
-  assert.equal(countInStash(data.stash, 'shield_core_0'), 1);
+  assert.equal(countInStash(data.stash, 'armor_scrap_vest'), 1);
 });
 
 check('maxBuyQty is 0 when broke or sold out', () => {

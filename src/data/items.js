@@ -1,8 +1,12 @@
 import { TIERS, TIER_INDEX } from '../config.js';
 import { uid } from '../systems/rng.js';
+import {
+  ARMOR_PIECES, ARMOR_SETS, GEM_TYPES, GEM_TIERS, emptySockets, normalizeArmorInstance,
+  socketsForRarity, classDisplayName,
+} from './armor.js';
 
 // Every item definition lives in ITEMS keyed by id. Inventory instances:
-// { uid, id, qty, mods: [], runes: [], modules?: [], attachments?: [], toolMod?, loaner?, map?, uses?, charge? }
+// { uid, id, qty, mods?, runes?, modules?, attachments?, durability?, sockets?, loaner?, map?, uses? }
 
 export const ITEMS = {};
 function def(d) {
@@ -19,7 +23,7 @@ const SPECIAL_MULT = 1.5;
 export const GUN_TYPES = {};
 export const MAGIC_SCHOOLS = {};
 export const KIT_TYPES = {
-  basic: { name: 'Free Loadout', desc: 'Default free starter loadout with a Common shield.' },
+  basic: { name: 'Free Loadout', desc: 'Default free starter loadout with the Common Scrap armor set.' },
   shadow: { name: 'Shadow Loadout', desc: 'Quieter footsteps and casts.' },
   heavy: { name: 'Heavy Loadout', desc: 'More space. Slower and louder.' },
   arcane: { name: 'Arcane Loadout', desc: 'More mana and faster mana regen.' },
@@ -91,13 +95,7 @@ export const ITEM_ID_ALIASES = {
   melee_machete: null,
   melee_hammer: null,
   melee_voidblade: null,
-  shield_0: 'shield_core_0',
-  shield_1: 'shield_core_1',
-  shield_2: 'shield_core_2',
-  shield_3: 'shield_core_3',
-  shield_4: 'shield_core_4',
-  c_cell_s: 'c_cell_s',
-  c_cell_l: 'c_cell_l',
+  // Legacy shields / cells are stripped by v5 save migration (refunded), not aliased.
   c_heartbloom: 'c_heartbloom',
 };
 
@@ -117,7 +115,7 @@ const MATERIALS = [
   { id: 'mat_rune_stone', name: 'Rune Stone', tier: 'uncommon', stack: 25, value: 220, desc: 'Blank carved stone for Magic Runes.' },
   { id: 'mat_circuit', name: 'Circuit Core', tier: 'uncommon', stack: 20, value: 250, desc: 'Electronics salvaged from machines.' },
   { id: 'quest_heart_seed', name: 'Heart Seed', tier: 'rare', stack: 5, value: 400, desc: 'Nest heart seed (Roots quest / Heartbloom).' },
-  { id: 'mat_crystal', name: 'Mana Crystal', tier: 'rare', stack: 20, value: 450, desc: 'Arcane crystal; also used for Shields.' },
+  { id: 'mat_crystal', name: 'Mana Crystal', tier: 'rare', stack: 20, value: 450, desc: 'Arcane crystal; used for magic and armor.' },
   { id: 'mat_alloy', name: 'Reinforced Alloy', tier: 'rare', stack: 20, value: 500, desc: 'High-strength metal.' },
   { id: 'mat_prec_parts', name: 'Precision Weapon Parts', tier: 'rare', stack: 15, value: 550, desc: 'Tier 3 gun & attachment parts.' },
   { id: 'mat_servo', name: 'Micro-Servo', tier: 'rare', stack: 10, value: 750, desc: 'Actuators & rotors for Drones.' },
@@ -143,7 +141,7 @@ MATERIALS.forEach((m) => def({ type: 'material', icon: `mt_${m.id.replace(/^mat_
 // ---------------------------------------------------------------- Keys
 def({ id: 'key_supply', type: 'key', name: 'Supply Locker Key', tier: 'uncommon', icon: 'key', weight: 0.1, value: 600, stack: 3, dropOnly: true, desc: 'Opens locked supply locker rooms (consumables, ammo, materials).' });
 def({ id: 'key_hatch', type: 'key', name: 'Hatch Key', tier: 'rare', icon: 'key_hatch', weight: 0.1, value: 2650, stack: 3, desc: 'Opens an escape hatch for 30 seconds; anyone can extract while open. Consumed on use.' });
-def({ id: 'key_armory', type: 'key', name: 'Armory Key', tier: 'rare', icon: 'key', weight: 0.1, value: 3500, stack: 1, dropOnly: true, desc: 'Opens unique Armory rooms (guns, attachments, shields, loadouts).' });
+def({ id: 'key_armory', type: 'key', name: 'Armory Key', tier: 'rare', icon: 'key', weight: 0.1, value: 3500, stack: 1, dropOnly: true, desc: 'Opens unique Armory rooms (guns, attachments, armor, loadouts).' });
 def({ id: 'key_arcane', type: 'key', name: 'Arcane Seal Key', tier: 'rare', icon: 'key', weight: 0.1, value: 3500, stack: 1, dropOnly: true, desc: 'Opens unique Arcane Shrine rooms (spells, runes, mana flasks).' });
 def({ id: 'key_boss', type: 'key', name: 'Boss Key', tier: 'epic', icon: 'key', weight: 0.1, value: 6500, stack: 1, dropOnly: true, desc: 'Opens that map\'s main Vault room. Map-specific (Drill Colossus / Rootmother / Tomb Lich).' });
 def({ id: 'key_master', type: 'key', name: 'Master Skeleton Key', tier: 'legendary', icon: 'key', weight: 0.1, value: 14000, stack: 1, dropOnly: true, uses: 3, desc: 'Opens any locked door, cache, or hatch. 3 uses.' });
@@ -422,9 +420,9 @@ const ARCHETYPES = {
 
 def({
   id: 'kit_basic', type: 'kit', kitType: 'basic', kitTierIndex: -1, name: 'Free Loadout', tier: 'common',
-  icon: 'k_basic', weight: 0, value: 0, slots: 10, weightCap: 12, maxShieldTier: 1, bonus: {},
+  icon: 'k_basic', weight: 0, value: 0, slots: 10, weightCap: 12, bonus: {},
   quickUse: 3, quickUseBonus: 0, safeSlots: 0,
-  desc: 'Default free starter loadout. 10 bag slots, 3 quick-use, Common shield.',
+  desc: 'Default free starter loadout. 10 bag slots, 3 quick-use, Scrap armor set.',
 });
 
 for (const [kitType, arch] of Object.entries(ARCHETYPES)) {
@@ -445,7 +443,6 @@ for (const [kitType, arch] of Object.entries(ARCHETYPES)) {
       value: 0,
       slots: LOADOUT_BASE.slots[i] + slotBonus,
       weightCap: LOADOUT_BASE.weightCap[i] + wtBonus,
-      maxShieldTier: i + 1,
       bonus: restBonus,
       quickUse: LOADOUT_BASE.quickUse[i],
       quickUseBonus: arch.quickUseBonus || 0,
@@ -457,55 +454,87 @@ for (const [kitType, arch] of Object.entries(ARCHETYPES)) {
 def({
   id: 'kit_phantom', type: 'kit', kitType: 'phantom', kitTierIndex: 5, name: 'Phantom Loadout', tier: 'special',
   icon: 'k_shadow', weight: 1, value: 0, dropOnly: true,
-  slots: 18, weightCap: 40, maxShieldTier: 6, quickUse: 7, quickUseBonus: 0, safeSlots: 3,
+  slots: 18, weightCap: 40, quickUse: 7, quickUseBonus: 0, safeSlots: 3,
   bonus: { noise: -0.5, speed: 0.12 },
-  desc: '-50% noise · +12% move speed. Special shields.',
+  desc: '-50% noise · +12% move speed.',
 });
 def({
   id: 'kit_archmage', type: 'kit', kitType: 'archmage', kitTierIndex: 5, name: 'Archmage Loadout', tier: 'special',
   icon: 'k_arcane', weight: 1, value: 0, dropOnly: true,
-  slots: 18, weightCap: 40, maxShieldTier: 6, quickUse: 7, quickUseBonus: 0, safeSlots: 3,
+  slots: 18, weightCap: 40, quickUse: 7, quickUseBonus: 0, safeSlots: 3,
   bonus: { mana: 60, manaRegen: 0.5, spellCd: -0.08 },
   desc: '+60 max mana · +50% mana regen · -8% spell cooldowns.',
 });
 
-// ---------------------------------------------------------------- Shields
-const CORE_HP = [20, 35, 55, 75, 100];
-CORE_HP.forEach((hp, i) => def({
-  id: `shield_core_${i}`, type: 'shield', name: `${['Scrap', 'Riveted', 'Hardened', 'Warded', 'Aegis'][i]} Core Shield`,
-  tier: T[i], icon: 's_shield', weight: 1 + i * 0.4, value: 0, capacity: hp, shieldTier: i + 1,
-  family: 'core', desc: `${hp} shield HP · no regen (refill with shield cells).`,
-}));
-[[35, 5, 'rare', 3], [50, 8, 'epic', 4]].forEach(([hp, regen, tier, st], i) => def({
-  id: `shield_regen_${i}`, type: 'shield', name: i ? 'Epic Regen Shield' : 'Regen Shield',
-  tier, icon: 's_shield', weight: 1.5 + i * 0.3, value: 0, capacity: hp, shieldTier: st,
-  family: 'regen', regen, regenDelay: 6, desc: `${hp} shield HP · recharges ${regen}/s after 6s out of combat.`,
-}));
-[[45, 55, 'rare', 3], [65, 75, 'epic', 4]].forEach(([hp, rad, tier, st], i) => def({
-  id: `shield_reactive_${i}`, type: 'shield', name: i ? 'Epic Reactive Shield' : 'Reactive Shield',
-  tier, icon: 's_shield', weight: 1.6 + i * 0.3, value: 0, capacity: hp, shieldTier: st,
-  family: 'reactive', breakRadius: rad, desc: `${hp} shield HP · breaks with a ${rad}px knockback shockwave.`,
-}));
-[[85, 0.1, 'epic', 4], [115, 0.15, 'legendary', 5]].forEach(([hp, dr, tier, st], i) => def({
-  id: `shield_aegis_${i}`, type: 'shield', name: i ? 'Legendary Aegis Plate' : 'Aegis Plate',
-  tier, icon: 's_shield', weight: 2.5 + i * 0.4, value: 0, capacity: hp, shieldTier: st,
-  family: 'aegis', moveSpeed: -0.08, damageReduction: dr,
-  desc: `${hp} shield HP · -8% move · ${Math.round(dr * 100)}% less damage while up.`,
-}));
-def({
-  id: 'shield_phase', type: 'shield', name: 'Phase Barrier', tier: 'special', icon: 's_shield',
-  weight: 2.2, value: 0, dropOnly: true, capacity: 95, shieldTier: 6, family: 'phase',
-  breakInvuln: 0.75, breakSpeed: 0.2, breakSpeedDur: 1.5, breakCd: 45,
-  desc: '95 shield HP · on break: 0.75s invuln + 20% move for 1.5s (45s cd).',
-});
+// ---------------------------------------------------------------- Armor (Helmet / Vest / Boots)
+// Dedicated armor/gem art is owned by the sprites pass; reuse existing icons so raids do not crash.
+const ARMOR_ICON = { helmet: 'a_helmet', vest: 'a_vest', boots: 'a_boots' };
+for (const p of ARMOR_PIECES) {
+  const set = ARMOR_SETS[p.set];
+  const clsName = classDisplayName(set?.cls);
+  const sock = socketsForRarity(p.rarity);
+  def({
+    id: p.id,
+    type: 'armor',
+    armorSlot: p.slot,
+    set: p.set,
+    armorClass: set?.cls || 'starter',
+    name: p.name,
+    tier: p.rarity,
+    icon: ARMOR_ICON[p.slot] || 'a_vest',
+    weight: p.weight,
+    value: p.value,
+    def: p.def,
+    durabilityMax: p.durabilityMax,
+    sockets: sock,
+    stats: p.stats || {},
+    dropOnly: !!p.dropOnly,
+    stack: 1,
+    desc: `${clsName} · ${p.def} DEF · ${p.durabilityMax} durability${sock ? ` · ${sock} socket${sock > 1 ? 's' : ''}` : ''}. Set: ${set?.name || p.set}${set?.bonusText ? ` (${set.bonusText})` : ''}.`,
+  });
+}
+
+// ---------------------------------------------------------------- Gemstones
+const GEM_ICON = {
+  ruby: 'gem_ruby', sapphire: 'gem_sapphire', amethyst: 'gem_amethyst',
+  onyx: 'gem_onyx', emerald: 'gem_emerald', topaz: 'gem_topaz',
+};
+for (const [typeId, type] of Object.entries(GEM_TYPES)) {
+  for (const [tierId, tier] of Object.entries(GEM_TIERS)) {
+    const stats = type[tierId];
+    const parts = [];
+    if (stats.def) parts.push(`+${stats.def} DEF`);
+    if (stats.hp) parts.push(`+${stats.hp} max HP`);
+    if (stats.weaponDamage) parts.push(`+${Math.round(stats.weaponDamage * 100)}% weapon damage`);
+    if (stats.spellDamage) parts.push(`+${Math.round(stats.spellDamage * 100)}% spell damage`);
+    if (stats.mana) parts.push(`+${stats.mana} max mana`);
+    if (stats.cooldownReduction) parts.push(`+${Math.round(stats.cooldownReduction * 100)}% CDR`);
+    if (stats.critChance) parts.push(`+${Math.round(stats.critChance * 100)}% crit chance`);
+    if (stats.critDamage) parts.push(`+${Math.round(stats.critDamage * 100)}% crit damage`);
+    if (stats.moveSpeed) parts.push(`+${Math.round(stats.moveSpeed * 100)}% move speed`);
+    if (stats.staminaRegen) parts.push(`+${Math.round(stats.staminaRegen * 100)}% stamina regen`);
+    def({
+      id: `gem_${typeId}_${tierId}`,
+      type: 'gem',
+      gemType: typeId,
+      gemTier: tierId,
+      name: `${tier.label} ${type.name}`,
+      tier: tier.rarity,
+      icon: GEM_ICON[typeId] || 'gem_ruby',
+      weight: tier.weight,
+      value: tier.value,
+      stack: tier.stack,
+      stats,
+      desc: `Socket into Rare+ armor. ${parts.join(' · ')}.`,
+    });
+  }
+}
 
 // ---------------------------------------------------------------- Consumables
 const CONSUMABLES = [
   { id: 'c_bandage', name: 'Bandage', tier: 'common', weight: 0.2, stack: 5, use: { healOverTime: 30, time: 4 }, desc: 'Heals 30 HP over 4s.' },
   { id: 'c_medkit', name: 'Medkit', tier: 'uncommon', weight: 0.6, stack: 3, use: { heal: 100, useTime: 1.5 }, desc: 'Heals 100 HP (1.5s use).' },
   { id: 'c_heartbloom', name: 'Heartbloom', tier: 'legendary', weight: 0.35, stack: 2, use: { healOverTime: 240, time: 60 }, desc: 'Heals 4 HP/s for 60s (240 HP total).' },
-  { id: 'c_cell_s', name: 'Shield Cell', tier: 'common', weight: 0.3, stack: 5, use: { shield: 35, useTime: 1.2 }, desc: 'Refills 35 shield (1.2s use).' },
-  { id: 'c_cell_l', name: 'Heavy Shield Cell', tier: 'rare', weight: 0.5, stack: 3, use: { shield: 100, useTime: 2 }, desc: 'Refills 100 shield (2s use).' },
   { id: 'c_mana', name: 'Mana Vial', tier: 'uncommon', weight: 0.3, stack: 5, use: { mana: 50 }, desc: 'Restores 50 mana.' },
   { id: 'c_mana_g', name: 'Greater Mana Flask', tier: 'epic', weight: 0.4, stack: 3, use: { mana: 110, manaRegenBoost: 0.3, manaRegenDur: 10 }, desc: 'Restores 110 mana · +30% mana regen for 10s.' },
   { id: 'c_stim', name: 'Stim Shot', tier: 'uncommon', weight: 0.2, stack: 4, use: { stamina: 100, haste: 5, hasteMul: 0.2 }, desc: 'Full stamina · +20% move speed for 5s.' },
@@ -539,7 +568,7 @@ def({
 const DRONE_MODULES = [
   { id: 'drone_mod_turret', name: 'Turret Module', tier: 'rare', ammo: 'rifle', desc: 'Auto-fires using Rifle Rounds in its ammo slot.' },
   { id: 'drone_mod_medic', name: 'Medic Module', tier: 'epic', healCap: 150, desc: 'Heal pulses from loaded healing items; fill bar caps at 150 HP.' },
-  { id: 'drone_mod_shield', name: 'Shield Relay Module', tier: 'epic', desc: 'Restores shield from loaded shield cells; fill bar shows pool.' },
+  { id: 'drone_mod_shield', name: 'Drone Bulwark Module', tier: 'epic', bulwarkDef: 20, desc: 'While the drone is active, owner gains +20 DEF.' },
   { id: 'drone_mod_scout', name: 'Scout Module', tier: 'legendary', fogClear: true, desc: 'Removes fog of war; highlights nearby enemies and loot.' },
   { id: 'drone_mod_collector', name: 'Collector Module', tier: 'rare', storage: 4, desc: 'Auto-picks ground loot into 4 Drone storage slots.' },
   { id: 'drone_mod_zapper', name: 'Arc Zapper Module', tier: 'legendary', manaCost: 20, dmg: 45, cooldown: 3.5, desc: 'Zaps nearest enemy for 45 dmg + brief slow/mini-stun; costs 20 player mana.' },
@@ -560,7 +589,7 @@ addDroneAtt('drone_att_hull', 'Reinforced Hull', ['rare', 'epic'], [{ hp: 0.3 },
 addDroneAtt('drone_att_thruster', 'Thruster Pack', ['rare', 'epic'], [{ speed: 0.25 }, { speed: 0.5 }], ['+25% move / tighter follow', '+50% move / tighter follow']);
 addDroneAtt('drone_att_stealth', 'Stealth Rotors', ['rare', 'epic'], [{ aggro: -0.4 }, { aggro: -0.75 }], ['-40% enemy aggro on Drone', '-75% enemy aggro on Drone']);
 addDroneAtt('drone_att_nano', 'Nano-Repair Frame', ['epic', 'legendary'], [{ regen: 2 }, { regen: 4 }], ['Regen 2 HP/s after 8s OOC', 'Regen 4 HP/s after 8s OOC']);
-addDroneAtt('drone_att_shield', 'Drone Shield Plating', ['epic', 'legendary'], [{ shield: 30 }, { shield: 60 }], ['30 HP energy shield', '60 HP energy shield']);
+addDroneAtt('drone_att_shield', 'Drone Armor Plating', ['epic', 'legendary'], [{ def: 40 }, { def: 80 }], ['Drone gains 40 DEF (28.6% DR)', 'Drone gains 80 DEF (44.4% DR)']);
 addDroneAtt('drone_att_decoy', 'Decoy Beacon', 'epic', [{ decoy: true }], ['Draws nearby enemy aggro onto the Drone']);
 addDroneAtt('drone_att_recall', 'Emergency Recall', 'epic', [{ recall: true }], ['Auto-despawns at 1 HP once per raid']);
 addDroneAtt('drone_att_sd', 'Self-Destruct Core', 'legendary', [{ explode: 80, explodeR: 70 }], ['On death: 80 dmg + stun in 70px']);
@@ -578,7 +607,12 @@ addDroneMatt('drone_matt_sensor', 'Extended Sensor', ['rare', 'epic'], 'any', [{
 addDroneMatt('drone_matt_hv', 'High-Velocity Barrel', ['rare', 'epic'], 'drone_mod_turret', [{ dmg: 0.15 }, { dmg: 0.3 }], ['+15% shot damage', '+30% shot damage']);
 addDroneMatt('drone_matt_hopper', 'Ammo Hopper', ['rare', 'epic'], 'drone_mod_turret', [{ ammoCap: 0.5 }, { ammoCap: 1.0 }], ['+50% Turret ammo capacity', '+100% Turret ammo capacity']);
 addDroneMatt('drone_matt_bio', 'Bio-Efficiency Core', ['epic', 'legendary'], 'drone_mod_medic', [{ healEff: 0.2 }, { healEff: 0.4 }], ['+20% heal value', '+40% heal value']);
-addDroneMatt('drone_matt_cap', 'Capacitor Bank', ['epic', 'legendary'], 'drone_mod_shield', [{ shieldEff: 0.2 }, { shieldEff: 0.4 }], ['+20% shield value', '+40% shield value']);
+addDroneMatt('drone_matt_cap', 'Reinforced Chassis', ['epic', 'legendary'], 'drone_mod_shield', [{ defMul: 0.25, hpMul: 0.10 }, { defMul: 0.50, hpMul: 0.20 }], ['+25% drone DEF, +10% drone max HP', '+50% drone DEF, +20% drone max HP']);
+// Alias legendary name for Capacitor Bank II → Servo Matrix
+if (ITEMS.drone_matt_cap_1) {
+  ITEMS.drone_matt_cap_1.name = 'Servo Matrix';
+  ITEMS.drone_matt_cap_1.desc = '+50% drone DEF, +20% drone max HP';
+}
 addDroneMatt('drone_matt_tracker', 'Threat Tracker', 'legendary', 'drone_mod_scout', [{ wallHack: true }], ['Highlights enemies/loot through walls at wider range']);
 addDroneMatt('drone_matt_chain', 'Arc Chain Coil', 'legendary', 'drone_mod_zapper', [{ chain: 1, manaCost: -0.2 }], ['Zap chains +1 · -20% mana cost']);
 addDroneMatt('drone_matt_cargo', 'Expanded Cargo Bay', ['rare', 'epic'], 'drone_mod_collector', [{ storage: 2 }, { storage: 4 }], ['+2 Drone storage slots', '+4 Drone storage slots']);
@@ -612,10 +646,13 @@ export function makeItem(id, qty = 1, extra = {}) {
     it.hp = d.maxHp;
     it.turretAmmo = 0;
     it.medicFill = 0;
-    it.shieldFill = 0;
     it.collector = [];
   }
   if (d.type === 'drone_module') it.modAttachments = Array(d.modAttachSlots || 2).fill(null);
+  if (d.type === 'armor') {
+    it.durability = d.durabilityMax;
+    it.sockets = emptySockets(d.tier);
+  }
   if (d.uses) it.uses = d.uses;
   return Object.assign(it, extra);
 }
@@ -926,9 +963,10 @@ export function applyEconomyFromRecipes(recipes) {
   for (const id of ['kit_phantom', 'kit_archmage']) {
     if (ITEMS[id]) ITEMS[id].value = Math.max(1, Math.round(legKit * SPECIAL_MULT));
   }
-  if (ITEMS.shield_phase) {
-    const legShield = Math.max(...allItemsOfType('shield').filter((s) => s.tier === 'legendary').map((s) => s.value || 0), 1);
-    ITEMS.shield_phase.value = Math.max(1, Math.round(legShield * SPECIAL_MULT));
+  // Phase-Weave Special armor ≈ 1.5× best Legendary armor piece
+  const legArmor = Math.max(...allItemsOfType('armor').filter((a) => a.tier === 'legendary').map((a) => a.value || 0), 1);
+  for (const a of allItemsOfType('armor').filter((x) => x.tier === 'special')) {
+    a.value = Math.max(1, Math.round(legArmor * SPECIAL_MULT));
   }
   // Keys: locked credit values for Offering Altar / economy (Hatch material chain is 2650).
   const KEY_VALUES = {

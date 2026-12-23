@@ -2,6 +2,9 @@ import { ITEMS, makeItem, allItemsOfType } from '../data/items.js';
 import { TIERS, TIER_INDEX } from '../config.js';
 import { enemyDef } from '../data/enemies.js';
 import { RULES } from '../data/rules.js';
+import {
+  LOOT_SETS_BY_RARITY, GEM_TYPES, GEM_TIERS, ARMOR_SLOTS, gemId,
+} from '../data/armor.js';
 // Ensure recipe → Blueprint item registration runs before loot rolls.
 import '../data/recipes.js';
 
@@ -150,13 +153,43 @@ function attachMods(rng, item, d) {
   return item;
 }
 
+function armorLootItem(rng, { curve, biome, luck = 0 } = {}) {
+  let tier = rollTierCurve(rng, curve, biome, luck);
+  if (tier === 'special') {
+    const sets = LOOT_SETS_BY_RARITY.special || ['phaseweave'];
+    const setId = rng.pick(sets);
+    const slot = rng.pick(ARMOR_SLOTS);
+    return safeMake(`armor_${setId}_${slot}`);
+  }
+  const sets = LOOT_SETS_BY_RARITY[tier] || LOOT_SETS_BY_RARITY.common || ['scrap'];
+  const setId = rng.pick(sets);
+  const slot = rng.pick(ARMOR_SLOTS);
+  const id = `armor_${setId}_${slot}`;
+  if (itemExists(id)) return safeMake(id);
+  return safeMake('armor_scrap_vest');
+}
+
+function maybeGem(rng, items, chance, quality = 0) {
+  if (!rng.chance(chance)) return;
+  const types = Object.keys(GEM_TYPES);
+  if (!types.length) return;
+  const type = rng.pick(types);
+  let tier = 'flawed';
+  if (quality >= 3 && rng.chance(0.28)) tier = 'perfect';
+  else if (quality >= 2 && rng.chance(0.45)) tier = 'fine';
+  if (!GEM_TIERS[tier]) tier = 'flawed';
+  const it = safeMake(gemId(type, tier));
+  if (it) items.push(it);
+}
+
 function gearItem(rng, { curve, biome, luck = 0, focus = 'gear' } = {}) {
   const tier = rollTierCurve(rng, curve, biome, luck);
   let kind;
   if (focus === 'weapon') kind = rng.weighted({ gun: 70, mod: 30 });
-  else if (focus === 'armory') kind = rng.weighted({ gun: 40, mod: 25, kit: 18, shield: 17 });
+  else if (focus === 'armory') kind = rng.weighted({ gun: 40, mod: 25, kit: 18, armor: 17 });
   else if (focus === 'arcane') kind = rng.weighted({ magic: 55, rune: 45 });
-  else kind = rng.weighted({ gun: 18, magic: 17, mod: 20, rune: 15, kit: 15, shield: 15 });
+  else kind = rng.weighted({ gun: 18, magic: 17, mod: 20, rune: 15, kit: 15, armor: 15 });
+  if (kind === 'armor') return armorLootItem(rng, { curve, biome, luck });
   let d = pickOfTier(rng, kind, tier, gearFilter);
   if (!d && focus === 'arcane') d = pickOfTier(rng, 'consumable', tier, (x) => x.id === 'c_mana' || x.id === 'c_mana_flask' || x.use?.mana);
   if (!d) d = pickOfTier(rng, focus === 'arcane' ? 'magic' : 'gun', tier, gearFilter);
@@ -205,8 +238,8 @@ export function setHealDropMul(n) { healDropMul = n >= 0 ? n : 1; }
 
 function consumableItem(rng, quality) {
   const w = {
-    c_bandage: 25, c_cell_s: 22, c_flare: 10, c_mana: 10, c_stim: 8, c_frag: 8, c_antidote: 8,
-    c_medkit: 6 + quality * 4, c_cell_l: 3 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 1 : 0,
+    c_bandage: 25, c_flare: 12, c_mana: 12, c_stim: 8, c_frag: 8, c_antidote: 8,
+    c_medkit: 6 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 1 : 0,
     c_stun: 2, c_incendiary: quality >= 1 ? 2 : 0, c_mana_flask: quality >= 1 ? 2 : 0,
   };
   if (healDropMul < 1) {
@@ -308,6 +341,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     maybeKey(rng, items, 0.012, 'key_arcane');
     maybeDroneParts(rng, items, 0.02);
     maybeBlueprint(rng, items, 0.05, 'epic', unlockedBlueprints);
+    maybeGem(rng, items, 0.08, q);
   } else if (k === 'breach') {
     let geared = false;
     const n = rng.int(2, 3);
@@ -326,6 +360,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     if (rng.chance(0.001) && itemExists('mat_titan')) push(safeMake('mat_titan'));
     maybeBlueprint(rng, items, 0.06, 'epic', unlockedBlueprints);
     maybeBlueprint(rng, items, 0.03, 'legendary', unlockedBlueprints);
+    maybeGem(rng, items, 0.18, 2);
   } else if (k === 'vault') {
     push(gearItem(rng, { curve: TIER_CURVES.vault, biome, luck }));
     const extra = rng.int(2, 3);
@@ -342,6 +377,11 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
     if (rng.chance(0.08) && itemExists('mat_relic')) push(safeMake('mat_relic'));
     maybeBlueprint(rng, items, 0.14, 'epic', unlockedBlueprints);
     maybeBlueprint(rng, items, 0.15, 'legendary', unlockedBlueprints);
+    maybeGem(rng, items, 0.40, 3);
+    if (rng.chance(0.12)) {
+      const pw = safeMake(`armor_phaseweave_${rng.pick(ARMOR_SLOTS)}`);
+      if (pw) items.push(pw);
+    }
   } else if (k === 'weapon') {
     push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
     if (rng.chance(0.5)) push(gearItem(rng, { curve: TIER_CURVES.weapon, biome, luck, focus: 'weapon' }));
@@ -396,7 +436,7 @@ function isElite(type) {
 }
 
 const ELITE_GEAR_CURVE = [0, 55, 32, 11, 2, 0];
-const ELITE_REWARD_TYPES = new Set(['gun', 'magic', 'mod', 'rune', 'kit', 'shield', 'material']);
+const ELITE_REWARD_TYPES = new Set(['gun', 'magic', 'mod', 'rune', 'kit', 'armor', 'gem', 'material']);
 
 function eliteUncommonPlusDrop(rng, biome, luck, materialsMul) {
   if (rng.chance(0.5)) {
@@ -479,6 +519,11 @@ export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null }
   maybeDroneParts(rng, items, 0.20);
   maybeBlueprint(rng, items, 0.35, 'epic', unlockedBlueprints);
   maybeBlueprint(rng, items, 0.35, 'legendary', unlockedBlueprints);
+  maybeGem(rng, items, 0.55, 3);
+  if (rng.chance(0.22)) {
+    const pw = safeMake(`armor_phaseweave_${rng.pick(ARMOR_SLOTS)}`);
+    if (pw) items.push(pw);
+  }
   return { items: items.filter(Boolean), credits: rng.int(300, 600) };
 }
 
@@ -508,7 +553,7 @@ const OFFERING_ODDS_KEY = {
   Top: 'oddsTop',
 };
 
-const OFFERING_GEAR_TYPES = ['gun', 'magic', 'mod', 'rune', 'kit', 'shield'];
+const OFFERING_GEAR_TYPES = ['gun', 'magic', 'mod', 'rune', 'kit', 'armor', 'gem'];
 
 export function rollOfferingReward(rng, sellValue) {
   const band = offeringQualityBand(sellValue);
@@ -540,6 +585,10 @@ export function rollOfferingReward(rng, sellValue) {
   }
   if (!cands.length) return { item: gearItem(rng, { curve: TIER_CURVES.big, biome: { id: 'tombs' } }), band, tier };
   const d = rng.pick(cands);
+  if (d.type === 'armor') {
+    const item = armorLootItem(rng, { curve: TIER_CURVES.big, biome: { id: 'tombs' } });
+    return { item, band, tier: item && ITEMS[item.id]?.tier };
+  }
   const item = safeMake(d.id, 1);
   attachMods(rng, item, d);
   return { item, band, tier };

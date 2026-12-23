@@ -131,14 +131,15 @@ check('loadouts: Free + 6 archetypes × 5 + 2 Special = 33', () => {
   assert.equal(ITEMS.kit_archmage.tier, 'special');
 });
 
-check('shields: 5 families, 12 total, shieldTier 1..6', () => {
-  assert.equal(shields.length, 12, `shields=${shields.length}`);
-  const tiers = new Set(shields.map((s) => s.shieldTier));
-  for (const t of [1, 2, 3, 4, 5, 6]) assert.ok(tiers.has(t), `missing shieldTier ${t}`);
+check('armor: 51 pieces + 18 gems; shields removed', () => {
+  assert.equal(shields.length, 0, `shields=${shields.length}`);
+  assert.equal(ofType('armor').length, 51, `armor=${ofType('armor').length}`);
+  assert.equal(ofType('gem').length, 18, `gems=${ofType('gem').length}`);
+  assert.ok(!ITEMS.c_cell_s && !ITEMS.c_cell_l, 'shield cells removed');
 });
 
-check('14 consumables + Spike Trap; removed tools gone', () => {
-  assert.equal(consumables.length, 14, `consumables=${consumables.length}`);
+check('12 consumables + Spike Trap; removed tools gone', () => {
+  assert.equal(consumables.length, 12, `consumables=${consumables.length}`);
   assert.ok(ITEMS.tool_trap, 'Spike Trap');
   assert.equal(ITEMS.tool_trap.charges, 3);
   for (const id of ['tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope']) {
@@ -196,7 +197,9 @@ check('24 materials with exact stack sizes and credit values', () => {
 });
 
 function droneFamilyKey(d) {
-  return String(d.name || d.id).replace(/\s+II$/i, '').replace(/_(\d+)$/, '');
+  const name = String(d.name || d.id).replace(/\s+II$/i, '').replace(/_(\d+)$/, '');
+  // Armor pass renamed Capacitor Bank II → Servo Matrix; still one Bulwark family.
+  return name === 'Servo Matrix' ? 'Reinforced Chassis' : name;
 }
 
 check('drones: 2 chassis + 6 modules + 8 attach families + 9 mod-attach families', () => {

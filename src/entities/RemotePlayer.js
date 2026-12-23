@@ -20,6 +20,12 @@ export class RemotePlayer {
     this.hpMax = 100;
     this.shield = 0;
     this.shieldMax = 0;
+    this.def = 0;
+    this.dr = 0;
+    this.dh = 0;
+    this.dv = 0;
+    this.db = 0;
+    this.set = null;
     this.downed = false;
     this.dead = false;
     this.extracted = false;
@@ -49,8 +55,14 @@ export class RemotePlayer {
     this.moving = !!m.m;
     this.hp = m.hp;
     this.hpMax = m.hm;
-    this.shield = m.sh;
-    this.shieldMax = m.sm;
+    this.def = m.def || 0;
+    this.dr = m.dr || 0;
+    this.dh = m.dh || 0;
+    this.dv = m.dv || 0;
+    this.db = m.db || 0;
+    this.set = m.set || null;
+    this.shield = 0;
+    this.shieldMax = 0;
     this.downed = !!m.dn;
     // Dead / extracted are sticky once set (no mid-raid respawn outside training).
     if (m.ex) this.extracted = true;

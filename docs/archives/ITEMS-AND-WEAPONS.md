@@ -1,21 +1,23 @@
 # Items & Weapons Reference
 
-Archive generated from live data in `src/data/items.js` and `src/data/recipes.js` (main / Phase 4).
+Archive generated from live data in `src/data/items.js`, `src/data/armor.js`, and `src/data/recipes.js` (Armor System Rework).
 
-- **Total items:** 364
-- **Total recipes:** 244 (153 unlocked by default, **91** Blueprint-gated)
+- **Total items:** 443
+- **Total recipes:** 297 (182 unlocked by default, **115** Blueprint-gated)
 
 ## Counts by type
 
 | Type | Count |
 |---|---:|
 | `ammo` | 6 |
-| `blueprint` | 91 |
-| `consumable` | 14 |
+| `armor` | 51 |
+| `blueprint` | 115 |
+| `consumable` | 12 |
 | `drone` | 2 |
 | `drone_attach` | 13 |
 | `drone_mod_attach` | 16 |
 | `drone_module` | 6 |
+| `gem` | 18 |
 | `gun` | 16 |
 | `key` | 6 |
 | `kit` | 33 |
@@ -25,19 +27,18 @@ Archive generated from live data in `src/data/items.js` and `src/data/recipes.js
 | `melee` | 1 |
 | `mod` | 66 |
 | `rune` | 38 |
-| `shield` | 12 |
 | `tool` | 1 |
 
 ## Counts by tier
 
 | Tier | Count |
 |---|---:|
-| Common | 41 |
-| Uncommon | 57 |
-| Rare | 64 |
-| Epic | 125 |
-| Legendary | 63 |
-| Special | 14 |
+| Common | 42 |
+| Uncommon | 71 |
+| Rare | 78 |
+| Epic | 165 |
+| Legendary | 71 |
+| Special | 16 |
 
 ## Weapons — Guns (16)
 
@@ -213,9 +214,11 @@ Total: **38** (core / tradeoff / chase).
 
 Total: **33**.
 
-| ID | Name | Tier | Type | Slots | Weight cap | Quick-use | Safe | Max shield | Bonus | Value |
+Shield-tier gating removed — any Loadout can equip any armor class. Legacy “Max shield” column below is unused.
+
+| ID | Name | Tier | Type | Slots | Weight cap | Quick-use | Safe | (legacy) | Bonus | Value |
 |---|---|---|---|---:|---:|---:|---:|---:|---|---:|
-| `kit_basic` | Free Loadout | Common | basic | 6 | 12 | 3 | 0 | 1 | — | 0 |
+| `kit_basic` | Free Loadout | Common | basic | 6 | 12 | 3 | 0 | — | — | 0 |
 | `kit_shadow_0` | Common Shadow Loadout | Common | shadow | 8 | 16 | 4 | 1 | 1 | {"noise":-0.1} | 468 |
 | `kit_shadow_1` | Uncommon Shadow Loadout | Uncommon | shadow | 10 | 21 | 4 | 1 | 2 | {"noise":-0.16} | 1332 |
 | `kit_shadow_2` | Rare Shadow Loadout | Rare | shadow | 12 | 26 | 5 | 1 | 3 | {"noise":-0.22} | 3492 |
@@ -249,36 +252,45 @@ Total: **33**.
 | `kit_phantom` | Phantom Loadout | Special | phantom; **dropOnly** | 18 | 40 | 7 | 3 | 6 | {"noise":-0.5,"speed":0.12} | 26298 |
 | `kit_archmage` | Archmage Loadout | Special | archmage; **dropOnly** | 18 | 40 | 7 | 3 | 6 | {"mana":60,"manaRegen":0.5,"spellCd":-0.08} | 26298 |
 
-## Shields
+## Armor (51 pieces / 17 sets)
 
-Total: **12**.
+Helmet + Vest + Boots. Damage reduction `DR = DEF / (DEF + 100)`. Durability wears in raids (0 = no DEF/stats/gems; Stash repair only). Sockets by rarity: Common/Uncommon 0, Rare 1, Epic/Legendary/Special 2. Free Loadout equips the Scrap 3-piece set. Source: `src/data/armor.js`.
 
-| ID | Name | Tier | Family | Capacity | Desc | Value |
-|---|---|---|---|---:|---|---:|
-| `shield_core_0` | Scrap Core Shield | Common | core | 20 | 20 shield HP · no regen (refill with shield cells). | 324 |
-| `shield_core_1` | Riveted Core Shield | Uncommon | core | 35 | 35 shield HP · no regen (refill with shield cells). | 981 |
-| `shield_core_2` | Hardened Core Shield | Rare | core | 55 | 55 shield HP · no regen (refill with shield cells). | 3366 |
-| `shield_core_3` | Warded Core Shield | Epic | core | 75 | 75 shield HP · no regen (refill with shield cells). | 6831 |
-| `shield_core_4` | Aegis Core Shield | Legendary | core | 100 | 100 shield HP · no regen (refill with shield cells). | 14751 |
-| `shield_regen_0` | Regen Shield | Rare | regen | 35 | 35 shield HP · recharges 5/s after 6s out of combat. | 3015 |
-| `shield_regen_1` | Epic Regen Shield | Epic | regen | 50 | 50 shield HP · recharges 8/s after 6s out of combat. | 6480 |
-| `shield_reactive_0` | Reactive Shield | Rare | reactive | 45 | 45 shield HP · breaks with a 55px knockback shockwave. | 2646 |
-| `shield_reactive_1` | Epic Reactive Shield | Epic | reactive | 65 | 65 shield HP · breaks with a 75px knockback shockwave. | 5742 |
-| `shield_aegis_0` | Aegis Plate | Epic | aegis | 85 | 85 shield HP · -8% move · 10% less damage while up. | 5445 |
-| `shield_aegis_1` | Legendary Aegis Plate | Legendary | aegis | 115 | 115 shield HP · -8% move · 15% less damage while up. | 16785 |
-| `shield_phase` | Phase Barrier | Special | phase; **dropOnly** | 95 | 95 shield HP · on break: 0.75s invuln + 20% move for 1.5s (45s cd). | 25178 |
+### Sets & 3-piece bonuses
+
+| Set | Class | Rarity | 3-piece bonus |
+|---|---|---|---|
+| Scrap | Starter | Common | +4 DEF |
+| Ironclad | Tank | Uncommon | +6 DEF, +5 max HP, +10% knockback resistance |
+| Pathfinder | Ranger | Uncommon | +5% weapon damage, +3% crit chance |
+| Scavenger | Engineer | Uncommon | Drone +10% damage, −10% container open time |
+| Ravager | Berserker | Rare | +8% weapon damage, +3% lifesteal |
+| Arcanist | Mage | Rare | +12% spell damage, +15 max mana, +4% CDR |
+| Field Medic | Healer | Rare | +10% Healing Power, +10% revive speed |
+| Shadowstep | Assassin | Rare | +10% crit damage, +4% move speed |
+| Juggernaut | Tank | Epic | +10 DEF, +10 max HP, +25% knockback resistance |
+| Bloodforged | Berserker | Epic | Bloodrage (+1% weapon dmg / 4% missing HP, max +20%) +5% lifesteal |
+| Nightblade | Assassin | Epic | Shadow Strike (post-dodge guaranteed crit) +6% move |
+| Lifebinder | Healer | Epic | Mending Pulse (heal/revive AoE 15% max HP / 4s) |
+| Deadeye | Ranger | Epic | Marksman's Range (+15% weapon dmg vs >220px) |
+| Artificer | Engineer | Epic | Drone Overclock (+20% dmg/HP, −15% module CD, −15% open time) |
+| Titan | Tank | Legendary | +15% armor DEF, +15 max HP, knockback/stagger immune |
+| Archmage | Mage | Legendary | Arcane Echo (every 4th spell echoed 50%, 25% mana refund) |
+| Phase-Weave | Assassin | Special | Phase Step (0.6s invuln +20% move on break/<30% HP, 45s CD) |
+
+### Gemstones (18)
+
+6 types × 3 tiers (Flawed Uncommon / Fine Rare / Perfect Epic): Ruby, Sapphire, Amethyst, Onyx, Emerald, Topaz. Socketable in Stash only; craftable/upgradeable at Workbench from Rune Stone + materials.
 
 ## Consumables & throwables
 
-Total: **14**.
+Total: **12** (Shield Cells removed).
 
 | ID | Name | Tier | Desc | Value |
 |---|---|---|---|---:|
 | `c_bandage` | Bandage | Common | Heals 30 HP over 4s. | 45 |
 | `c_medkit` | Medkit | Uncommon | Heals 100 HP (1.5s use). | 459 |
 | `c_heartbloom` | Heartbloom | Legendary | Heals 4 HP/s for 60s (240 HP total). | 5868 |
-| `c_cell_s` | Shield Cell | Common | Refills 35 shield (1.2s use). | 266 |
-| `c_cell_l` | Heavy Shield Cell | Rare | Refills 100 shield (2s use). | 1935 |
 | `c_mana` | Mana Vial | Uncommon | Restores 50 mana. | 149 |
 | `c_mana_g` | Greater Mana Flask | Epic | Restores 110 mana · +30% mana regen for 10s. | 1854 |
 | `c_stim` | Stim Shot | Uncommon | Full stamina · +20% move speed for 5s. | 243 |
@@ -304,7 +316,7 @@ Total: **14**.
 |---|---|---|---|---:|
 | `drone_mod_turret` | Turret Module | Rare | Auto-fires using Rifle Rounds in its ammo slot. | 5760 |
 | `drone_mod_medic` | Medic Module | Epic | Heal pulses from loaded healing items; fill bar caps at 150 HP. | 5328 |
-| `drone_mod_shield` | Shield Relay Module | Epic | Restores shield from loaded shield cells; fill bar shows pool. | 5940 |
+| `drone_mod_shield` | Drone Bulwark Module | Epic | While the drone is active, owner gains +20 DEF. | 5940 |
 | `drone_mod_scout` | Scout Module | Legendary | Removes fog of war; highlights nearby enemies and loot. | 11565 |
 | `drone_mod_collector` | Collector Module | Rare | Auto-picks ground loot into 4 Drone storage slots. | 4185 |
 | `drone_mod_zapper` | Arc Zapper Module | Legendary | Zaps nearest enemy for 45 dmg + brief slow/mini-stun; costs 20 player mana. | 18090 |
@@ -321,8 +333,8 @@ Total: **14**.
 | `drone_att_stealth_1` | Stealth Rotors II | Epic | -75% enemy aggro on Drone | 7785 |
 | `drone_att_nano_0` | Nano-Repair Frame | Epic | Regen 2 HP/s after 8s OOC | 4356 |
 | `drone_att_nano_1` | Nano-Repair Frame II | Legendary | Regen 4 HP/s after 8s OOC | 12186 |
-| `drone_att_shield_0` | Drone Shield Plating | Epic | 30 HP energy shield | 5085 |
-| `drone_att_shield_1` | Drone Shield Plating II | Legendary | 60 HP energy shield | 15570 |
+| `drone_att_shield_0` | Drone Armor Plating | Epic | Drone gains 40 DEF (28.6% DR) | 5085 |
+| `drone_att_shield_1` | Drone Armor Plating II | Legendary | Drone gains 80 DEF (44.4% DR) | 15570 |
 | `drone_att_decoy` | Decoy Beacon | Epic | Draws nearby enemy aggro onto the Drone | 4644 |
 | `drone_att_recall` | Emergency Recall | Epic | Auto-despawns at 1 HP once per raid | 6480 |
 | `drone_att_sd` | Self-Destruct Core | Legendary | On death: 80 dmg + stun in 70px | 8118 |
@@ -341,8 +353,8 @@ Total: **14**.
 | `drone_matt_hopper_1` | Ammo Hopper II | Epic | +100% Turret ammo capacity | 5184 |
 | `drone_matt_bio_0` | Bio-Efficiency Core | Epic | +20% heal value | 3906 |
 | `drone_matt_bio_1` | Bio-Efficiency Core II | Legendary | +40% heal value | 12492 |
-| `drone_matt_cap_0` | Capacitor Bank | Epic | +20% shield value | 4635 |
-| `drone_matt_cap_1` | Capacitor Bank II | Legendary | +40% shield value | 15390 |
+| `drone_matt_cap_0` | Reinforced Chassis | Epic | +25% drone DEF, +10% drone max HP | 4635 |
+| `drone_matt_cap_1` | Servo Matrix | Legendary | +50% drone DEF, +20% drone max HP | 15390 |
 | `drone_matt_tracker` | Threat Tracker | Legendary | Highlights enemies/loot through walls at wider range | 12240 |
 | `drone_matt_chain` | Arc Chain Coil | Legendary | Zap chains +1 · -20% mana cost | 13455 |
 | `drone_matt_cargo_0` | Expanded Cargo Bay | Rare | +2 Drone storage slots | 1485 |
@@ -365,7 +377,7 @@ Total: **14**.
 |---|---|---|---|---:|
 | `key_supply` | Supply Locker Key | Uncommon | **dropOnly**; Opens locked supply locker rooms (consumables, ammo, materials). | 600 |
 | `key_hatch` | Hatch Key | Rare | Opens an escape hatch for 30 seconds; anyone can extract while open. Consumed on use. | 2650 |
-| `key_armory` | Armory Key | Rare | **dropOnly**; Opens unique Armory rooms (guns, attachments, shields, loadouts). | 3500 |
+| `key_armory` | Armory Key | Rare | **dropOnly**; Opens unique Armory rooms (guns, attachments, armor, loadouts). | 3500 |
 | `key_arcane` | Arcane Seal Key | Rare | **dropOnly**; Opens unique Arcane Shrine rooms (spells, runes, mana flasks). | 3500 |
 | `key_boss` | Boss Key | Epic | **dropOnly**; Opens that map's main Vault room. Map-specific (Drill Colossus / Rootmother / Tomb Lich). | 6500 |
 | `key_master` | Master Skeleton Key | Legendary | **dropOnly**; uses 3; Opens any locked door, cache, or hatch. 3 uses. | 14000 |
@@ -424,16 +436,16 @@ Common materials (6) and Heart Seed (`quest_heart_seed`) have no crafting recipe
 | Category | Count |
 |---|---:|
 | Ammo | 6 |
+| Armor | 66 |
 | Attachments | 62 |
 | Drones | 37 |
 | Keys | 1 |
 | Loadouts | 30 |
 | Materials | 17 |
 | Runes | 36 |
-| Shields | 11 |
-| Supplies | 9 |
+| Supplies | 7 |
 | Throwables | 5 |
 | Tools | 1 |
 | Weapons | 29 |
 
-**Blueprint-gated:** 91 (60 Epic gear + 29 Legendary gear + 2 Legendary materials `mat_titan` / `mat_relic`).
+**Blueprint-gated:** 115 (Epic/Legendary gear including class armor + 2 Legendary materials `mat_titan` / `mat_relic`).

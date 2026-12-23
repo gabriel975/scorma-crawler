@@ -212,9 +212,9 @@ function legendaryPeers(special) {
   if (special.type === 'kit') {
     return all.filter((d) => d.id !== 'kit_basic');
   }
-  if (special.type === 'shield') {
-    const core = all.filter((d) => /core|aegis/i.test(d.name) || String(d.id).includes('core') || String(d.id).includes('aegis'));
-    return core.length ? core : all;
+  if (special.type === 'armor') {
+    const best = all.reduce((m, d) => Math.max(m, Number(d.value) || 0), 0);
+    return best > 0 ? [{ value: best }] : all;
   }
   return all;
 }

@@ -230,18 +230,11 @@ console.log('Keyed room door reachability from spawn');
   ok(bad === 0, `100% keyed door outside reachability (bad=${bad}${failures.length ? ` eg ${failures.join(', ')}` : ''})`);
 }
 
-console.log('Shield equip cap + tooltips');
+console.log('Armor slots + drone tooltip');
 {
-  const rareKit = makeItem('kit_shadow_2');
-  const inv = new Inventory({ kit: rareKit });
-  const epicShield = makeItem('shield_core_3');
-  ok(ITEMS[epicShield.id].shieldTier > ITEMS[rareKit.id].maxShieldTier, 'Epic shield above Rare Loadout cap');
-  const lines = statLines(makeItem('kit_phantom'));
-  const maxShield = lines.find((l) => l[0] === 'Max shield');
-  ok(maxShield && maxShield[1] !== 'undefined' && /Special/i.test(maxShield[1]), `Special Loadout max shield = ${maxShield?.[1]}`);
-  const phase = statLines(makeItem('shield_phase'));
-  const req = phase.find((l) => /Requires/i.test(l[0]));
-  ok(req && /Loadout/i.test(req[0]) && !/undefined/i.test(req[1]), `Phase Barrier requires ${req?.[0]}=${req?.[1]}`);
+  const inv = new Inventory({ kit: makeItem('kit_shadow_2') });
+  ok(inv.eq.helmet == null && inv.eq.vest == null && inv.eq.boots == null, 'armor slots start empty');
+  ok(ITEMS.armor_scrap_vest?.type === 'armor', 'scrap vest is armor');
   ok(typeName(ITEMS.drone_mod_turret).includes('module'), 'drone_module typeName');
 }
 

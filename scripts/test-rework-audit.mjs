@@ -100,11 +100,13 @@ check('loadouts: Free + 6×5 + 2 Special = 33', () => {
   assert.equal(kits.length, 33, `kits=${kits.length}`);
   assert.ok(ITEMS.kit_phantom && ITEMS.kit_archmage);
 });
-check('shields: 5 families (12 total)', () => {
-  assert.equal(shields.length, 12, `shields=${shields.length}`);
+check('armor: 51 pieces + 18 gems; shields removed', () => {
+  assert.equal(shields.length, 0, `shields=${shields.length}`);
+  assert.equal(allItemsOfType('armor').length, 51);
+  assert.equal(allItemsOfType('gem').length, 18);
 });
-check('14 consumables + Spike Trap; removed tools gone', () => {
-  assert.equal(consumables.length, 14, `consumables=${consumables.length}`);
+check('12 consumables + Spike Trap; removed tools gone', () => {
+  assert.equal(consumables.length, 12, `consumables=${consumables.length}`);
   assert.ok(ITEMS.tool_trap, 'Spike Trap');
   for (const id of ['tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope']) {
     assert.ok(!ITEMS[id], `removed ${id} still present`);
@@ -230,7 +232,7 @@ check('Free Loadout capacity', () => {
   assert.equal(k.weightCap, 12);
   assert.equal(k.quickUse, 3);
   assert.equal(k.safeSlots, 0);
-  assert.equal(k.maxShieldTier, 1);
+  assert.equal(k.maxShieldTier, undefined);
 });
 check('tiered loadout base capacity C→L', () => {
   const slots = [8, 10, 12, 14, 16];
@@ -243,7 +245,7 @@ check('tiered loadout base capacity C→L', () => {
     assert.equal(k.weightCap, wt[i], `shadow_${i} wt`);
     assert.equal(k.quickUse, quick[i]);
     assert.equal(k.safeSlots, safe[i]);
-    assert.equal(k.maxShieldTier, i + 1);
+    assert.equal(k.maxShieldTier, undefined);
   }
 });
 check('Special loadouts capacity', () => {
@@ -253,20 +255,18 @@ check('Special loadouts capacity', () => {
     assert.equal(k.weightCap, 40);
     assert.equal(k.quickUse, 7);
     assert.equal(k.safeSlots, 3);
-    assert.equal(k.maxShieldTier, 6);
+    assert.equal(k.maxShieldTier, undefined);
   }
 });
 check('UI rename Loadout slot', () => {
   assert.equal(SLOT_NAMES.kit, 'Loadout');
   assert.ok(SAFE_SLOTS.includes('safe3'));
 });
-check('shield rarity cap enforced', () => {
-  const inv = new Inventory({ kit: makeItem('kit_shadow_2') }); // Rare → maxShieldTier 3
-  assert.equal(inv.kitDef().maxShieldTier, 3);
-  const rareShield = shields.find((s) => s.tier === 'rare');
-  const epicShield = shields.find((s) => s.tier === 'epic');
-  assert.ok(rareShield.shieldTier <= 3);
-  assert.ok(epicShield.shieldTier > 3);
+check('any loadout can wear any armor class', () => {
+  const inv = new Inventory({ kit: makeItem('kit_shadow_2') });
+  assert.equal(inv.kitDef().maxShieldTier, undefined);
+  assert.ok(ITEMS.armor_titan_vest);
+  assert.ok(ITEMS.armor_phaseweave_vest);
 });
 
 // ------------------------------------------------------------ Recipes
@@ -316,7 +316,7 @@ check('craftable sell value ≈ 0.9× material chain (never above)', () => {
   assert.ok(checked >= 40, `only checked ${checked} craftables`);
 });
 check('trader buy ≈ 1.5× base', () => {
-  const samples = ['ammo_light', 'c_bandage', 'gun_scrap_smg', 'kit_shadow_0', 'shield_core_0'];
+  const samples = ['ammo_light', 'c_bandage', 'gun_scrap_smg', 'kit_shadow_0', 'armor_scrap_vest'];
   for (const id of samples) {
     const d = ITEMS[id];
     if (!d) continue;

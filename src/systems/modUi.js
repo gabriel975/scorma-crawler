@@ -244,7 +244,7 @@ export function ensureWeaponArrays(item) {
     item.collector = item.collector || [];
     if (item.turretAmmo == null) item.turretAmmo = 0;
     if (item.medicFill == null) item.medicFill = 0;
-    if (item.shieldFill == null) item.shieldFill = 0;
+    if (item.shieldFill != null) delete item.shieldFill;
   }
   if (d.type === 'drone_module') {
     const n = d.modAttachSlots || 2;
@@ -264,7 +264,15 @@ export function droneMaxHp(item) {
     const eff = ITEMS[id]?.eff?.hp;
     if (eff) hull = Math.max(hull, eff);
   }
-  return Math.round(base * (1 + hull));
+  let chassis = 0;
+  for (const pair of item.moduleAtts || []) {
+    for (const id of pair || []) {
+      if (!id || !String(id).startsWith('drone_matt_cap')) continue;
+      const eff = ITEMS[id]?.eff?.hpMul;
+      if (typeof eff === 'number') chassis += eff;
+    }
+  }
+  return Math.round(base * (1 + hull) * (1 + chassis));
 }
 
 export function droneTurretAmmoCap(item) {

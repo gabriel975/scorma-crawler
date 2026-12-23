@@ -8,6 +8,9 @@ import { RULES } from '../data/rules.js';
 import { iconUrl } from '../gen/textures.js';
 import { abilityHudSlots } from '../systems/abilities.js';
 import { mutatorById } from '../data/raidModifiers.js';
+import {
+  entityDefNumber, formatDefDr, readArmorHud, readMateArmor, ARMOR_SLOTS,
+} from './armorUi.js';
 
 export class Hud {
   constructor(scene) {
@@ -25,10 +28,13 @@ export class Hud {
     this.droneEl = h('div.hud-drone', { style: { display: 'none' } });
     this.weightEl = h('div.weight');
     this.hpBar = bar('hp');
-    this.shieldBar = bar('shield thin');
+    this.defBadge = h('div.hud-def', 'DEF 0 · 0% DR');
+    this.armorIcons = h('div.hud-armor-icons');
+    this.setNameEl = h('div.hud-set', '');
+    this.armorHud = h('div.hud-armor', this.defBadge, this.armorIcons, this.setNameEl);
     this.stamBar = bar('stam thin');
     this.manaBar = bar('mana thin');
-    root.appendChild(h('div.hud-bl', this.droneEl, this.weightEl, this.hpBar.el, this.shieldBar.el, this.stamBar.el, this.manaBar.el));
+    root.appendChild(h('div.hud-bl', this.droneEl, this.weightEl, this.hpBar.el, this.armorHud, this.stamBar.el, this.manaBar.el));
 
     // bottom-right: weapon row, then crowbar + quick-use grouped together (stays on-screen)
     this.weaponBox = h('div.weapon-box.primary');
@@ -79,16 +85,15 @@ export class Hud {
     }, 'CORE EXPOSED!');
     this.bossHeader = h('div.boss-header', {
       style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' },
-    }, this.bossName, this.bossPhaseBadge, this.bossCoreTag);
-    this.bossShieldFill = h('div.fill', {
-      style: { position: 'absolute', inset: '0', background: 'linear-gradient(#7fd0ff, #2a6e9e)', transition: 'width 0.1s linear' },
-    });
-    this.bossShieldBar = h('div.boss-shieldbar', {
+    }, this.bossName, this.bossPhaseBadge, this.bossCoreTag, this.bossDefTag);
+    this.bossDefTag = h('span.boss-def', {
       style: {
-        display: 'none', width: '360px', height: '5px', background: '#0b0a0e',
-        boxShadow: '0 0 0 1px #000, 0 0 0 2px #3b7ea1', position: 'relative', margin: '3px auto 0',
+        fontSize: '10px', fontWeight: 'bold', letterSpacing: '1px',
+        padding: '1px 6px', background: 'rgba(11,10,14,0.9)',
+        border: '1px solid #9fa7b3', color: '#d8e0e8',
+        textShadow: '1px 1px 0 #000',
       },
-    }, this.bossShieldFill);
+    }, '');
     this.bossFill = h('div.fill');
     const notch65 = h('div.boss-notch', {
       style: {
@@ -104,7 +109,7 @@ export class Hud {
         pointerEvents: 'none', zIndex: '2',
       },
     });
-    this.bossWrap.append(this.bossHeader, this.bossShieldBar, h('div.bossbar', this.bossFill, notch65, notch30));
+    this.bossWrap.append(this.bossHeader, h('div.bossbar', this.bossFill, notch65, notch30));
     this.hudTop = h('div.hud-top', this.timerEl, this.bossWrap);
     root.appendChild(this.hudTop);
 
@@ -150,7 +155,7 @@ export class Hud {
   update(p, raid) {
     const s = p.stats;
     this.hpBar.set(p.hp / s.hp, `HP ${Math.ceil(p.hp)}/${s.hp}`);
-    this.shieldBar.set(p.shieldMax ? p.shield / p.shieldMax : 0, p.shieldMax ? `SHIELD ${Math.ceil(p.shield)}/${p.shieldMax}` : 'NO SHIELD');
+    this.renderArmorHud(p);
     this.stamBar.set(p.stamina / s.stamina, '');
     this.manaBar.set(p.mana / s.mana, `MANA ${Math.floor(p.mana)}`);
     this.hurt.style.boxShadow = `inset 0 0 160px rgba(220,40,40,${Math.min(0.9, p.hurtFlash * 1.2 + (p.hp < s.hp * 0.3 ? 0.25 + Math.sin(raid.time_ * 6) * 0.1 : 0))})`;
@@ -232,11 +237,12 @@ export class Hud {
         clear(this.droneEl);
         const mods = (dr.item?.modules || []).filter(Boolean);
         const parts = [`HP ${Math.ceil(dr.hp)}/${dr.maxHp}`];
-        if (dr.shieldMax > 0) parts.push(`SH ${Math.ceil(dr.shield)}/${dr.shieldMax}`);
+        const droneDef = entityDefNumber(dr);
+        if (droneDef > 0) parts.push(formatDefDr(droneDef));
         for (const id of mods) {
           if (id === 'drone_mod_turret') parts.push(`Turret ${dr.item?.turretAmmo ?? 0}`);
           else if (id === 'drone_mod_collector') parts.push(`Loot ${(dr.item?.collector || []).length}`);
-          else if (id === 'drone_mod_shield') parts.push(dr.shieldCd > 0 ? `Relay ${Math.ceil(dr.shieldCd)}s` : 'Relay OK');
+          else if (id === 'drone_mod_shield') parts.push(ITEMS[id]?.name?.replace(' Module', '') || 'Bulwark');
           else parts.push(ITEMS[id]?.name?.replace(' Module', '') || id);
         }
         this.droneEl.textContent = `DRONE · ${parts.join(' · ')}`;
@@ -272,11 +278,31 @@ export class Hud {
     clear(this.squad);
     for (const o of raid.remotePlayers()) {
       const col = TEAM_COLORS[(o.team || 1) - 1];
+      const armor = readMateArmor(o);
       this.squad.appendChild(h('div.mate', { style: { borderLeft: `3px solid ${col}` } },
         h('span', o.name), h('span.muted', o.team === p.team ? '' : ' (rival)'), o.downed ? h('span.red', ' DOWNED') : o.dead ? h('span.muted', ' dead') : o.extracted ? h('span.green', ' extracted') : '',
         h('div.mbar', { style: { width: `${Math.max(0, o.hp / Math.max(1, o.hpMax || 100)) * 100}%` } }),
-        h('div.msh', { style: { width: `${o.shieldMax ? (o.shield / o.shieldMax) * 100 : 0}%` } })));
+        h('div.mdef', `${armor.label} · ${armor.condition}`)));
     }
+  }
+
+  renderArmorHud(p) {
+    const hud = readArmorHud(p);
+    this.defBadge.textContent = hud.label;
+    clear(this.armorIcons);
+    for (const piece of hud.pieces) {
+      const cell = h('div.armor-ico' + (piece.broken ? '.broken' : '') + (piece.empty ? '.empty' : ''));
+      if (!piece.empty) {
+        cell.appendChild(h('img', { src: iconUrl(piece.icon, 2), alt: piece.name }));
+        cell.appendChild(h('div.dur-bar', h('div.fill', { style: { width: `${Math.round(piece.ratio * 100)}%` } })));
+        if (piece.broken) cell.appendChild(h('span.broken-tag', 'Broken'));
+      } else {
+        cell.appendChild(h('span.muted', ARMOR_SLOTS.includes(piece.slot) ? piece.slot[0].toUpperCase() : '·'));
+      }
+      this.armorIcons.appendChild(cell);
+    }
+    this.setNameEl.textContent = hud.setName ? `Set: ${hud.setName}` : '';
+    this.setNameEl.style.display = hud.setName ? '' : 'none';
   }
 
   updateBoss(boss, visible) {
@@ -294,12 +320,10 @@ export class Hud {
     this.bossCoreTag.style.display = boss.coreExposed ? '' : 'none';
     const maxHp = Math.max(1, boss.maxHp || 1);
     this.bossFill.style.width = `${Math.max(0, Math.min(100, (boss.hp / maxHp) * 100))}%`;
-    const maxShield = boss.maxShield || 0;
-    if (maxShield > 0) {
-      this.bossShieldBar.style.display = '';
-      this.bossShieldFill.style.width = `${Math.max(0, Math.min(100, ((boss.shield || 0) / maxShield) * 100))}%`;
-    } else {
-      this.bossShieldBar.style.display = 'none';
+    const bossDef = entityDefNumber(boss);
+    if (this.bossDefTag) {
+      this.bossDefTag.textContent = formatDefDr(bossDef);
+      this.bossDefTag.style.display = '';
     }
   }
 
