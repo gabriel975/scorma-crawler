@@ -353,8 +353,9 @@ export class RaidInventory {
     inv.ensureBagSlots();
     const main = h('div.inv-main', { 'data-scroll': 'raid-inv' });
     const side = h('div.inv-side', { 'data-scroll': 'raid-inv-side' });
+    // Field Craft sits in the same overlay row, immediately beside Inventory.
     const craftPanel = h('div.inv-side.inv-craft', { 'data-scroll': 'raid-craft' });
-    this.el.append(main, side, craftPanel);
+    this.el.append(main, craftPanel, side);
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     main.appendChild(h('h2', 'Inventory'));
@@ -564,8 +565,7 @@ export class RaidInventory {
   }
 
   renderFieldCraft(parent, inv) {
-    const panel = h('div.field-craft.mt');
-    panel.style.cssText = 'overflow-y:auto;flex:1;min-height:0;';
+    const panel = h('div.field-craft');
     panel.appendChild(h('div.tiny.muted', 'Field recipes cost more / yield less than stash crafting. Uses bag & safe pocket items.'));
     for (const r of FIELD_RECIPES) {
       const out = ITEMS[r.out.id];

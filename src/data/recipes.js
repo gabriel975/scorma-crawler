@@ -323,4 +323,6 @@ export const FIELD_RECIPES = [
   { id: 'fr_grenade_ammo', name: 'Launcher Shells ×3', in: { mat_scrap: 3, mat_powder: 3, mat_volatile_oil: 1 }, out: { id: 'ammo_grenade', qty: 3 }, cat: 'Ammo' },
   { id: 'fr_mat_med', name: 'Med-Compound', in: { mat_cloth: 3, mat_fiber: 2, mat_bone: 1 }, out: { id: 'mat_med', qty: 1 }, cat: 'Materials' },
   { id: 'fr_medkit', name: 'Medkit', in: { mat_cloth: 4, mat_med: 2 }, out: { id: 'c_medkit', qty: 1 }, cat: 'Supplies' },
+  // Higher cost than stash Hatch Key (alloy 2 / circuit 3 / crystal 2).
+  { id: 'fr_hatch', name: 'Hatch Key', in: { mat_alloy: 3, mat_circuit: 4, mat_crystal: 3 }, out: { id: 'key_hatch', qty: 1 }, cat: 'Keys' },
 ];

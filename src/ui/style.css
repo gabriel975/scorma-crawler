@@ -590,11 +590,29 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .wheel .wi span { font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; }
 .wheel .wc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 12px; color: var(--gold); text-shadow: 1px 1px 0 #000; width: 110px; }
 
-/* raid inventory */
-.raid-inv { position: absolute; right: 14px; top: 60px; bottom: 140px; width: 560px; z-index: 40; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px; display: grid; grid-template-columns: 1fr 230px; gap: 12px; overflow: hidden; min-height: 0; }
-.raid-inv .inv-main { overflow: auto; min-height: 0; }
-.raid-inv .inv-side { overflow: auto; min-height: 0; display: flex; flex-direction: column; }
+/* raid inventory — Inventory | Details | Field Craft side-by-side (fits 1280×720+) */
+.raid-inv {
+  position: absolute; right: 14px; top: 60px; bottom: 140px;
+  width: min(820px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  z-index: 40; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px;
+  display: grid;
+  /* Inventory | Field Craft | item details */
+  grid-template-columns: minmax(200px, 1.2fr) minmax(200px, 240px) minmax(160px, 200px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px; overflow: hidden; min-height: 0;
+  align-items: stretch;
+}
+.raid-inv .inv-main { overflow: auto; min-height: 0; min-width: 0; }
+.raid-inv .inv-side { overflow: auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .raid-inv .inv-side .detail { flex: 1 1 auto; }
+.raid-inv .inv-craft {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  min-width: 0;
+}
+.raid-inv .inv-craft > h2 { margin-top: 0; }
+.raid-inv .field-craft { overflow-y: auto; flex: 1; min-height: 0; }
 .item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
 .stash-side .detail { max-height: calc(100vh - 120px); }
 .pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 30; }
