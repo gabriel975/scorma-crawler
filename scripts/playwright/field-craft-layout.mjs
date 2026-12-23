@@ -77,9 +77,9 @@ const SAVE = {
     safe1: null, safe2: null,
     bag: [
       { uid: 'a1', id: 'ammo_light', qty: 60 },
-      { uid: 'm1', id: 'mat_alloy', qty: 3 },
-      { uid: 'm2', id: 'mat_circuit', qty: 4 },
-      { uid: 'm3', id: 'mat_crystal', qty: 3 },
+      { uid: 'm1', id: 'mat_alloy', qty: 2 },
+      { uid: 'm2', id: 'mat_circuit', qty: 3 },
+      { uid: 'm3', id: 'mat_crystal', qty: 2 },
     ],
   },
   freeKit: false,
@@ -174,7 +174,7 @@ async function main() {
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         const inv = raid?.me?.inv;
         if (!inv?.add) return { ok: false, reason: 'raid inventory missing' };
-        for (const [id, qty] of [['mat_alloy', 3], ['mat_circuit', 4], ['mat_crystal', 3]]) {
+        for (const [id, qty] of [['mat_alloy', 2], ['mat_circuit', 3], ['mat_crystal', 2]]) {
           const left = inv.add({
             id,
             uid: `seed_${id}_${Math.random().toString(36).slice(2, 8)}`,

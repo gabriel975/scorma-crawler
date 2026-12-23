@@ -17,6 +17,11 @@ assert.equal(hatch.out.qty, 1, 'Hatch Key field craft yields 1');
 assert.equal(hatch.cat, 'Keys', 'Hatch Key field craft is Keys category');
 assert.ok(ITEMS.key_hatch, 'key_hatch item exists');
 
+const stashHatch = RECIPES.find((r) => r.id === 'r_hatch') || byOut.get('key_hatch');
+assert.ok(stashHatch, 'stash Hatch Key recipe r_hatch exists');
+assert.deepEqual(hatch.in, stashHatch.in, 'fr_hatch ingredients match stash key_hatch recipe exactly');
+assert.equal(hatch.out.qty, stashHatch.out.qty, 'fr_hatch yield matches stash key_hatch recipe');
+
 for (const fr of FIELD_RECIPES) {
   assert.ok(ITEMS[fr.out.id], `output item ${fr.out.id} exists`);
   for (const [id, q] of Object.entries(fr.in)) {
@@ -24,13 +29,18 @@ for (const fr of FIELD_RECIPES) {
     assert.ok(q > 0, `ingredient qty > 0 for ${fr.id}`);
   }
   const base = byOut.get(fr.out.id);
-  if (base) {
-    const baseCost = Object.values(base.in).reduce((a, b) => a + b, 0);
-    const fieldCost = Object.values(fr.in).reduce((a, b) => a + b, 0);
-    const worseYield = fr.out.qty < base.out.qty;
-    const higherCost = fieldCost > baseCost;
-    assert.ok(worseYield || higherCost, `${fr.id} must yield less or cost more than ${base.id}`);
+  if (!base) continue;
+  // Hatch Key is an intentional exception: same ingredients/qty as stash crafting.
+  if (fr.id === 'fr_hatch') {
+    assert.deepEqual(fr.in, base.in, `${fr.id} must match stash recipe ingredients`);
+    assert.equal(fr.out.qty, base.out.qty, `${fr.id} must match stash recipe yield`);
+    continue;
   }
+  const baseCost = Object.values(base.in).reduce((a, b) => a + b, 0);
+  const fieldCost = Object.values(fr.in).reduce((a, b) => a + b, 0);
+  const worseYield = fr.out.qty < base.out.qty;
+  const higherCost = fieldCost > baseCost;
+  assert.ok(worseYield || higherCost, `${fr.id} must yield less or cost more than ${base.id}`);
 }
 
 /** Mirror raid Field Craft bag accounting (bag + safe pocket). */
@@ -71,9 +81,9 @@ console.log('Field craft Hatch Key consume + grant');
   const inv = new Inventory({
     kit: makeItem('kit_basic'),
     bag: [
-      makeItem('mat_alloy', 3),
-      makeItem('mat_circuit', 4),
-      makeItem('mat_crystal', 3),
+      makeItem('mat_alloy', 2),
+      makeItem('mat_circuit', 3),
+      makeItem('mat_crystal', 2),
     ],
   });
   inv.ensureBagSlots();

@@ -72,7 +72,7 @@ console.log('Detach with full bag → overflow (no item loss)');
   ensureWeaponArrays(gun);
   const barrel = makeItem('mod_extended_barrel_0');
   const inv = new Inventory({
-    kit: makeItem('kit_basic'), // 6 bag slots
+    kit: makeItem('kit_basic'), // 10 bag slots
     weapon1: gun,
     bag: [
       makeItem('ammo_light', 10),
@@ -81,6 +81,10 @@ console.log('Detach with full bag → overflow (no item loss)');
       makeItem('c_bandage', 1),
       makeItem('c_flare', 1),
       makeItem('c_frag', 1),
+      makeItem('mat_cloth', 1),
+      makeItem('mat_fiber', 1),
+      makeItem('mat_bone', 1),
+      makeItem('mat_powder', 1),
     ],
   });
   ok(inv.firstFreeBagSlot() < 0, 'bag starts full');
