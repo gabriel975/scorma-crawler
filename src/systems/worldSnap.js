@@ -17,7 +17,9 @@ export function buildWorldSnapshot(scene) {
       x: Math.round(e.x),
       y: Math.round(e.y),
       hp: Math.round(e.hp),
-      shield: Math.round(e.shield || 0),
+      def: Math.round(e.defense || e.def?.def || 0),
+      defShred: e.defShred || 0,
+      shield: 0,
       state: e.state || 'idle',
       facing: +(Number(e.facing || 0).toFixed(2)),
       isElite: !!e.isElite,
@@ -207,7 +209,9 @@ export function applyWorldSnapshot(scene, snap) {
     }
     if (local) {
       local.hp = e.hp;
-      local.shield = e.shield || 0;
+      if (e.def != null) local.defense = e.def;
+      local.defShred = e.defShred || 0;
+      local.shield = 0;
       if (e.isElite != null) local.isElite = !!e.isElite;
       if (e.bossPhase != null) local.bossPhase = e.bossPhase;
       if (e.coreExposed != null) local.coreExposed = !!e.coreExposed;
@@ -218,7 +222,7 @@ export function applyWorldSnapshot(scene, snap) {
       try {
         local.sprite?.setPosition?.(e.x, e.y);
         local.applyNetFlags?.(flags);
-        local.netApply?.(e.x, e.y, e.hp, e.shield || 0, e.state === 'attack' ? 'attack' : 'idle', e.facing || 0, 0, 0);
+        local.netApply?.(e.x, e.y, e.hp, e.def ?? e.shield ?? local.defense ?? 0, e.state === 'attack' ? 'attack' : 'idle', e.facing || 0, 0, 0);
       } catch (_) { /* ignore */ }
     }
   }

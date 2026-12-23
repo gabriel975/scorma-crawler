@@ -33,18 +33,18 @@ function check(name, fn) {
 
 console.log('\n=== Phase 4 Blueprints ===\n');
 
-check('244 recipes total', () => {
-  assert.equal(RECIPES.length, 244, `got ${RECIPES.length}`);
+check('297 recipes total', () => {
+  assert.equal(RECIPES.length, 297, `got ${RECIPES.length}`);
 });
 
-check('91 Blueprint-gated recipes', () => {
-  assert.equal(BLUEPRINT_TOTAL, 91, `BLUEPRINT_TOTAL=${BLUEPRINT_TOTAL}`);
-  assert.equal(BLUEPRINT_GATED_IDS.length, 91);
+check('115 Blueprint-gated recipes', () => {
+  assert.equal(BLUEPRINT_TOTAL, 115, `BLUEPRINT_TOTAL=${BLUEPRINT_TOTAL}`);
+  assert.equal(BLUEPRINT_GATED_IDS.length, 115);
 });
 
-check('153 unlocked by default', () => {
+check('182 unlocked by default', () => {
   const unlocked = RECIPES.filter((r) => !recipeRequiresBlueprint(r));
-  assert.equal(unlocked.length, 153, `got ${unlocked.length}`);
+  assert.equal(unlocked.length, 182, `got ${unlocked.length}`);
 });
 
 check('Materials category: 17 recipes (15 unlocked, 2 Legendary gated)', () => {
@@ -80,9 +80,9 @@ check('Epic gear gated; Epic materials NOT gated', () => {
   assert.equal(recipeRequiresBlueprint(epicMat), false);
 });
 
-check('91 Blueprint items with icons + sell values', () => {
+check('115 Blueprint items with icons + sell values', () => {
   const bps = Object.values(ITEMS).filter((d) => d.type === 'blueprint');
-  assert.equal(bps.length, 91, `blueprints=${bps.length}`);
+  assert.equal(bps.length, 115, `blueprints=${bps.length}`);
   for (const d of bps) {
     assert.ok(ICONS[d.icon], `missing icon ${d.icon} for ${d.id}`);
     assert.ok(d.dropOnly);

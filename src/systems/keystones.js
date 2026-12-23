@@ -40,11 +40,11 @@ export function keystoneOnKill(player, enemy, { spell = false, manaCost = 0 } = 
   }
 
   if (on(player, 'surv_keystone_shield_siphon') && (st.siphonIcd || 0) <= 0) {
-    if (player.shieldMax > 0) {
-      player.shield = Math.min(player.shieldMax, player.shield + 3);
-      if (player.inv.eq.shield) player.inv.eq.shield.charge = player.shield;
-      st.siphonIcd = 5;
-    }
+    ensurePlayerAbilityState(player);
+    player.abilityBuffs.siphonDef = 10;
+    player.abilityBuffs.siphonDefT = 4;
+    st.siphonIcd = 5;
+    player.refreshStats?.();
   }
 
   if (spell && on(player, 'arcane_keystone_arcane_overflow') && (st.overflowIcd || 0) <= 0) {

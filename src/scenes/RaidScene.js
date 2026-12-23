@@ -811,6 +811,11 @@ export default class RaidScene extends Phaser.Scene {
     });
     on('reviving', () => { this.beingRevivedUntil = this.time_ + 0.6; });
     on('revived', (m) => this.reviveLocal());
+    on('mending', (m) => {
+      if (!this.me || this.me.dead) return;
+      this.me.mendingHot = 4;
+      this.me.mendingHotRate = ((m.hp || this.me.stats.hp) * 0.15) / 4;
+    });
     on('died', (m, from) => {
       if (!this.isAuthority) return;
       for (const it of m.items) this.spawnPickup({ x: m.x + (Math.random() - 0.5) * 24, y: m.y + (Math.random() - 0.5) * 24, item: it });
@@ -1241,12 +1246,18 @@ export default class RaidScene extends Phaser.Scene {
       this.ev('ehit', { id: e.id, amount: 0, mult: 0, crit: false, angle: info.angle, el: info.element, imm: true });
       return;
     }
-    let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0);
+    let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0, e);
     if (info.status) amount = info.amount * mult;
     if (e.coreExposed) amount *= 1.5;
     const attackerP = info.from === this.myId ? this.me : this.remote.get(info.from);
     if (attackerP?.local) amount *= keystoneDamageMul(attackerP, e);
     if (attackerP && this.mods?.playerDmg !== 1) amount *= this.mods.playerDmg;
+    const marksman = attackerP?.stats?.armorHook === 'marksmanRange' || attackerP?.set === 'deadeye';
+    if (attackerP && (info.isBullet || info.melee) && marksman) {
+      const ax = attackerP.x ?? attackerP.tx;
+      const ay = attackerP.y ?? attackerP.ty;
+      if (Math.hypot(e.x - ax, e.y - ay) > 220) amount *= 1.15;
+    }
     let shatter = false;
     if (e.frozen > 0 && amount >= 8 && !info.status) {
       amount += (magicStatsShatter(e) || 45);
@@ -1255,12 +1266,11 @@ export default class RaidScene extends Phaser.Scene {
       e.sprite.clearTint();
       shatter = true;
     }
-    if (e.shield > 0 && !info.status) {
-      const absorbed = Math.min(e.shield, amount);
-      e.shield -= absorbed;
-      amount -= absorbed;
-    }
     e.hp -= amount;
+    if (attackerP?.local && (info.isBullet || info.melee) && !info.status && amount > 0) {
+      const ls = attackerP.stats?.lifesteal || 0;
+      if (ls > 0) attackerP.heal(amount * ls, true, { skipPower: true });
+    }
     e.lastHit = this.time_;
     if (info.knock) {
       const k = info.knock * (1 - (e.def.knockResist || 0));
@@ -1488,7 +1498,7 @@ export default class RaidScene extends Phaser.Scene {
       if (Math.abs(da) > arc / 2) continue;
       if (!this.hasClearWallLOS(p.x, p.y, e.x, e.y)) continue;
       hit = true;
-      this.damageEnemy(e, { amount: dmg, element, isBullet: false, ap: 0.5, knock, angle: Math.atan2(dy, dx), from: p.id, crit: Math.random() < p.stats.crit });
+      this.damageEnemy(e, { amount: dmg, element, isBullet: false, melee: true, ap: 0.5, knock, angle: Math.atan2(dy, dx), from: p.id, crit: Math.random() < p.stats.crit });
     }
     // smash small mains / legacy crates with melee
     for (const c of this.containers.values()) {
@@ -3109,6 +3119,7 @@ export default class RaidScene extends Phaser.Scene {
         // Clear locally so the hold UI does not restart while waiting for the revived player's next ps.
         o.downed = false;
         this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
+        this.me.startMendingPulse?.();
       };
       break;
     }
@@ -3427,6 +3438,25 @@ export default class RaidScene extends Phaser.Scene {
     me.invuln = Ix.reviveInvuln ?? 1.5;
     sfx.play('revive');
     this.hud.message('Revived!', 'codex');
+  }
+
+  applyMendingPulse(source) {
+    if (!source || !this.me || this.me.dead) return;
+    const mates = [];
+    if (this.me !== source && !this.me.dead && !this.me.extracted && Math.hypot(this.me.x - source.x, this.me.y - source.y) <= 160) {
+      mates.push(this.me);
+    }
+    for (const p of mates) {
+      p.mendingHot = 4;
+      p.mendingHotRate = (source.stats?.hp || 100) * 0.15 / 4;
+    }
+    if (this.net && source.local) {
+      for (const [id, rp] of this.remote) {
+        if (rp.dead || rp.extracted || rp.team !== source.team) continue;
+        if (Math.hypot(rp.x - source.x, rp.y - source.y) > 160) continue;
+        this.net.sendTo(id, { t: 'mending', hp: source.stats?.hp || 100 });
+      }
+    }
   }
 
   // ------------------------------------------------------------ entities
@@ -4428,7 +4458,6 @@ export default class RaidScene extends Phaser.Scene {
     const me = this.me;
     this.restoreTrainingLoadout();
     me.hp = me.stats.hp;
-    me.shield = me.shieldMax;
     me.dead = false;
     me.downed = false;
     me.hurtFlash = 0;

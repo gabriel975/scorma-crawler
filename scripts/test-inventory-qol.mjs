@@ -85,10 +85,10 @@ console.log('Lobby Shift-click: stash → loadout routing');
   inv.eq.weapon3 = makeItem('gun_trench_smg');
   ok(routeStashToLoadout(inv, pistol).type === 'bag', 'weapon falls back to bag when slots full');
 
-  const shield = makeItem('shield_core_0');
-  ok(routeStashToLoadout(inv, shield).slot === 'shield', 'shield → gear slot');
-  inv.eq.shield = makeItem('shield_core_0');
-  ok(routeStashToLoadout(inv, makeItem('shield_core_0')).type === 'bag', 'occupied shield → bag');
+  const vest = makeItem('armor_scrap_vest');
+  ok(routeStashToLoadout(inv, vest).slot === 'vest', 'armor vest → gear slot');
+  inv.eq.vest = makeItem('armor_scrap_vest');
+  ok(routeStashToLoadout(inv, makeItem('armor_scrap_vest')).type === 'bag', 'occupied vest → bag');
 
   inv.eq.quick1 = makeItem('c_bandage', 1);
   const stackRoute = routeStashToLoadout(inv, makeItem('c_bandage', 2));
@@ -138,7 +138,7 @@ console.log('Raid Shift-click: bag ↔ equip / attach / loot');
   const inv = new Inventory({
     kit: makeItem('kit_basic'),
     weapon1: gun,
-    bag: [makeItem('gun_service_pistol'), makeItem('c_bandage', 2), barrel, makeItem('shield_core_0')],
+    bag: [makeItem('gun_service_pistol'), makeItem('c_bandage', 2), barrel, makeItem('armor_scrap_vest')],
   });
 
   const pistol = inv.bag.find((b) => b?.id === 'gun_service_pistol');
@@ -149,9 +149,9 @@ console.log('Raid Shift-click: bag ↔ equip / attach / loot');
   const rBand = transferRaidBagToEquip(inv, band);
   ok(rBand.ok && inv.eq.quick1?.id === 'c_bandage' && inv.eq.quick1.qty === 2, 'bag bandage → quick');
 
-  const shield = inv.bag.find((b) => b?.id === 'shield_core_0');
-  const rShield = transferRaidBagToEquip(inv, shield);
-  ok(rShield.ok && inv.eq.shield?.id === 'shield_core_0', 'bag shield → gear slot');
+  const vest = inv.bag.find((b) => b?.id === 'armor_scrap_vest');
+  const rVest = transferRaidBagToEquip(inv, vest);
+  ok(rVest.ok && inv.eq.vest?.id === 'armor_scrap_vest', 'bag vest → armor slot');
 
   const barrelLive = inv.bag.find((b) => b?.id === 'mod_extended_barrel_0');
   const plan = routeRaidBagItem(inv, barrelLive, { activeSlot: 'weapon1' });

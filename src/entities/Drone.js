@@ -4,6 +4,7 @@ import { keystoneSalvageDrone } from '../systems/keystones.js';
 import { TILE } from '../config.js';
 import { isSolid } from '../gen/cave.js';
 import { findPath } from '../systems/pathfind.js';
+import { applyArmorDr } from '../systems/defense.js';
 
 const FOLLOW = 22;
 
@@ -61,14 +62,12 @@ export class PlayerDrone {
         item._raidAmmoScaled = true;
       }
     }
-    this.shield = 0;
-    this.shieldMax = attEff(item, 'drone_att_shield', 'shield', 0) || 0;
+    this.def = this.computeDef();
     this.x = player.x + 12;
     this.y = player.y - 10;
     this.recallUsed = false;
     this.fireCd = 0;
     this.healCd = 0;
-    this.shieldCd = 0;
     this.zapCd = 0;
     this.outOfCombat = 0;
     this.sprite = scene.add.image(this.x, this.y, scene.textures.exists('e_drone') ? 'e_drone' : 'bullet').setDepth(20).setScale(0.9);
@@ -81,6 +80,17 @@ export class PlayerDrone {
 
   computeMaxHp() {
     return Math.round(droneMaxHp(this.item) * (this.ownerStats().droneHpMul || 1));
+  }
+
+  computeDef() {
+    let def = attEff(this.item, 'drone_att_shield', 'def', 0) || 0;
+    def *= 1 + mattEffSum(this.item, 'defMul', (id) => id.includes('cap'));
+    return Math.max(0, def);
+  }
+
+  bulwarkDef() {
+    if (!this.hasModule('drone_mod_shield')) return 0;
+    return this.ownerStats().bulwarkDef || 20;
   }
 
   hasModule(id) {
@@ -191,12 +201,8 @@ export class PlayerDrone {
 
   takeDamage(n) {
     this.outOfCombat = 0;
-    let left = n;
-    if (this.shield > 0) {
-      const a = Math.min(this.shield, left);
-      this.shield -= a;
-      left -= a;
-    }
+    this.def = this.computeDef();
+    const left = applyArmorDr(n, this.def || 0, 0);
     this.hp -= left;
     const recall = hasAtt(this.item, 'drone_att_recall') && !this.recallUsed;
     if (recall && this.hp <= 1 && this.hp > 0) {
@@ -267,11 +273,9 @@ export class PlayerDrone {
     this.outOfCombat += dt;
     if (this.fireCd > 0) this.fireCd -= dt;
     if (this.healCd > 0) this.healCd -= dt;
-    if (this.shieldCd > 0) this.shieldCd -= dt;
     if (this.zapCd > 0) this.zapCd -= dt;
     const nano = attEff(this.item, 'drone_att_nano', 'regen', 0);
     if (nano && this.outOfCombat > 8) this.hp = Math.min(this.maxHp, this.hp + nano * dt);
-    if (this.shieldMax && this.outOfCombat > 6) this.shield = Math.min(this.shieldMax, this.shield + 8 * dt);
 
     // Tier-aware module attachment bonuses (Overclock I -15% / II -30%, Sensor I +20% / II +40%)
     const st = this.ownerStats();
@@ -304,17 +308,6 @@ export class PlayerDrone {
         this.item.medicFill = fill - amt;
         this.owner.heal(amt);
         this.healCd = 2.4 * overclock;
-      }
-    }
-
-    if (this.hasModule('drone_mod_shield') && this.shieldCd <= 0) {
-      const fill = this.item.shieldFill || 0;
-      if (fill > 0 && this.owner.shieldMax) {
-        const cap = 1 + mattEffSum(this.item, 'shieldEff', (id) => id.includes('cap'));
-        const amt = Math.min(fill, 20 * cap * eff);
-        this.item.shieldFill = fill - amt;
-        this.owner.addShield(amt);
-        this.shieldCd = 2.8 * overclock;
       }
     }
 

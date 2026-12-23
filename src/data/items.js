@@ -467,7 +467,8 @@ def({
 });
 
 // ---------------------------------------------------------------- Armor (Helmet / Vest / Boots)
-const ARMOR_ICON = { helmet: 'a_helmet', vest: 'a_vest', boots: 'a_boots' };
+// Dedicated armor/gem art is owned by the sprites pass; reuse existing icons so raids do not crash.
+const ARMOR_ICON = { helmet: 's_shield', vest: 'k_heavy', boots: 'k_scout' };
 for (const p of ARMOR_PIECES) {
   const set = ARMOR_SETS[p.set];
   const clsName = classDisplayName(set?.cls);
@@ -495,8 +496,8 @@ for (const p of ARMOR_PIECES) {
 
 // ---------------------------------------------------------------- Gemstones
 const GEM_ICON = {
-  ruby: 'gem_ruby', sapphire: 'gem_sapphire', amethyst: 'gem_amethyst',
-  onyx: 'gem_onyx', emerald: 'gem_emerald', topaz: 'gem_topaz',
+  ruby: 'mt_crystal', sapphire: 'mt_crystal', amethyst: 'mt_crystal',
+  onyx: 'mt_carbon', emerald: 'mt_fiber', topaz: 'mt_kevlar',
 };
 for (const [typeId, type] of Object.entries(GEM_TYPES)) {
   for (const [tierId, tier] of Object.entries(GEM_TIERS)) {

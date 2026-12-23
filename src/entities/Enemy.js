@@ -3,7 +3,6 @@ import { enemyDef, FAMILIES, BOSS_MINIONS } from '../data/enemies.js';
 import { findPath, canSpendPathBudget } from '../systems/pathfind.js';
 import { sfx } from '../systems/sfx.js';
 
-const SHIELDS = { cult_gunner: 20, cult_caster: 30, golem: 40, turret: 30, drone: 0, drill_colossus: 200, tomb_lich: 150 };
 const FLANK_OFFSET_RAD = (50 * Math.PI) / 180; // ±50° flank offset
 const FLANK_RADIUS = 55;
 const BOSS_CADENCE = [3.8, 3.8, 3.0, 2.3]; // indexed by bossPhase (1..3)
@@ -39,8 +38,10 @@ export class Enemy {
     this.hp = hp ?? this.maxHp;
     this.dmg = this.def.dmg || 0;
     this.xp = this.def.xp || 0;
-    this.maxShield = this.def.shield != null ? this.def.shield : (SHIELDS[type] || 0);
-    this.shield = this.maxShield;
+    this.defense = this.def.def || 0;
+    this.defShred = 0;
+    this.maxShield = 0;
+    this.shield = 0;
     this.dead = false;
     this.state = 'idle';
     this.target = null;
@@ -196,6 +197,7 @@ export class Enemy {
       }
     }
     if (this.stun > 0) this.stun -= dt;
+    if (this.defShred > 0) this.defShred -= dt;
     if (this.root > 0) this.root -= dt;
     if (this.charm > 0) this.charm -= dt;
     if (this.atkSlow > 0) this.atkSlow -= dt;
@@ -1017,7 +1019,8 @@ export class Enemy {
     this.netX = x;
     this.netY = y;
     this.hp = hp;
-    this.shield = shield;
+    if (shield != null) this.defense = shield;
+    this.shield = 0;
     if (typeof state === 'number') this.applyNetFlags(state);
     else this.netState = state;
     this.facing = facing;
@@ -1046,7 +1049,7 @@ export class Enemy {
       (this.isElite ? 2 : 0) |
       ((this.bossPhase & 3) << 2) |
       (this.coreExposed ? 16 : 0);
-    return [this.id, Math.round(this.x), Math.round(this.y), Math.round(this.hp), Math.round(this.shield), flags, +this.facing.toFixed(2), this.frozen > 0 ? 1 : 0, this.stun > 0 ? 1 : 0];
+    return [this.id, Math.round(this.x), Math.round(this.y), Math.round(this.hp), Math.round(this.defense || 0), flags, +this.facing.toFixed(2), this.frozen > 0 ? 1 : 0, this.stun > 0 ? 1 : 0];
   }
 
   destroy() {

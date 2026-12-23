@@ -15,6 +15,9 @@ import {
   keystoneEscapeMoveMul, keystoneModifyIncoming, keystoneManaShield, keystoneLastStand,
   keystoneMeleeKnockMul,
 } from '../systems/keystones.js';
+import { applyArmorDr, applyArmorWear } from '../systems/defense.js';
+import { computeStats } from '../systems/stats.js';
+import { save } from '../systems/save.js';
 
 const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman', 'harpoon', 'railgun']);
 const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
@@ -29,7 +32,7 @@ export class Player {
     this.stats = ensureGameplayStats(stats);
     this.abilityCd = {};
     this.keystoneState = {};
-    this.abilityBuffs = { fortify: 0, burst: 0, overshield: 0, overshieldT: 0, shadowStep: 0, secondWindMove: 0 };
+    this.abilityBuffs = { fortify: 0, burst: 0, kineticDef: 0, kineticDefT: 0, siphonDef: 0, siphonDefT: 0, shadowStep: 0, secondWindMove: 0 };
     this.pendingUse = null;
     this.usingItemTotal = 0;
     this.lastSpellMana = 0;
@@ -37,8 +40,12 @@ export class Player {
     this.noSafePocket = noSafePocket;
     this.local = true;
     this.hp = stats.hp;
-    this.shieldMax = 0;
-    this.shield = 0;
+    this.shadowStrikeT = 0;
+    this.mendingPulseCd = 0;
+    this.mendingHot = 0;
+    this.mendingHotRate = 0;
+    this.spellCastCount = 0;
+    this.phaseStepCd = 0;
     this.stamina = stats.stamina;
     this.mana = stats.mana;
     this.aim = 0;
@@ -100,10 +107,6 @@ export class Player {
     this.sprite.body.setMaxVelocity(400, 400);
     this.sprite.player = this;
     this.onEquipChanged();
-    if (this.inv.eq.shield && this.shieldMax > 0) {
-      this.shield = this.shieldMax;
-      this.inv.eq.shield.charge = this.shieldMax;
-    }
     // load magazines
     for (const slot of WEAPON_SLOTS) {
       const w = inv.eq[slot];
@@ -123,15 +126,34 @@ export class Player {
     return this.sprite.y;
   }
 
+  tempDefBonus() {
+    const b = this.abilityBuffs || {};
+    let n = 0;
+    if ((b.kineticDefT || 0) > 0) n += b.kineticDef || 0;
+    if ((b.siphonDefT || 0) > 0) n += b.siphonDef || 0;
+    if (this.drone?.bulwarkDef) n += this.drone.bulwarkDef();
+    return n;
+  }
+
+  refreshStats() {
+    const missingHpPct = this.stats?.hp ? Math.max(0, 100 * (1 - (this.hp || 0) / this.stats.hp)) : 0;
+    const next = ensureGameplayStats(computeStats(save.data, this.inv, {
+      tempDef: this.tempDefBonus(),
+      missingHpPct,
+    }));
+    this.fortifiedDef = next.fortifiedDef || 0;
+    this.repairCostMul = next.repairCost || 1;
+    this.breakShock = next.breakShock || 0;
+    const hpRatio = this.stats?.hp ? (this.hp / this.stats.hp) : 1;
+    this.stats = next;
+    if (this.hp > this.stats.hp) this.hp = this.stats.hp;
+    else if (hpRatio > 0 && hpRatio < 1) this.hp = Math.min(this.stats.hp, this.hp);
+    if (this.mana > this.stats.mana) this.mana = this.stats.mana;
+  }
+
   onEquipChanged() {
     const inv = this.inv;
-    const sh = inv.eq.shield;
-    const cap = sh ? Math.round(ITEMS[sh.id].capacity * this.stats.shieldMul) : 0;
-    if (cap !== this.shieldMax) {
-      if (sh && sh.charge == null) sh.charge = cap;
-      this.shieldMax = cap;
-      this.shield = sh ? Math.min(cap, sh.charge) : 0;
-    }
+    this.refreshStats();
     const torch = inv.hasTool('torch');
     let light = 40;
     if (torch) light = (ITEMS[torch.id].tier === 'rare' ? 92 : 68) * (toolSpeed ? toolSpeed(torch) : 1);
@@ -297,8 +319,6 @@ export class Player {
     }
     if (this.haste > 0) m *= 1.25;
     if (this.phaseHaste > 0) m *= 1.2;
-    const sh = this.inv.eq.shield && ITEMS[this.inv.eq.shield.id];
-    if (sh && (sh.shieldFamily === 'aegis' || sh.id?.startsWith('shield_aegis'))) m *= 0.92;
     if (this.inWater) m *= 0.6;
     if (this.casting > 0) m *= (this.stats.castMoveSpeed != null ? this.stats.castMoveSpeed : 0.55);
     if (this.usingItem > 0) m *= 0.15;
@@ -328,8 +348,18 @@ export class Player {
       this.hot -= dt;
       this.heal(this.hotRate * dt, true);
     }
-    this.tickShields(dt);
+    if (this.mendingHot > 0) {
+      this.mendingHot -= dt;
+      this.heal(this.mendingHotRate * dt, true, { skipPower: true });
+    }
     this.tickDroneRepair(dt);
+    if (this.mendingPulseCd > 0) this.mendingPulseCd -= dt;
+    if (this.shadowStrikeT > 0) this.shadowStrikeT -= dt;
+    if (this.phaseStepCd > 0) this.phaseStepCd -= dt;
+    if ((this.scene?.time_ || 0) - (this._statRefreshT || 0) > 0.25) {
+      this._statRefreshT = this.scene?.time_ || 0;
+      this.refreshStats();
+    }
     if (this.invisible > 0) this.invisible -= dt;
     if (this.shatterWard > 0) this.shatterWard -= dt;
     if (this.aegisWall > 0) this.aegisWall -= dt;
@@ -378,6 +408,7 @@ export class Player {
       this.dodging = 0.22;
       this.invuln = 0.3 + (stats.dodgeInvulnBonus || stats.dodgeInvuln || 0);
       this.stamina -= stats.dodgeCost;
+      if (this.stats.armorHook === 'shadowStrike') this.shadowStrikeT = 2;
       this.staminaDelay = Math.max(0.15, 0.7 + (stats.staminaDelayBonus || stats.staminaDelay || 0));
       this.casting = 0;
       sfx.play('dodge');
@@ -491,40 +522,40 @@ export class Player {
     else this.sprite.setAlpha(1);
   }
 
-  tickShields(dt) {
-    const sh = this.inv.eq.shield;
-    const d = sh && ITEMS[sh.id];
-    if (!d || this.shieldMax <= 0) return;
-    const regen = d.shieldFamily === 'regen' || d.id?.startsWith('shield_regen');
-    const delay = Math.max(1.5, 6 + (this.stats.shieldRegenDelayBonus || this.stats.shieldRegenDelay || 0));
-    if (!regen || this.outOfCombat < delay) return;
-    const rate = (d.id === 'shield_regen_1' || d.tier === 'epic' ? 8 : 5) * (this.stats.shieldRegenMul || 1);
-    if (this.shield < this.shieldMax) {
-      this.shield = Math.min(this.shieldMax, this.shield + rate * dt);
-      sh.charge = this.shield;
+  onArmorPieceBreak() {
+    const s = this.scene;
+    const r = 60;
+    const knock = 180 * (1 + (this.stats.breakShock || this.breakShock || 0));
+    for (const e of s.enemies.values()) {
+      if (e.dead) continue;
+      const dist = Math.hypot(e.x - this.x, e.y - this.y);
+      if (dist > r) continue;
+      const a = Math.atan2(e.y - this.y, e.x - this.x);
+      s.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock, angle: a, from: this.id, status: true });
     }
+    s.fx.ring(this.x, this.y, r, 0x7fd0ff, 320, 0.85);
+    this.tryPhaseStep(true);
   }
 
-  onShieldBreak(shDef) {
-    if (!shDef) return;
-    const s = this.scene;
-    if (shDef.shieldFamily === 'reactive' || shDef.id?.startsWith('shield_reactive')) {
-      const r = shDef.id === 'shield_reactive_1' || shDef.tier === 'epic' ? 75 : 55;
-      for (const e of s.enemies.values()) {
-        if (e.dead) continue;
-        const dist = Math.hypot(e.x - this.x, e.y - this.y);
-        if (dist > r) continue;
-        const a = Math.atan2(e.y - this.y, e.x - this.x);
-        s.damageEnemy(e, { amount: 0, element: 'physical', isBullet: false, knock: 180 * (this.stats.reactiveShockMul || 1), angle: a, from: this.id, status: true });
-      }
-      s.fx.ring(this.x, this.y, r, 0x7fd0ff, 320, 0.85);
-    }
-    if ((shDef.shieldFamily === 'phase' || shDef.id === 'shield_phase') && this.phaseCd <= 0) {
-      this.invuln = Math.max(this.invuln, 0.75 + (this.stats.phaseBreakBonus || 0));
-      this.phaseHaste = 1.5;
-      this.phaseCd = 45;
-      s.hud.message('Phase barrier!', 'codex');
-    }
+  tryPhaseStep(fromBreak = false) {
+    if (this.stats.armorHook !== 'phaseStep') return;
+    if ((this.phaseStepCd || 0) > 0) return;
+    if (!fromBreak && this.hp >= this.stats.hp * 0.3) return;
+    this.invuln = Math.max(this.invuln, 0.6 + (this.stats.phaseStep || this.stats.phaseBreakBonus || 0));
+    this.phaseHaste = 1.5;
+    this.phaseStepCd = 45;
+    this.scene?.hud?.message?.('Phase Step!', 'codex');
+  }
+
+  startMendingPulse() {
+    if (this.stats.armorHook !== 'mendingPulse') return;
+    if ((this.mendingPulseCd || 0) > 0) return;
+    this.mendingPulseCd = 8;
+    const total = this.stats.hp * 0.15;
+    this.mendingHot = 4;
+    this.mendingHotRate = total / 4;
+    this.scene?.fx?.ring?.(this.x, this.y, 160, 0x6be0a0, 360, 0.7);
+    this.scene?.applyMendingPulse?.(this);
   }
 
   tickDroneRepair(dt) {
@@ -619,7 +650,9 @@ export class Player {
     // Phase Stock fire-move boost lasts through the fire cooldown window
     this.fireMoveBoost = gs.fireMoveSpeed || 0;
     const stats = this.stats;
-    const crit = Math.random() < stats.crit;
+    const forcedCrit = this.shadowStrikeT > 0 && this.stats.armorHook === 'shadowStrike';
+    const crit = forcedCrit || Math.random() < stats.crit;
+    if (forcedCrit) this.shadowStrikeT = 0;
     const critHitMul = critMulOf(stats);
     w._shotCount = (w._shotCount || 0) + 1;
     const empower = gs.everyNth > 0 && (w._shotCount % gs.everyNth === 0);
@@ -733,6 +766,7 @@ export class Player {
     this.lastSpellMana = ms.mana;
     this.lastSpellWasSpell = true;
     this.cooldowns[w.uid] = ms.cooldown * this.stats.cooldownMul;
+    this.spellCastCount = (this.spellCastCount || 0) + 1;
     this.scene.noise(this.x, this.y, ms.noise * this.stats.magicNoiseMul * this.stats.noiseMul);
     const scaled = {
       ...ms,
@@ -741,6 +775,11 @@ export class Player {
       duration: (ms.duration || 0) * (this.stats.spellDurationMul || this.stats.spellDurMul || 1) || ms.duration,
     };
     this.scene.castSpell(this, w, d, scaled, cd.aimX, cd.aimY);
+    if (this.stats.armorHook === 'arcaneEcho' && this.spellCastCount % 4 === 0) {
+      const echo = { ...scaled, dmg: Math.round((scaled.dmg || 0) * 0.5) };
+      this.mana = Math.min(this.stats.mana, this.mana + ms.mana * 0.25);
+      this.scene.castSpell(this, w, d, echo, cd.aimX, cd.aimY);
+    }
     this.avatar.kick = 3;
     this.castData = null;
   }
@@ -754,7 +793,9 @@ export class Player {
     this.reloading = 0;
     this.reloadTotal = 0;
     sfx.play('melee');
-    const crit = Math.random() < this.stats.crit;
+    const forcedCrit = this.shadowStrikeT > 0 && this.stats.armorHook === 'shadowStrike';
+    const crit = forcedCrit || Math.random() < this.stats.crit;
+    if (forcedCrit) this.shadowStrikeT = 0;
     const dmg = Math.round(d.stats.dmg * this.stats.meleeMul * (crit ? critMulOf(this.stats) : 1));
     const knock = d.stats.knock * (this.stats.knockbackMul || 1) * keystoneMeleeKnockMul(this);
     this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, knock, d.element || 'physical');
@@ -774,51 +815,34 @@ export class Player {
   }
 
   // ------------------------------------------------------------ damage & healing
-  takeDamage(amount, { element = 'physical', kx = 0, ky = 0, source = '', root = 0, pierceShield = false, silent = false } = {}) {
+  takeDamage(amount, { element = 'physical', kx = 0, ky = 0, source = '', root = 0, silent = false, ap = 0 } = {}) {
     if (this.dead || this.extracted || this.downed) return;
     if (this.invuln > 0 && source !== 'miasma') return;
     if (this.scene.god) return;
     const s = this.scene;
     this.outOfCombat = 0;
     let left = amount;
-    const shDef = this.inv.eq.shield ? ITEMS[this.inv.eq.shield.id] : null;
-    const mod = keystoneModifyIncoming(this, left, { kx, ky, root, source, pierceShield });
+    const mod = keystoneModifyIncoming(this, left, { kx, ky, root, source });
     if (mod.blocked) return;
     left = mod.amount;
     kx = mod.kx;
     ky = mod.ky;
     root = mod.root;
-    if (shDef && this.shield > 0 && (shDef.shieldFamily === 'aegis' || shDef.id?.startsWith('shield_aegis'))) {
-      const red = (shDef.id === 'shield_aegis_1' || shDef.tier === 'legendary' ? 0.15 : 0.10) + (this.stats.aegisDrBonus || 0);
-      left *= (1 - red);
-    }
     if (this.shatterWard > 0) {
       this.shatterWard = 0;
       s.fx.ring(this.x, this.y, 18, 0xa8e8ff, 280, 0.9);
       sfx.play('shield_break');
       return;
     }
-    if (this.shield > 0 && !pierceShield) {
-      const absorbed = Math.min(this.shield, left);
-      this.shield -= absorbed;
-      left -= absorbed;
-      if (this.inv.eq.shield) this.inv.eq.shield.charge = this.shield;
-      if (!silent) sfx.play(this.shield <= 0 ? 'shield_break' : 'shield_hit');
-      s.fx.particles(this.x, this.y, { count: 5, color: 0x7fd0ff, speed: 60, life: 200 });
-      if (this.shield <= 0 && absorbed > 0) {
-        s.hud.message('Shield down!', 'red');
-        this.onShieldBreak(shDef);
-      }
+    this.refreshStats();
+    const incomingBeforeDr = left;
+    if (left > 0) {
+      left = applyArmorDr(left, this.stats.def || 0, ap);
     }
     if (left > 0) {
       left = keystoneManaShield(this, left);
-      const os = this.abilityBuffs?.overshield || 0;
-      if (os > 0 && left > 0) {
-        const absorb = Math.min(os, left);
-        this.abilityBuffs.overshield -= absorb;
-        left -= absorb;
-      }
     }
+    const hpBefore = this.hp;
     if (left > 0) {
       this.hp -= left;
       this.hurtFlash = 1;
@@ -828,11 +852,21 @@ export class Player {
         s.fx.blood(this.x, this.y, 0x8c1f2e, Math.atan2(ky, kx));
       }
     }
-    if (kx || ky) {
-      this.sprite.body.velocity.x += kx;
-      this.sprite.body.velocity.y += ky;
+    if (incomingBeforeDr > 0 && !silent) {
+      const wearMul = Math.max(0.15, (1 + (this.stats.armorWear || 0)) / (1 + Math.max(0, this.stats.armorDurability || 0)));
+      const worn = applyArmorWear(this.inv, incomingBeforeDr, wearMul);
+      if (worn.broken.length) {
+        this.onArmorPieceBreak();
+        this.refreshStats();
+      }
     }
-    if (root) this.rooted = Math.max(this.rooted, root);
+    if (hpBefore >= this.stats.hp * 0.3 && this.hp < this.stats.hp * 0.3) this.tryPhaseStep(false);
+    const kr = Math.min(1, this.stats.knockbackResist || 0);
+    if (kx || ky) {
+      this.sprite.body.velocity.x += kx * (1 - kr);
+      this.sprite.body.velocity.y += ky * (1 - kr);
+    }
+    if (root && kr < 1) this.rooted = Math.max(this.rooted, root);
     this.casting = Math.max(0, this.casting - 0.1);
     if (this.usingItem > 0) this.cancelConsumable();
     if (this.hp <= 0) {
@@ -842,21 +876,13 @@ export class Player {
     }
   }
 
-  heal(n, silent = false) {
+  heal(n, silent = false, opts = {}) {
     if (this.dead) return;
     const before = this.hp;
-    const amt = n * (this.stats.healRecvMul || 1);
+    const power = opts.skipPower ? 1 : (1 + (this.stats.healingPower || 0));
+    const amt = n * (this.stats.healRecvMul || 1) * power;
     this.hp = Math.min(this.stats.hp, this.hp + amt);
     if (!silent && this.hp > before) sfx.play('heal');
-  }
-
-  addShield(n) {
-    if (!this.shieldMax) return false;
-    this.shield = Math.min(this.shieldMax, this.shield + n);
-    if (this.inv.eq.shield) this.inv.eq.shield.charge = this.shield;
-    sfx.play('cell');
-    this.scene.fx.ring(this.x, this.y, 16, 0x7fd0ff, 300, 0.8);
-    return true;
   }
 
   useConsumable(item) {
@@ -876,12 +902,7 @@ export class Player {
     }
     const u = d.use;
     if (!u) return false;
-    if (u.shield && !this.shieldMax) {
-      s.hud.message('No shield equipped', 'red');
-      sfx.play('deny');
-      return false;
-    }
-    if (u.heal && !u.shield && !u.mana && !u.stamina && !u.regen && !u.speed && !u.buff && this.hp >= this.hpMax) {
+    if (u.heal && !u.mana && !u.stamina && !u.regen && !u.speed && !u.buff && this.hp >= this.stats.hp) {
       s.hud.message('Already at full health', 'muted');
       sfx.play('deny');
       return false;
@@ -930,7 +951,7 @@ export class Player {
       this.hotRate = u.healOverTime / u.time;
       sfx.play('heal');
     }
-    if (u.shield) this.addShield(u.shield * (this.stats.shieldCellMul || this.stats.cellRefillMul || 1));
+    if (u.heal || u.healOverTime) this.startMendingPulse();
     if (u.stamina) this.stamina = Math.min(this.stats.stamina, this.stamina + u.stamina);
     if (u.haste) {
       this.haste = u.haste;
@@ -954,7 +975,10 @@ export class Player {
   netState() {
     const w = this.weapon() || crowbarItem();
     return {
-      t: 'ps', x: Math.round(this.x), y: Math.round(this.y), a: +this.aim.toFixed(2), m: this.sprite.body.speed > 8 ? 1 : 0, hp: Math.round(this.hp), hm: this.stats.hp, sh: Math.round(this.shield), sm: this.shieldMax,
+      t: 'ps', x: Math.round(this.x), y: Math.round(this.y), a: +this.aim.toFixed(2), m: this.sprite.body.speed > 8 ? 1 : 0, hp: Math.round(this.hp), hm: this.stats.hp,
+      def: Math.round(this.stats.def || 0), dr: +((this.stats.dr || 0).toFixed(3)),
+      dh: Math.round(this.inv.eq.helmet?.durability ?? 0), dv: Math.round(this.inv.eq.vest?.durability ?? 0), db: Math.round(this.inv.eq.boots?.durability ?? 0),
+      set: this.stats.armorSetId || null, sh: 0, sm: 0,
       dn: this.downed ? 1 : 0, dd: this.dead ? 1 : 0, ex: this.extracted ? 1 : 0, w: heldTextureFor(w, ITEMS), vx: Math.round(this.vx), vy: Math.round(this.vy), lr: Math.round(this.lightRadius), lk: +this.stats.luck.toFixed(2), sp: this.sprinting ? 1 : 0,
     };
   }

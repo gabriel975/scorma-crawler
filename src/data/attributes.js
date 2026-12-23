@@ -11,7 +11,7 @@ export const SKILL_TREE_VER = 3;
 export const BRANCHES = {
   combat: { name: 'Combat & Gunplay', color: '#ff8b5a', angle: -90 },
   arcane: { name: 'Arcane & Magic', color: '#b58cff', angle: -18 },
-  surv: { name: 'Survivability & Shields', color: '#6be0a0', angle: 54 },
+  surv: { name: 'Survivability & Armor', color: '#6be0a0', angle: 54 },
   mobility: { name: 'Mobility & Stealth', color: '#6bc5ff', angle: 126 },
   tech: { name: 'Tech, Drones & Scavenging', color: '#ffd35a', angle: 198 },
 };
@@ -20,6 +20,7 @@ const BRANCH_FROM_LAYOUT = {
   'Combat & Gunplay': 'combat',
   'Arcane & Magic': 'arcane',
   'Survivability & Shields': 'surv',
+  'Survivability & Armor': 'surv',
   'Mobility & Stealth': 'mobility',
   'Tech, Drones & Scavenging': 'tech',
   Core: null,
@@ -64,13 +65,13 @@ export const STAT_INFO = {
   castMove: { name: 'Move speed while casting', short: 'Cast move', pts: true, per: 0.05, layout: 'Move speed while casting' },
   // Survivability
   hp: { name: 'Max health', short: 'Max HP', unit: 'HP', per: 4, layout: 'Max health' },
-  shield: { name: 'Shield capacity', short: 'Shield', pct: true, per: 0.03, layout: 'Shield capacity' },
-  shieldRegen: { name: 'Shield regen rate', short: 'Shield regen', pct: true, per: 0.08, layout: 'Shield regen rate (Regen family)' },
-  shieldRegenDelay: { name: 'Shield regen delay', short: 'Regen delay', unit: 's', per: -0.4, layout: 'Shield regen delay (Regen family)' },
-  aegisDr: { name: 'Aegis damage reduction', short: 'Aegis DR', pct: true, per: 0.02, layout: 'Aegis damage reduction' },
-  reactiveShock: { name: 'Reactive break shockwave', short: 'Shockwave', pct: true, per: 0.06, layout: 'Reactive break shockwave' },
-  phaseBreak: { name: 'Phase break effect', short: 'Phase break', unit: 's', per: 0.1, layout: 'Phase break effect' },
-  shieldCell: { name: 'Shield Cell refill', short: 'Cell refill', pct: true, per: 0.05, layout: 'Shield Cell refill' },
+  def: { name: 'Defense', short: 'DEF', per: 6, layout: 'Shield capacity' },
+  armorDurability: { name: 'Armor Durability', short: 'Armor dur', pct: true, per: 0.08, layout: 'Shield regen rate (Regen family)' },
+  armorWear: { name: 'Armor Wear', short: 'Armor wear', pct: true, per: -0.08, layout: 'Shield regen delay (Regen family)' },
+  fortifiedDef: { name: 'Fortified Plating', short: 'Fortify DEF', per: 5, layout: 'Aegis damage reduction' },
+  breakShock: { name: 'Reactive Plating', short: 'Break shock', pct: true, per: 0.06, layout: 'Reactive break shockwave' },
+  phaseStep: { name: 'Phase Weave', short: 'Phase step', unit: 's', per: 0.1, layout: 'Phase break effect' },
+  repairCost: { name: 'Field Repair', short: 'Repair cost', pct: true, per: -0.10, layout: 'Shield Cell refill' },
   healRecv: { name: 'Healing received', short: 'Heal recv', pct: true, per: 0.04, layout: 'Healing received' },
   healUse: { name: 'Consumable / heal use speed', short: 'Heal use', pct: true, per: -0.05, layout: 'Consumable / heal use speed' },
   bleedOut: { name: 'Downed bleed-out time', short: 'Bleed-out', unit: 's', per: 3, layout: 'Downed bleed-out time' },
@@ -113,7 +114,7 @@ export const STAT_INFO = {
   droneRange: { name: 'Drone module range', short: 'Drone range', pct: true, per: 0.05, layout: 'Drone module range' },
   turretDmg: { name: 'Turret Module damage', short: 'Turret dmg', pct: true, per: 0.05, layout: 'Turret Module damage' },
   turretAmmo: { name: 'Turret ammo capacity', short: 'Turret ammo', pct: true, per: 0.10, layout: 'Turret ammo capacity' },
-  droneEff: { name: 'Medic / Shield Relay efficiency', short: 'Drone eff', pct: true, per: 0.05, layout: 'Medic / Shield Relay efficiency' },
+  droneEff: { name: 'Medic / Bulwark efficiency', short: 'Drone eff', pct: true, per: 0.05, layout: 'Medic / Shield Relay efficiency' },
   collectorSlots: { name: 'Collector storage', short: 'Collector', per: 1, layout: 'Collector storage' },
 };
 
@@ -182,9 +183,9 @@ export const ACTIVES = {
     effect: 'For 5s, take 45% less damage and gain immunity to knockback, hazards and status effects, while moving 15% slower.',
   },
   surv_active_kinetic_pulse: {
-    id: 'surv_active_kinetic_pulse', name: 'Kinetic Pulse', branch: 'surv',
+    id: 'surv_active_kinetic_pulse', name: 'Kinetic Barrier', branch: 'surv',
     cooldown: 40, mana: 0,
-    effect: 'Release a shockwave around yourself that shoves enemies back, wipes incoming enemy projectiles in the blast, and grants 25 temporary overshield for 5s.',
+    effect: 'Release a shockwave around yourself that shoves enemies back, wipes incoming enemy projectiles in the blast, and grants +30 DEF for 5s.',
   },
   mobility_active_holo_decoy: {
     id: 'mobility_active_holo_decoy', name: 'Holo Decoy', branch: 'mobility',
@@ -197,9 +198,9 @@ export const ACTIVES = {
     effect: '+20% move speed and free sprinting for 4s.',
   },
   tech_active_emp_pulse: {
-    id: 'tech_active_emp_pulse', name: 'EMP Pulse', branch: 'tech',
+    id: 'tech_active_emp_pulse', name: 'Armor Shred Pulse', branch: 'tech',
     cooldown: 40, mana: 0,
-    effect: 'Release a 160 px electromagnetic blast that stuns machine enemies and turrets for 3s, disables traps, and strips enemy shields.',
+    effect: 'Release a 160 px electromagnetic blast that stuns machine enemies and turrets for 3s, disables traps, and strips 50% of enemy DEF within range for 6s.',
   },
   tech_active_tactical_scan: {
     id: 'tech_active_tactical_scan', name: 'Tactical Scan', branch: 'tech',
@@ -232,7 +233,7 @@ export const KEYSTONES = {
   arcane_keystone_mana_shield: {
     id: 'arcane_keystone_mana_shield', name: 'Mana Shield', branch: 'arcane',
     cooldown: 0, mana: 0,
-    effect: 'Above 40% mana, 8% of post-shield damage is paid from mana instead, at 1.5 mana per 1 damage.',
+    effect: 'Above 40% mana, 8% of damage after armor DR is paid from mana instead, at 1.5 mana per 1 damage.',
   },
   arcane_keystone_siphon_mind: {
     id: 'arcane_keystone_siphon_mind', name: 'Siphon Mind', branch: 'arcane',
@@ -245,9 +246,9 @@ export const KEYSTONES = {
     effect: 'The first time per raid you drop below 25% HP, heal 10 HP over 4s and gain +8% move speed for 2.5s.',
   },
   surv_keystone_shield_siphon: {
-    id: 'surv_keystone_shield_siphon', name: 'Shield Siphon', branch: 'surv',
+    id: 'surv_keystone_shield_siphon', name: 'Armor Siphon', branch: 'surv',
     cooldown: 5, mana: 0,
-    effect: 'Kills restore 3 shield charge while wearing a shield.',
+    effect: 'Kills grant +10 temporary DEF for 4s (5s cooldown).',
   },
   surv_keystone_last_stand: {
     id: 'surv_keystone_last_stand', name: 'Last Stand', branch: 'surv',
@@ -346,6 +347,43 @@ for (const [a, b] of layout.links) {
   if (a === b) continue;
   if (!NODES[a] || !NODES[b]) continue;
   EDGES.push([a, b]);
+}
+
+/** Keep node IDs; rewrite display names/effects after layout load. */
+const ARMOR_NODE_COPY = {
+  surv_shield_capacity_1: { name: 'Defense 1/4', effect: '+6 DEF per node · max +24 DEF · Skill-tree defense stacks with every armor class' },
+  surv_shield_capacity_2: { name: 'Defense 2/4', effect: '+6 DEF per node · max +24 DEF · Skill-tree defense stacks with every armor class' },
+  surv_shield_capacity_3: { name: 'Defense 3/4', effect: '+6 DEF per node · max +24 DEF · Skill-tree defense stacks with every armor class' },
+  surv_shield_capacity_4: { name: 'Defense 4/4', effect: '+6 DEF per node · max +24 DEF · Skill-tree defense stacks with every armor class' },
+  surv_shield_regen_rate_regen_family_1: { name: 'Armor Durability 1/3', effect: '+8% max durability on all armor per node · max +24%' },
+  surv_shield_regen_rate_regen_family_2: { name: 'Armor Durability 2/3', effect: '+8% max durability on all armor per node · max +24%' },
+  surv_shield_regen_rate_regen_family_3: { name: 'Armor Durability 3/3', effect: '+8% max durability on all armor per node · max +24%' },
+  surv_shield_regen_delay_regen_family_1: { name: 'Armor Wear 1/3', effect: '−8% durability wear per node · max −24%' },
+  surv_shield_regen_delay_regen_family_2: { name: 'Armor Wear 2/3', effect: '−8% durability wear per node · max −24%' },
+  surv_shield_regen_delay_regen_family_3: { name: 'Armor Wear 3/3', effect: '−8% durability wear per node · max −24%' },
+  surv_aegis_damage_reduction_1: { name: 'Fortified Plating 1/2', effect: '+5 DEF per node · max +10 DEF' },
+  surv_aegis_damage_reduction_2: { name: 'Fortified Plating 2/2', effect: '+5 DEF per node · max +10 DEF' },
+  surv_shield_cell_refill_1: { name: 'Field Repair 1/3', effect: '−10% Stash repair materials per node · max −30%' },
+  surv_shield_cell_refill_2: { name: 'Field Repair 2/3', effect: '−10% Stash repair materials per node · max −30%' },
+  surv_shield_cell_refill_3: { name: 'Field Repair 3/3', effect: '−10% Stash repair materials per node · max −30%' },
+  surv_reactive_break_shockwave_1: { name: 'Reactive Plating 1/3', effect: '+6% knockback per node on a 60px pulse when a piece breaks' },
+  surv_reactive_break_shockwave_2: { name: 'Reactive Plating 2/3', effect: '+6% knockback per node on a 60px pulse when a piece breaks' },
+  surv_reactive_break_shockwave_3: { name: 'Reactive Plating 3/3', effect: '+6% knockback per node on a 60px pulse when a piece breaks' },
+  surv_phase_break_effect_1: { name: 'Phase Weave 1/2', effect: '+0.1s Phase-Weave Phase Step invulnerability per node' },
+  surv_phase_break_effect_2: { name: 'Phase Weave 2/2', effect: '+0.1s Phase-Weave Phase Step invulnerability per node' },
+  tech_medic_shield_relay_efficiency_1: { name: 'Medic / Bulwark efficiency 1/3', effect: '+5% Medic heal and +2 Bulwark DEF per node' },
+  tech_medic_shield_relay_efficiency_2: { name: 'Medic / Bulwark efficiency 2/3', effect: '+5% Medic heal and +2 Bulwark DEF per node' },
+  tech_medic_shield_relay_efficiency_3: { name: 'Medic / Bulwark efficiency 3/3', effect: '+5% Medic heal and +2 Bulwark DEF per node' },
+  surv_active_kinetic_pulse: { name: 'Kinetic Barrier', effect: ACTIVES.surv_active_kinetic_pulse.effect },
+  tech_active_emp_pulse: { name: 'Armor Shred Pulse', effect: ACTIVES.tech_active_emp_pulse.effect },
+  surv_keystone_shield_siphon: { name: 'Armor Siphon', effect: KEYSTONES.surv_keystone_shield_siphon.effect },
+  arcane_keystone_mana_shield: { name: 'Mana Shield', effect: KEYSTONES.arcane_keystone_mana_shield.effect },
+};
+for (const [id, copy] of Object.entries(ARMOR_NODE_COPY)) {
+  const n = NODES[id];
+  if (!n) continue;
+  if (copy.name) { n.name = copy.name; n.short = copy.name; }
+  if (copy.effect) { n.effect = copy.effect; n.desc = copy.effect; }
 }
 
 export const NEIGHBORS = {};

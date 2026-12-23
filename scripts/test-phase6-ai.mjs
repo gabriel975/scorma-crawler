@@ -35,20 +35,20 @@ assert.deepStrictEqual(BIOME_ELITES.mines, ['foreman_mech']);
 assert.deepStrictEqual(BIOME_ELITES.roots, ['sporeweaver']);
 assert.deepStrictEqual(BIOME_ELITES.tombs, ['dread_knight']);
 
-// Shield definitions directly on shielded ENEMIES & BOSSES
-for (const [id, minShield] of [
-  ['turret', 30],
-  ['golem', 40],
+// DEF definitions on armored ENEMIES & BOSSES
+for (const [id, minDef] of [
+  ['turret', 40],
+  ['golem', 60],
   ['cult_gunner', 20],
-  ['cult_caster', 30],
-  ['foreman_mech', 60],
+  ['cult_caster', 25],
+  ['foreman_mech', 75],
   ['dread_knight', 70],
 ]) {
-  assert.ok(ENEMIES[id]?.shield >= minShield, `${id} should define shield >= ${minShield}`);
+  assert.ok(ENEMIES[id]?.def >= minDef, `${id} should define def >= ${minDef}`);
 }
-assert.strictEqual(ENEMIES.sporeweaver.shield, 0, 'sporeweaver has 0 shield');
-assert.ok(BOSSES.drill_colossus.shield >= 200, 'drill_colossus defines shield');
-assert.ok(BOSSES.tomb_lich.shield >= 150, 'tomb_lich defines shield');
+assert.strictEqual(ENEMIES.sporeweaver.def, 0, 'sporeweaver has 0 def');
+assert.ok(BOSSES.drill_colossus.def >= 120, 'drill_colossus defines def');
+assert.ok(BOSSES.tomb_lich.def >= 90, 'tomb_lich defines def');
 
 // 2. All 3 bosses = 600 XP invariant & rootmother fire 2x weakness
 const bossIds = Object.keys(BOSSES);
@@ -61,7 +61,7 @@ assert.strictEqual(damageMultiplier('rootmother', 'ice', false), 1.5, 'rootmothe
 
 // 3. Elite loot drops: guaranteed Uncommon+, Epic BP drops in raid, 0 BP in Training Ground
 const TIER_IDX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
-const REWARD_TYPES = new Set(['gun', 'magic', 'mod', 'rune', 'kit', 'shield', 'material']);
+const REWARD_TYPES = new Set(['gun', 'magic', 'mod', 'rune', 'kit', 'armor', 'gem', 'material']);
 
 let raidEpicBpCount = 0;
 const raidRng = new Rng(1337);
@@ -250,11 +250,11 @@ for (const biomeId of ['mines', 'roots', 'tombs']) {
 // 8. Game-design invariants sanity check
 assert.strictEqual(xpForLevel(1), Math.round(85 * Math.pow(1, 1.18)), 'XP curve lvl 1');
 assert.strictEqual(xpForLevel(10), Math.round(85 * Math.pow(10, 1.18)), 'XP curve lvl 10');
-assert.strictEqual(RECIPES.length, 244, 'Total recipes must remain 244');
-assert.strictEqual(RECIPES.filter((r) => recipeRequiresBlueprint(r)).length, 91, 'BP-gated recipes must remain 91');
-assert.strictEqual(SAVE_VERSION, 4, 'Save version must remain 4');
+assert.strictEqual(RECIPES.length, 297, 'Total recipes must remain 297 after armor/gem recipes');
+assert.strictEqual(RECIPES.filter((r) => recipeRequiresBlueprint(r)).length, 115, 'BP-gated recipes must remain 115');
+assert.strictEqual(SAVE_VERSION, 5, 'Save version must be 5');
 const migrated = migrateSave({ version: 3, credits: 500, stash: [], xp: 100, level: 2 });
-assert.strictEqual(migrated.version, 4, 'v3 save migrates to v4');
+assert.strictEqual(migrated.version, 5, 'v3 save migrates to v5');
 assert.strictEqual(migrated.credits, 500, 'migrated save preserves credits');
 assert.ok(Array.isArray(migrated.unlockedBlueprints), 'migrated save initializes unlockedBlueprints');
 

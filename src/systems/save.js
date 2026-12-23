@@ -4,9 +4,17 @@ import { SKILL_TREE_VER, migrateSkillTree } from '../data/attributes.js';
 import { CROWBAR_ID, ITEMS } from '../data/items.js';
 import * as ItemAPI from '../data/items.js';
 import { resolveDeployMapId } from '../data/biomes.js';
-import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isQuickUseItem } from './inventory.js';
+import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, ARMOR_SLOTS, isQuickUseItem } from './inventory.js';
+import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/armor.js';
+import { makeItem } from '../data/items.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
+
+const SCRAP_BY_SLOT = {
+  helmet: 'armor_scrap_helmet',
+  vest: 'armor_scrap_vest',
+  boots: 'armor_scrap_boots',
+};
 
 const REMOVED_IDS = new Set([
   'tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope',
@@ -142,6 +150,11 @@ export function sanitizeItem(raw) {
     if (item.hp == null) item.hp = def.hp || (id === 'drone_legendary' ? 140 : 90);
   }
   if (def.type === 'tool' && def.charges && item.charges == null) item.charges = def.charges;
+  if (def.type === 'armor') {
+    normalizeArmorInstance(item, def);
+    item.sockets = item.sockets.map((gid) => (gid && ITEMS[gid]?.type === 'gem' ? gid : null));
+  }
+  if (def.type === 'drone' && item.shieldFill != null) delete item.shieldFill;
   return item;
 }
 
@@ -188,7 +201,9 @@ export function migrateLoadout(raw) {
   };
 
   out.kit = raw.kit ? { ...raw.kit } : null;
-  out.shield = raw.shield ? { ...raw.shield } : null;
+  for (const s of ARMOR_SLOTS) {
+    if (raw[s]) out[s] = { ...raw[s] };
+  }
 
   placeOrStash(raw.primary, ['weapon1', 'weapon2', 'weapon3']);
   placeOrStash(raw.secondary, ['weapon1', 'weapon2', 'weapon3'].filter((s) => !out[s]));
@@ -231,6 +246,98 @@ function migrateItemsInSave(data) {
   data.loadout = sanitizeLoadout(data.loadout || {});
 }
 
+function refundTableValue(id, qty = 1) {
+  const unit = SHIELD_REFUND[id];
+  if (unit == null) return 0;
+  return unit * Math.max(1, qty | 0);
+}
+
+function isLegacyShieldOrCell(id) {
+  return !!(id && Object.prototype.hasOwnProperty.call(SHIELD_REFUND, id));
+}
+
+function scanRefundItem(item, creditsOut) {
+  if (!item || !item.id) return { keep: item, credits: 0 };
+  if (!isLegacyShieldOrCell(item.id)) return { keep: item, credits: 0 };
+  creditsOut.value += refundTableValue(item.id, item.qty || 1);
+  return { keep: null, credits: refundTableValue(item.id, item.qty || 1) };
+}
+
+function stockHasLegacyGear(stock) {
+  if (!Array.isArray(stock)) return false;
+  return stock.some((row) => {
+    const id = row?.id;
+    if (!id) return false;
+    if (isLegacyShieldOrCell(id)) return true;
+    if (String(id).startsWith('shield_')) return true;
+    return false;
+  });
+}
+
+function migrateBlueprintUnlocks(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of list || []) {
+    if (typeof raw !== 'string' || !raw) continue;
+    const recipeId = raw.startsWith('bp_') ? raw.slice(3) : raw;
+    const mapped = SHIELD_BP_MAP[recipeId];
+    const ids = mapped || [recipeId];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function grantScrapIfEmpty(loadout) {
+  if (!loadout || typeof loadout !== 'object') return;
+  for (const slot of ARMOR_SLOTS) {
+    if (loadout[slot]) continue;
+    try {
+      loadout[slot] = makeItem(SCRAP_BY_SLOT[slot], 1);
+    } catch (_) { /* item missing */ }
+  }
+}
+
+function migrateArmorSave(data) {
+  const bag = { value: 0 };
+  const lo = data.loadout && typeof data.loadout === 'object' ? data.loadout : {};
+
+  if (lo.shield) {
+    scanRefundItem(lo.shield, bag);
+    lo.shield = null;
+  }
+
+  for (const s of [...EQUIP_SLOTS, 'shield']) {
+    if (!lo[s]) continue;
+    const r = scanRefundItem(lo[s], bag);
+    lo[s] = r.keep;
+  }
+  if (Array.isArray(lo.bag)) {
+    lo.bag = lo.bag.map((it) => scanRefundItem(it, bag).keep);
+  }
+
+  if (Array.isArray(data.stash)) {
+    data.stash = data.stash.map((it) => scanRefundItem(it, bag).keep).filter(Boolean);
+  } else {
+    data.stash = [];
+  }
+
+  grantScrapIfEmpty(lo);
+  data.loadout = lo;
+
+  data.unlockedBlueprints = migrateBlueprintUnlocks(data.unlockedBlueprints);
+
+  if (stockHasLegacyGear(data.traderStock)) {
+    data.traderStock = null;
+    data.traderDay = -1;
+  }
+
+  if (bag.value) data.credits = (Number(data.credits) || 0) + bag.value;
+}
+
 export function migrateSave(data) {
   const ver = Number(data.version) || 1;
   if (data.freeLoadout == null && data.freeKit != null) data.freeLoadout = !!data.freeKit;
@@ -251,6 +358,12 @@ export function migrateSave(data) {
     data.loadout = { ...emptyLoadout(), ...(data.loadout || {}) };
     data.loadout = stripCrowbars(data.loadout);
     if (Array.isArray(data.stash)) data.stash = data.stash.filter((i) => i && i.id !== CROWBAR_ID);
+  }
+
+  // v4 → v5: refund shields/cells, grant Scrap armor, remap Blueprints.
+  // Must run before sanitize so removed shield/cell ids still refund.
+  if (ver < 5) {
+    migrateArmorSave(data);
   }
 
   if (ver < 3) {
