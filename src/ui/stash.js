@@ -64,9 +64,21 @@ import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
 } from '../data/raidModifiers.js';
+import {
+  ARMOR_SLOTS, ARMOR_CLASSES, ARMOR_SETS, classDisplayName, socketsForRarity, normalizeArmorInstance,
+} from '../data/armor.js';
+import { repairCostFor } from '../systems/defense.js';
+import { socketGem, unsocketGem, isGemItem } from '../systems/sockets.js';
+import {
+  armorPieceBroken, ensureArmorEquipSlots, formatArmorDurability, formatDefDr, readArmorHud,
+} from './armorUi.js';
 
-const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'shield', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'blueprint', 'material', 'lore'];
-const TRADER_STOCK_VER = 5;
+const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'armor', 'gem', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'blueprint', 'material', 'lore'];
+const TRADER_STOCK_VER = 6;
+const ARMOR_CLASS_FILTERS = [
+  { id: 'all', label: 'All classes' },
+  ...Object.values(ARMOR_CLASSES).map((c) => ({ id: c.id, label: c.name })),
+];
 const NAV_TABS = [
   ['lobby', 'Lobby'],
   ['loadout', 'Stash'],
@@ -138,7 +150,9 @@ class StashScreen {
     this.preRaid = false;
     this.peerMenu = null; // { id, x, y } host context menu on teammate
     this.stashFilter = 'all';
+    this.stashArmorClass = 'all';
     this.sellFilter = 'all';
+    this.sellArmorClass = 'all';
     this.craftCatFilter = 'all';
     this.traderBuyIndex = null; // selected stock row index in traderStock()
     this.buyQty = 1;
@@ -217,18 +231,14 @@ class StashScreen {
     return next;
   }
 
-  // Keeps the loadout legal: bag overflow and over-tier shields go back to the stash.
+  // Keeps the loadout legal: bag overflow goes back to the stash.
   normalize() {
     const inv = this.inv;
+    ensureArmorEquipSlots(inv.eq);
     const stats = computeStats(this.d, inv);
     inv.bonus = { slots: stats.slots, weight: stats.weight };
     // Overflow when kit/slots shrink: return truncated bag items to stash (never deleted).
     for (const it of inv.ensureBagSlots()) this.d.stash.push(it);
-    if (inv.eq.shield && ITEMS[inv.eq.shield.id].shieldTier > inv.kitDef().maxShieldTier) {
-      this.d.stash.push(inv.eq.shield);
-      inv.eq.shield = null;
-      toast('Shield too heavy for this kit: moved to stash');
-    }
     // Kit change can shrink quick-use / safe — overflow goes bag then stash (never deleted).
     const overflow = inv.trimInactiveSlots();
     for (const it of overflow) this.d.stash.push(it);
@@ -844,8 +854,11 @@ class StashScreen {
   }
 
   // ------------------------------------------------------------ Loadout & stash
-  sortedStash(filterId = 'all') {
-    const filtered = this.d.stash.filter((it) => matchesStashFilter(ITEMS[it.id], filterId));
+  sortedStash(filterId = 'all', armorClass = 'all') {
+    let filtered = this.d.stash.filter((it) => matchesStashFilter(ITEMS[it.id], filterId));
+    if (filterId === 'armor' && armorClass && armorClass !== 'all') {
+      filtered = filtered.filter((it) => ITEMS[it.id]?.armorClass === armorClass);
+    }
     // Custom: keep the player's drag order (stash array order).
     if (this.stashOrder === 'custom') return filtered;
     return [...filtered].sort((a, b) => {
@@ -925,7 +938,6 @@ class StashScreen {
     for (const slot of inv.visibleEquipSlots()) {
       if (!slotAccepts(slot, item)) continue;
       if (isSafeSlot(slot) && this.hasLoaner()) continue;
-      if (slot === 'shield' && ITEMS[item.id]?.shieldTier > inv.kitDef().maxShieldTier) continue;
       out.push(slot);
     }
     return out;
@@ -935,7 +947,7 @@ class StashScreen {
     const freeLock = this.isFreeLoadoutSelected();
     const isLocked = locked || freeLock;
     return itemSlot(freeLock ? null : inv.eq[slot], {
-      big: true, label: SLOT_NAMES[slot], locked: isLocked,
+      big: true, label: SLOT_NAMES[slot] || slot, locked: isLocked,
       selected: !freeLock && sel && sel.where === slot,
       dragPayload: (!freeLock && inv.eq[slot]) ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
       onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
@@ -1011,8 +1023,12 @@ class StashScreen {
     gear.appendChild(h('div.loadout-label', 'Gear'));
     const grow = h('div.loadout');
     grow.appendChild(this.renderEquipSlot(inv, 'kit', sel));
-    grow.appendChild(this.renderEquipSlot(inv, 'shield', sel));
+    for (const slot of ARMOR_SLOTS) grow.appendChild(this.renderEquipSlot(inv, slot, sel));
     gear.appendChild(grow);
+    if (!this.isFreeLoadoutSelected()) {
+      const hud = readArmorHud(inv);
+      gear.appendChild(h('div.small.muted', `${hud.label}${hud.setName ? ` · Set ${hud.setName}` : ''}`));
+    }
     wrap.appendChild(gear);
 
     const qSlots = inv.activeQuickSlots();
@@ -1080,6 +1096,7 @@ class StashScreen {
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
+      h('span', formatDefDr(stats.def || readArmorHud(inv).def)),
     ));
     const loadoutInner = h('div');
     loadoutInner.appendChild(this.renderLoadoutSections(inv, sel));
@@ -1110,7 +1127,7 @@ class StashScreen {
     loadoutPane.appendChild(this.wrapFreeKitLock(loadoutInner));
     if (this.hasLoaner() && !freeLock) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
-    const filtered = this.sortedStash(this.stashFilter);
+    const filtered = this.sortedStash(this.stashFilter, this.stashArmorClass);
     const stashValue = sumDisplayedItemValues(filtered);
     const stashTitle = h('div.pane-title');
     stashTitle.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
@@ -1122,6 +1139,12 @@ class StashScreen {
     }, `small${this.sellMode ? ' primary' : ' ghost'}`));
     stashPane.appendChild(stashTitle);
     stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
+    if (this.stashFilter === 'armor') {
+      stashPane.appendChild(this.filterRow(ARMOR_CLASS_FILTERS, this.stashArmorClass, (id) => { this.stashArmorClass = id; this.render(); }));
+    }
+    stashPane.appendChild(h('div.row', { style: { margin: '6px 0', gap: '6px' } },
+      btn('Repair All', () => this.repairAllArmor(), 'small'),
+    ));
     stashPane.appendChild(this.filterRow(
       [
         { id: 'auto', label: 'Type' },
@@ -1188,7 +1211,6 @@ class StashScreen {
       if (isSafeSlot(slot) && this.hasLoaner()) return;
       if (isQuickSlot(slot) && !inv.activeQuickSlots().includes(slot)) return;
       if (isSafeSlot(slot) && !inv.activeSafeSlots().includes(slot)) return;
-      if (slot === 'shield' && ITEMS[item.id].shieldTier > inv.kitDef().maxShieldTier) return;
       if (from === 'stash') this.equipFromStash(item, slot);
       else { inv.equip(item.uid, slot); this.normalize(); this.render(); }
       return;
@@ -1275,15 +1297,25 @@ class StashScreen {
       }
     }
 
+    if (d.type === 'armor') this.renderArmorPanel(el, item);
+    if (d.type === 'gem' && context === 'loadout') {
+      el.appendChild(h('div.small.muted', 'Select Rare+ armor and click an empty socket to fit this gem.'));
+    }
+
     const actions = h('div.actions');
     const value = itemValue(item);
+    if (context === 'loadout' && d.type === 'armor') {
+      const cost = this.armorRepairCost(item);
+      if (cost) {
+        actions.appendChild(btn(`Repair (${cost.units} ${ITEMS[cost.mat]?.name || cost.mat})`, () => this.repairArmorItem(item), 'small primary'));
+      } else {
+        actions.appendChild(h('div.small.muted', 'Durability full'));
+      }
+    }
     if (context === 'loadout') {
       if (this.isFreeLoadoutSelected()) {
         actions.appendChild(h('div.small.muted', 'Free Kit selected — loadout locked until raid load-in.'));
       } else if (where === 'stash') {
-        if (d.type === 'shield' && d.shieldTier > inv.kitDef().maxShieldTier) {
-          actions.appendChild(btn(`Needs better Loadout`, () => toast('Your Loadout cannot hold this shield tier'), 'small ghost'));
-        }
         for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
         }
@@ -1496,8 +1528,8 @@ class StashScreen {
         block.appendChild(btn('Load healing items', () => this.loadDroneMedic(drone), 'small'));
       }
       if (mid === 'drone_mod_shield') {
-        block.appendChild(h('div.small.muted', `Shield fill ${Math.round(drone.shieldFill || 0)}`));
-        block.appendChild(btn('Load shield cells', () => this.loadDroneShield(drone), 'small'));
+        const defGain = ITEMS[mid]?.bulwarkDef || 20;
+        block.appendChild(h('div.small.muted', `Bulwark: owner gains +${defGain} DEF while this drone is active.`));
       }
       if (mid === 'drone_mod_collector') {
         const cargo = (drone.moduleAtts || []).flat().reduce((n, id) => n + (ITEMS[id]?.eff?.storage || 0), 0);
@@ -1596,25 +1628,6 @@ class StashScreen {
     }
   }
 
-  loadDroneShield(drone) {
-    const shieldValue = (d) => d?.use?.shield || 0;
-    const cells = this.d.stash.filter((i) => shieldValue(ITEMS[i.id]) > 0);
-    if (!cells.length) { toast('No shield cells in stash'); return; }
-    const list = h('div.list');
-    const root = modal('Load shield cell', [list], [['Cancel']]);
-    for (const c of cells) {
-      const d = ITEMS[c.id];
-      const amt = shieldValue(d);
-      list.appendChild(h('div.list-item', { onClick: () => {
-        root.remove();
-        this.takeFromStashById(c.id, 1);
-        drone.shieldFill = (drone.shieldFill || 0) + amt;
-        this.persist();
-        this.render();
-      } }, h('span.n', d.name), h('span.small.muted', `+${amt} fill`)));
-    }
-  }
-
   applyFreeKit({ onDone, confirm = true } = {}) {
     const run = () => {
       // Flag only — Free Kit items are issued at raid load-in, never in the hub.
@@ -1651,6 +1664,140 @@ class StashScreen {
     else this.applyFreeKit();
   }
 
+  armorRepairMul() {
+    const stats = computeStats(this.d, this.inv);
+    return stats.repairCost != null ? stats.repairCost : 1;
+  }
+
+  armorRepairCost(item) {
+    const d = itemDef(item);
+    if (!d || d.type !== 'armor') return null;
+    normalizeArmorInstance(item, d);
+    return repairCostFor(item, d, this.armorRepairMul());
+  }
+
+  allArmorPieces() {
+    const out = [];
+    ensureArmorEquipSlots(this.inv.eq);
+    for (const slot of ARMOR_SLOTS) {
+      const it = this.inv.eq[slot];
+      if (it && itemDef(it)?.type === 'armor') out.push(it);
+    }
+    for (const it of this.inv.bag || []) {
+      if (it && itemDef(it)?.type === 'armor') out.push(it);
+    }
+    for (const it of this.d.stash) {
+      if (it && itemDef(it)?.type === 'armor') out.push(it);
+    }
+    return out;
+  }
+
+  repairArmorItem(item, { silent = false } = {}) {
+    const d = itemDef(item);
+    if (!d || d.type !== 'armor') return false;
+    normalizeArmorInstance(item, d);
+    const cost = repairCostFor(item, d, this.armorRepairMul());
+    if (!cost) {
+      if (!silent) toast('Durability already full');
+      return false;
+    }
+    if (this.countInStash(cost.mat) < cost.units) {
+      if (!silent) toast(`Need ${cost.units} ${ITEMS[cost.mat]?.name || cost.mat}`);
+      sfx.play('deny');
+      return false;
+    }
+    this.takeFromStashById(cost.mat, cost.units);
+    item.durability = d.durabilityMax;
+    if (!silent) {
+      sfx.play('craft');
+      toast(`Repaired ${d.name}`);
+      this.normalize();
+      this.render();
+    }
+    return true;
+  }
+
+  repairAllArmor() {
+    const pieces = this.allArmorPieces();
+    let n = 0;
+    for (const item of pieces) {
+      if (this.repairArmorItem(item, { silent: true })) n += 1;
+    }
+    if (!n) {
+      toast('Nothing to repair (or missing materials)');
+      sfx.play('deny');
+      return;
+    }
+    sfx.play('craft');
+    toast(`Repaired ${n} armor piece${n === 1 ? '' : 's'}`);
+    this.normalize();
+    this.render();
+  }
+
+  renderArmorPanel(parent, item) {
+    const d = itemDef(item);
+    if (!d || d.type !== 'armor') return;
+    normalizeArmorInstance(item, d);
+    const set = ARMOR_SETS[d.set];
+    parent.appendChild(h('div.small', `${classDisplayName(d.armorClass)} · ${d.def || 0} DEF`));
+    parent.appendChild(h('div.small', { cls: armorPieceBroken(item) ? 'warn' : '' },
+      armorPieceBroken(item) ? `Broken · ${formatArmorDurability(item)}` : `Durability ${formatArmorDurability(item)}`));
+    const n = socketsForRarity(d.tier);
+    if (n > 0) {
+      parent.appendChild(h('div.small.muted', 'Sockets (click to fit / remove gems)'));
+      const row = h('div.modslots');
+      for (let i = 0; i < n; i++) {
+        const gid = item.sockets[i];
+        const cell = h('div.modslot', { title: gid ? (ITEMS[gid]?.name || gid) : 'empty socket' });
+        if (gid && ITEMS[gid]) {
+          cell.appendChild(h('img', { src: iconUrl(ITEMS[gid].icon, 2) }));
+          cell.onclick = () => this.unsocketArmorGem(item, i);
+        } else {
+          cell.textContent = 'gem';
+          cell.onclick = () => this.pickArmorGem(item, i);
+        }
+        row.appendChild(cell);
+      }
+      parent.appendChild(row);
+    } else {
+      parent.appendChild(h('div.tiny.muted', 'Common / Uncommon armor has no sockets.'));
+    }
+    if (set?.bonusText) parent.appendChild(h('div.tiny.muted', `Set ${set.name}: ${set.bonusText}`));
+  }
+
+  pickArmorGem(armor, socketIndex) {
+    const gems = this.d.stash.filter((i) => isGemItem(i));
+    if (!gems.length) { toast('No gems in stash'); return; }
+    const list = h('div.list');
+    const root = modal('Socket gem', [list], [['Cancel']]);
+    for (const g of gems) {
+      list.appendChild(h('div.list-item', { onClick: () => {
+        root.remove();
+        const res = socketGem(armor, socketIndex, g, this.d.stash);
+        if (!res.ok) {
+          sfx.play('deny');
+          toast(res.error || 'Cannot socket');
+          return;
+        }
+        sfx.play('craft');
+        this.persist();
+        this.render();
+      } }, h('img', { src: iconUrl(ITEMS[g.id].icon, 2) }), h('span.n', ITEMS[g.id].name)));
+    }
+  }
+
+  unsocketArmorGem(armor, socketIndex) {
+    const res = unsocketGem(armor, socketIndex, this.d.stash);
+    if (!res.ok) {
+      sfx.play('deny');
+      toast(res.error || 'Cannot unsocket');
+      return;
+    }
+    sfx.play('item', { vol: 0.5 });
+    this.persist();
+    this.render();
+  }
+
   // ------------------------------------------------------------ Trader
   traderStock() {
     const day = Math.floor(Date.now() / 86400000);
@@ -1659,11 +1806,11 @@ class StashScreen {
       const stock = [];
       const fixed = [
         'ammo_light:40', 'ammo_shell:16', 'ammo_rifle:30', 'ammo_heavy:10', 'ammo_fuel:80', 'ammo_grenade:3',
-        'c_bandage:1', 'c_cell_s:1', 'c_cell_l:1', 'c_medkit:1', 'c_mana:1', 'c_antidote:1', 'c_stim:1',
+        'c_bandage:1', 'c_medkit:1', 'c_mana:1', 'c_antidote:1', 'c_stim:1',
         'c_flare:2', 'c_frag:1', 'c_smoke:1', 'tool_trap:1',
         'gun_scrap_smg:1', 'gun_rusty_carbine:1', 'gun_service_pistol:1',
         'kit_shadow_0:1', 'kit_heavy_0:1', 'kit_arcane_0:1', 'kit_scout_0:1', 'kit_medic_0:1', 'kit_gunner_0:1',
-        'shield_core_0:1', 'shield_core_1:1',
+        'armor_scrap_helmet:1', 'armor_scrap_vest:1', 'armor_scrap_boots:1',
         'mat_scrap:5', 'mat_cloth:5', 'mat_bone:5', 'mat_fiber:5', 'mat_scrap_parts:3', 'mat_arcane_dust:3',
         'mat_powder:3', 'mat_volatile_oil:2', 'mat_med:2', 'mat_kevlar:2', 'mat_std_parts:2', 'mat_rune_stone:2', 'mat_circuit:2',
       ];
@@ -1680,7 +1827,7 @@ class StashScreen {
       const maxTier = Math.min(3, 1 + Math.floor(lvl / 4)); // up to Epic occasional; never Legendary/Special
       const gear = allItemsOfType('gun').concat(
         allItemsOfType('magic'), allItemsOfType('mod'), allItemsOfType('rune'),
-        allItemsOfType('kit'), allItemsOfType('shield'), allItemsOfType('tool'),
+        allItemsOfType('kit'), allItemsOfType('armor'), allItemsOfType('tool'),
       ).filter((x) => TIER_INDEX[x.tier] >= 1 && TIER_INDEX[x.tier] <= maxTier
         && x.id !== 'kit_basic' && x.id !== 'c_heartbloom' && x.id !== CROWBAR_ID
         && x.type !== 'key' && x.type !== 'drone' && x.type !== 'blueprint'
@@ -1920,7 +2067,10 @@ class StashScreen {
     sellPane.appendChild(h('h2', 'Sell from stash'));
     sellPane.appendChild(h('div.small.muted', `Trader pays ${Math.round(this.sellRate() * 100)}% of value. Loaner gear is worthless.`));
     sellPane.appendChild(this.filterRow(STASH_FILTERS, this.sellFilter, (id) => { this.sellFilter = id; this.render(); }));
-    const filtered = this.sortedStash(this.sellFilter);
+    if (this.sellFilter === 'armor') {
+      sellPane.appendChild(this.filterRow(ARMOR_CLASS_FILTERS, this.sellArmorClass, (id) => { this.sellArmorClass = id; this.render(); }));
+    }
+    const filtered = this.sortedStash(this.sellFilter, this.sellArmorClass);
     const grid = h('div.grid.mt');
     for (const it of filtered) {
       grid.appendChild(itemSlot(it, {
@@ -3282,7 +3432,7 @@ class StashScreen {
     const col = h('div.deploy-col', { 'data-scroll': 'pre-stash' });
     col.appendChild(h('h3', 'Stash'));
     col.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
-    const filtered = this.sortedStash(this.stashFilter);
+    const filtered = this.sortedStash(this.stashFilter, this.stashArmorClass);
     const grid = h('div.grid');
     const sel = this.findSelected();
     for (const it of filtered) {

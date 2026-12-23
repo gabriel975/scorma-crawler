@@ -94,6 +94,18 @@ export function itemSlot(item, opts = {}) {
         && save.data.unlockedBlueprints.includes(d.recipeId);
       el.appendChild(h('span.bp-badge', { cls: known ? 'known' : 'new' }, known ? 'Known' : 'New'));
     }
+    if (d.type === 'armor') {
+      const max = d.durabilityMax || 1;
+      const cur = item.durability != null ? item.durability : max;
+      const broken = cur <= 0;
+      if (broken) el.classList.add('broken');
+      const ratio = Math.max(0, Math.min(1, cur / max));
+      el.appendChild(h('div.dur-bar', h('div.fill', { style: { width: `${Math.round(ratio * 100)}%` } })));
+      const socks = Array.isArray(item.sockets) ? item.sockets : [];
+      if (socks.length) {
+        el.appendChild(h('div.sock-pips', socks.map((g) => h('i', { cls: g ? 'on' : '' }))));
+      }
+    }
     attachTooltip(el, item);
   }
   if (opts.label) el.appendChild(h('span.label', opts.label));
@@ -242,7 +254,7 @@ export function itemSummary(item) {
 export function typeName(d) {
   return {
     gun: `${d.gunType} (tech)`, magic: 'magic weapon', melee: 'melee tool', tool: 'tool', kit: 'loadout',
-    shield: 'shield', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key',
+    armor: 'armor', gem: 'gemstone', consumable: 'quick-use', material: 'material', ammo: 'ammo', key: 'key',
     blueprint: 'blueprint',
     mod: 'weapon upgrade', rune: 'rune', lore: 'journal page', drone: 'drone',
     drone_module: 'drone module', drone_mod: 'drone module',
@@ -287,12 +299,26 @@ export function statLines(item) {
   } else if (d.type === 'kit') {
     out.push(['Slots', `${d.slots}`]);
     out.push(['Weight cap', `${d.weightCap} kg`]);
-    out.push(['Max shield', d.maxShieldTier ? tierLabelFromIndex(d.maxShieldTier) : 'none']);
-  } else if (d.type === 'shield') {
-    out.push(['Capacity', `${d.capacity}`]);
-    out.push(['Requires Loadout', tierLabelFromIndex(d.shieldTier) + '+']);
-    if (d.breakInvuln) out.push(['Break invuln', `${d.breakInvuln}s`]);
-    if (d.breakSpeed) out.push(['Break speed', `+${Math.round(d.breakSpeed * 100)}%`]);
+  } else if (d.type === 'armor') {
+    out.push(['DEF', `${d.def ?? 0}`]);
+    const max = d.durabilityMax || 1;
+    const cur = item.durability != null ? item.durability : max;
+    out.push(['Durability', cur <= 0 ? `Broken 0/${max}` : `${Math.round(cur)}/${max}`]);
+    if (d.armorSlot) out.push(['Slot', d.armorSlot]);
+    if (d.set) out.push(['Set', d.set]);
+    if (d.stats) {
+      for (const [k, v] of Object.entries(d.stats)) {
+        out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 && v !== 0 ? `${Math.round(v * 100)}%` : v)]);
+      }
+    }
+    const socks = Array.isArray(item.sockets) ? item.sockets : [];
+    if (socks.length) out.push(['Sockets', socks.map((g) => (g ? (ITEMS[g]?.name || g) : 'empty')).join(', ')]);
+  } else if (d.type === 'gem') {
+    if (d.stats) {
+      for (const [k, v] of Object.entries(d.stats)) {
+        out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 && v !== 0 ? `${Math.round(v * 100)}%` : v)]);
+      }
+    }
   } else if (d.type === 'mod' || d.type === 'rune') {
     for (const [k, v] of Object.entries(d.eff)) out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 ? Math.round(v * 100) + '%' : v)]);
     if (d.modType) out.push(['Fits', d.modType + ' slot']);

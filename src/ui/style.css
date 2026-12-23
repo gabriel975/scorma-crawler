@@ -502,7 +502,25 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; transition: width 0.08s linear; }
 .bar .txt { position: absolute; left: 6px; top: -1px; font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; letter-spacing: 1px; }
 .bar.hp .fill { background: linear-gradient(#ff6b6b, #c22a2a); }
-.bar.shield .fill { background: linear-gradient(#7fd0ff, #3f6fa8); }
+.hud-armor { display: flex; flex-direction: column; gap: 3px; }
+.hud-def { font-size: 11px; letter-spacing: 1px; color: #d8e0e8; text-shadow: 1px 1px 0 #000; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; padding: 2px 6px; }
+.hud-armor-icons { display: flex; gap: 4px; }
+.armor-ico { position: relative; width: 36px; height: 36px; background: rgba(11,10,14,0.85); box-shadow: 0 0 0 2px #000, 0 0 0 3px #3a3546; display: flex; align-items: center; justify-content: center; }
+.armor-ico img { width: 24px; height: 24px; image-rendering: pixelated; }
+.armor-ico.empty { opacity: 0.45; }
+.armor-ico.broken { box-shadow: 0 0 0 2px #000, 0 0 0 3px #e03b3b; }
+.armor-ico .dur-bar { position: absolute; left: 2px; right: 2px; bottom: 2px; height: 3px; background: #0b0a0e; }
+.armor-ico .dur-bar .fill { height: 100%; background: #9fa7b3; }
+.armor-ico.broken .dur-bar .fill { background: #e03b3b; width: 0 !important; }
+.armor-ico .broken-tag { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 8px; color: #ff8b8b; font-weight: bold; text-shadow: 1px 1px 0 #000; background: rgba(80,10,10,0.55); }
+.hud-set { font-size: 10px; color: var(--gold); text-shadow: 1px 1px 0 #000; letter-spacing: 1px; }
+.slot .dur-bar { position: absolute; left: 2px; right: 2px; bottom: 2px; height: 3px; background: #0b0a0e; }
+.slot .dur-bar .fill { height: 100%; background: #9fa7b3; }
+.slot.broken { box-shadow: 0 0 0 2px #e03b3b; }
+.slot .sock-pips { position: absolute; left: 2px; top: 2px; display: flex; gap: 2px; }
+.slot .sock-pips i { width: 5px; height: 5px; background: #3a3546; box-shadow: 0 0 0 1px #000; display: block; }
+.slot .sock-pips i.on { background: #ffd35a; }
+.boss-def { font-size: 10px; }
 .bar.stam .fill { background: linear-gradient(#9fe08a, #4c9a3a); }
 .bar.mana .fill { background: linear-gradient(#d9a8ff, #8f3fb0); }
 .bar.thin { height: 8px; }
@@ -573,9 +591,9 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .squad { position: absolute; left: 14px; top: 176px; display: flex; flex-direction: column; gap: 4px; }
 .mate { background: rgba(11,10,14,0.8); padding: 3px 8px; font-size: 11px; width: 150px; box-shadow: 0 0 0 1px #3a3546; }
 .mate .mbar { height: 4px; background: #c22a2a; margin-top: 2px; }
-.mate .msh { height: 3px; background: #3f6fa8; margin-top: 1px; }
+.mate .mdef { font-size: 9px; color: #d8e0e8; margin-top: 2px; letter-spacing: 0.5px; }
 /* Bottom-left above HP bars — stays clear of bottom-right weapon HUD at 1280×800. */
-.hint { position: absolute; left: 14px; bottom: 98px; max-width: 300px; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; line-height: 1.35; }
+.hint { position: absolute; left: 14px; bottom: 156px; max-width: 300px; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-shadow: 1px 1px 0 #000; line-height: 1.35; }
 
 /* radial wheel */
 .wheel { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; transform: translate(-50%, -50%); pointer-events: none !important; }

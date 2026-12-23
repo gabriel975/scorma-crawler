@@ -25,7 +25,7 @@ Lobby top navigation, party stage, chat (MP), Ready Up + Free Kit flow, compact 
 
 ### Phase 2 — Items & Weapons Rework (Done — PR #54)
 
-Full gun/magic/attachment/rune/kit/shield/drone roster, Free Loadout, material-chain economy, Trader audit. Follow-up: missing texture fixes (#55), Free Kit Common shield at load-in (#58).
+Full gun/magic/attachment/rune/kit/armor/drone roster, Free Loadout, material-chain economy, Trader audit. Follow-up: missing texture fixes (#55), Free Kit Scrap armor at load-in (#58).
 
 ### Phase 3 — Skill Tree / Skills Rework (Done — PR #60 + #63)
 
@@ -68,7 +68,7 @@ Soundscapes, directional audio, impactful combat VFX, extraction tension — pol
 | #55 | Fix missing Phaser textures for rework items |
 | #56 | Q-wheel hover/hit-test alignment |
 | #57 | Preserve lobby map selection after raid return |
-| #58 | Free Kit at raid load-in + Common shield |
+| #58 | Free Kit at raid load-in + Scrap armor |
 | #59 | PeerJS **Open Rooms** directory (experimental) |
 | #60 | Skills tree rework (5 branches / 284 / 10 / 15) |
 | #61 | Version watermark on every screen |

@@ -87,8 +87,8 @@ export function showHelp(onClose) {
     h('p.small', 'Every raid has a biome quest (Ore Line / Feed the Heart / Light the Seals). Progress shows in the HUD. Completing it unlocks a reward container or vault.'),
     h('h3.mt', 'Noise, light and sight'),
     h('p.small', 'Fog of war hides unexplored tiles; your light reveals what you can see. Sprinting, shooting, casting and forcing doors make noise rings that draw enemies. Your torch helps you see, but enemies see the glow too.'),
-    h('h3.mt', 'Shields'),
-    h('p.small', 'Shields absorb damage first and never regenerate: refill them with shield cells from the quick-use wheel. Your Loadout decides how strong a shield you can wear.'),
+    h('h3.mt', 'Armor'),
+    h('p.small', 'Wear a Helmet, Vest, and Boots. DEF reduces incoming damage (DR = DEF / (DEF + 100)). Hits wear armor durability; broken pieces give no DEF until you Repair them in the Stash. Matching 3-piece sets grant a bonus.'),
   );
   modal('How to Play', [body], [['Close', onClose]]);
 }

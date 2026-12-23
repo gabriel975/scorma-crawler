@@ -30,13 +30,13 @@ scripts/         # computeVersion, Node tests, Playwright E2E
 
 | File | Role |
 |---|---|
-| `src/data/items.js` | 364 items; guns/magic/kits/shields/mods/runes/drones/materials/blueprints |
+| `src/data/items.js` | Item catalog; guns/magic/kits/armor/gems/mods/runes/drones/materials/blueprints |
 | `src/data/recipes.js` | 244 recipes; Blueprint gating helpers |
 | `src/data/attributes.js` + `skillTreeLayout.json` | Skill tree (284 nodes, 10 actives, 15 keystones) |
 | `src/data/rules.js` | XP, extract, combat, economy defaults |
 | `src/data/enemies.js` | Enemy/boss stats & kill XP |
 | `src/systems/loot.js` | Container/boss loot + Blueprint drop chances |
-| `src/systems/save.js` | Save v4 + migrations (`unlockedBlueprints`, etc.) |
+| `src/systems/save.js` | Save v5 + migrations (`unlockedBlueprints`, armor, etc.) |
 
 ## Documentation map
 
