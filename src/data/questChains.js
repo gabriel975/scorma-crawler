@@ -1,3 +1,4 @@
+// @ts-check
 // Persistent Story Quest Chains (3 biome tracks × 5 = 15) + Rotating Daily Contracts pool.
 // Pure data module — zero DOM dependencies.
 

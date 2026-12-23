@@ -11,9 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { RULES_DEFAULTS, RULES, containerLootXp, takeContainerLootXp, resetRulesLive, applyRulesOverrides } from '../src/data/rules.js';
 import { xpForLevel } from '../src/data/attributes.js';
 import { ENEMIES, BOSSES } from '../src/data/enemies.js';
+import { readRaidSources } from './readRaidSources.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
+const raidSrc = readRaidSources(root);
 
 function check(name, fn) {
   try {
@@ -167,18 +169,16 @@ check('quests.js never references xp awards', () => {
 });
 
 check('unlockLore does not mutate xp', () => {
-  const src = fs.readFileSync(path.join(root, 'src/scenes/RaidScene.js'), 'utf8');
-  const fn = src.match(/unlockLore\s*\([^)]*\)\s*\{[\s\S]*?\n  \}/);
+  const fn = raidSrc.match(/unlockLore\s*\([^)]*\)\s*\{[\s\S]*?\n  \},?/);
   assert.ok(fn, 'unlockLore function present');
   assert.ok(!/\.xp\s*[+]=|\.xp\s*=/.test(fn[0]), 'unlockLore must not assign xp');
 });
 
 check('RaidScene awards loot XP via takeContainerLootXp + creditLootXp', () => {
-  const src = fs.readFileSync(path.join(root, 'src/scenes/RaidScene.js'), 'utf8');
-  assert.ok(src.includes('takeContainerLootXp'));
-  assert.ok(src.includes('creditLootXp'));
-  assert.ok(src.includes("t: 'lootXp'"));
-  assert.ok(/xpAwarded:\s*false/.test(src));
+  assert.ok(raidSrc.includes('takeContainerLootXp'));
+  assert.ok(raidSrc.includes('creditLootXp'));
+  assert.ok(raidSrc.includes("t: 'lootXp'"));
+  assert.ok(/xpAwarded:\s*false/.test(raidSrc));
 });
 
 if (failures.length) {

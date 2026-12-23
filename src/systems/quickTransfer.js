@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Shift-click quick-transfer routing for lobby Stash/Loadout and in-raid inventory.
  * Pure helpers so unit tests can cover routing without DOM/Phaser.

@@ -1,3 +1,4 @@
+// @ts-check
 import { sumStats } from '../data/attributes.js';
 import { ITEMS } from '../data/items.js';
 import { RULES } from '../data/rules.js';

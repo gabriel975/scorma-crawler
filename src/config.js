@@ -1,3 +1,4 @@
+// @ts-check
 // Low internal resolution scaled up to the window keeps the pixel art chunky and crisp.
 export const GAME_WIDTH = 480;
 export const GAME_HEIGHT = 270;
@@ -13,16 +14,19 @@ export const PROTOCOL_VERSION = 1;
 /** Experimental PeerJS Open Rooms browser. Set false to fully disable without touching room codes. */
 export const OPEN_ROOMS_ENABLED = true;
 
-// Public ExpressTURN free-tier relay fallback. Override at build time with VITE_TURN_URLS (comma-separated),
-// VITE_TURN_USERNAME, and VITE_TURN_CREDENTIAL if moving to ephemeral/private TURN provisioning.
+// Optional TURN relay — only added when VITE_TURN_URLS is set at build time (plus optional
+// VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL). Without them the client stays STUN-only.
 const _env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
-export const DEFAULT_TURN = {
-  urls: _env.VITE_TURN_URLS
-    ? String(_env.VITE_TURN_URLS).split(',').map((s) => s.trim()).filter(Boolean)
-    : ['turn:free.expressturn.com:3478', 'turn:free.expressturn.com:3478?transport=tcp'],
-  username: _env.VITE_TURN_USERNAME || '000000002112872598',
-  credential: _env.VITE_TURN_CREDENTIAL || 'KkMGHD76a51RmqnacWBSDpruThI=',
-};
+const _turnUrls = _env.VITE_TURN_URLS
+  ? String(_env.VITE_TURN_URLS).split(',').map((s) => s.trim()).filter(Boolean)
+  : [];
+export const DEFAULT_TURN = _turnUrls.length
+  ? {
+      urls: _turnUrls,
+      username: _env.VITE_TURN_USERNAME || undefined,
+      credential: _env.VITE_TURN_CREDENTIAL || undefined,
+    }
+  : null;
 
 export const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'special'];
 export const TIER_NAMES = {

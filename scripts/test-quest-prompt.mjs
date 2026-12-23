@@ -1,10 +1,11 @@
 import './stub-location.mjs';
 import assert from 'assert';
-import { readFileSync } from 'fs';
+import { readRaidSources } from './readRaidSources.mjs';
 
 // Static guard: questPrompt must define E locally (was a live crash near power switches).
-const src = readFileSync(new URL('../src/scenes/RaidScene.js', import.meta.url), 'utf8');
-const fn = src.match(/questPrompt\(near\)\s*\{[\s\S]*?\n  \}/)?.[0];
+const src = readRaidSources();
+// Methods live in raid controller objects: `  questPrompt(near) { ... },`
+const fn = src.match(/questPrompt\(near\)\s*\{[\s\S]*?\n  \},?/)?.[0];
 assert.ok(fn, 'questPrompt method not found');
 assert.ok(/const E\s*=/.test(fn), 'questPrompt must define const E = ...');
 

@@ -1,3 +1,4 @@
+// @ts-check
 import Peer from 'peerjs';
 import { PROTOCOL_VERSION, DEFAULT_TURN } from '../config.js';
 import { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
@@ -48,6 +49,7 @@ export function peerOptions() {
     opts.path = q.get('peerpath') || '/';
     opts.secure = q.get('peersecure') === '1';
   }
+  /** @type {{ urls: string | string[], username?: string, credential?: string }[]} */
   const ice = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
   try {
     const turn = JSON.parse(localStorage.getItem('scorma.turn') || 'null');
@@ -55,7 +57,13 @@ export function peerOptions() {
   } catch (e) {
     console.warn('[net] failed to parse scorma.turn override:', e?.message || e);
   }
-  ice.push({ urls: DEFAULT_TURN.urls, username: DEFAULT_TURN.username, credential: DEFAULT_TURN.credential });
+  if (DEFAULT_TURN?.urls?.length) {
+    ice.push({
+      urls: DEFAULT_TURN.urls,
+      username: DEFAULT_TURN.username || undefined,
+      credential: DEFAULT_TURN.credential || undefined,
+    });
+  }
   opts.config = { iceServers: ice };
   if (q.get('relay') === 'force') opts.config.iceTransportPolicy = 'relay';
   return opts;
@@ -463,7 +471,9 @@ export class Net {
             joinSeq: opts.joinSeq ?? null,
           });
         });
-        conn.on('data', (msg) => {
+        conn.on('data', (raw) => {
+          /** @type {any} */
+          const msg = raw;
           if (!msg || typeof msg !== 'object') return;
           if (msg.t === 'welcome') {
             clearTimeout(timer);
@@ -610,6 +620,9 @@ export class Net {
    * After unexpected hostLost: race to claim the room code by joinSeq rank.
    * Not used for deliberate transfers (those go through followDeliberateHandOff).
    */
+  /**
+   * @param {{ name?: string, code?: string, roster?: any[], onProgress?: Function }} [opts]
+   */
   beginHostClaimRace({ name, code, roster, onProgress } = {}) {
     if (this._migrating || this._handingOff) {
       return Promise.reject(new Error(this._handingOff ? 'Deliberate transfer in progress' : 'Already migrating'));
@@ -736,6 +749,10 @@ export class Net {
    * Never claims host during a deliberate transfer. Retries join until the successor
    * registers scorma-crawler-v1-<code> or the retry window expires (then clears local party state).
    */
+  /**
+   * @param {string} targetId
+   * @param {{ name?: string, level?: number }} [opts]
+   */
   async transferHostAndBecomeClient(targetId, { name, level } = {}) {
     if (!this.isHost || !targetId || targetId === this.myId) {
       throw new Error('Only the host can transfer leadership.');
@@ -797,6 +814,8 @@ export class Net {
   /**
    * Client (or mid-raid peer) following a deliberate hostHandOff.
    * Only nextId / nextJoinSeq claims the room code; everyone else rejoins as client.
+   * @param {any} msg
+   * @param {{ name?: string, level?: number }} [opts]
    */
   async followDeliberateHandOff(msg, { name, level } = {}) {
     if (!msg?.deliberate && !msg?.nextId) {

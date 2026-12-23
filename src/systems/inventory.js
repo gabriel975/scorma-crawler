@@ -1,3 +1,4 @@
+// @ts-check
 import { ITEMS, itemDef, itemWeight, makeItem, CROWBAR_ID, NAKED_BAG_SLOTS } from '../data/items.js';
 import { ARMOR_SLOTS as ARMOR_SLOT_IDS, normalizeArmorInstance } from '../data/armor.js';
 

@@ -1,3 +1,4 @@
+// @ts-check
 import { ITEMS, itemDef, makeItem, gunStats, canAttachMod as baseCanAttach } from '../data/items.js';
 import {
   attachedAt, setAttached, ensureWeaponArrays, canAttachMod, weaponAttachSlots,

@@ -1,3 +1,4 @@
+// @ts-check
 // Grid A* with a node budget. Returns a list of [tx, ty] (excluding the start) or null.
 class Heap {
   constructor() {

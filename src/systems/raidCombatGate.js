@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Pure combat pointer gate for in-raid UI overlays.
  * Phaser still sees the global mouse button while the HTML inventory is open;

@@ -1,3 +1,4 @@
+// @ts-check
 // Lightweight host-side ad-hoc squad coordination (runs at ~4.5 Hz).
 // Groups nearby alerted non-boss enemies into squads, assigns frontline / flank / support roles,
 // and issues a 1-shot cross-type squad callout to nearby idle enemies.

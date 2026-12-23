@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Pure roster helpers for host migration / transfer.
  * Deduplicate by stable joinSeq so the new host peer never appears twice
@@ -38,6 +39,8 @@ export function dedupeRosterByJoinSeq(roster, preferId = null) {
 /**
  * Remap roster when a member claims the shared room-code host peer id.
  * Must use prevId/joinSeq from BEFORE myId is overwritten with the new peer id.
+ * @param {any[]} rosterSeed
+ * @param {{ newHostId?: any, name?: any, prevId?: any, joinSeq?: any, level?: number }} [opts]
  */
 export function remapRosterForHostClaim(rosterSeed, {
   newHostId,

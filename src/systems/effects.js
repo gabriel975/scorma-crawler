@@ -1,3 +1,4 @@
+// @ts-check
 import { save } from './save.js';
 
 // Juice: screen shake, hit-stop, particles, damage numbers, noise rings.

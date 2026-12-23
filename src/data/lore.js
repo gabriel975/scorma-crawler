@@ -1,3 +1,4 @@
+// @ts-check
 // Journal pages found in raids. Knowledge survives death: once read, a page stays in the journal.
 // Optional `room` biases floor drops toward that special room (or 'turret' / 'boss').
 export const LORE = [

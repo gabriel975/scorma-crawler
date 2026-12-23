@@ -1,3 +1,4 @@
+// @ts-check
 // Procedural sound effects via WebAudio: no audio files needed.
 class Sfx {
   constructor() {
@@ -48,7 +49,7 @@ class Sfx {
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    o.type = type;
+    o.type = /** @type {OscillatorType} */ (type);
     o.frequency.setValueAtTime(Math.max(20, freq), t);
     if (curve === 'exp') o.frequency.exponentialRampToValueAtTime(Math.max(20, end), t + dur);
     else o.frequency.linearRampToValueAtTime(end, t + dur);
@@ -60,13 +61,16 @@ class Sfx {
     o.stop(t + dur + 0.02);
   }
 
-  noise({ dur = 0.2, vol = 0.3, freq = 1000, q = 1, type = 'lowpass', delay = 0, end }) {
+  /**
+   * @param {{ dur?: number, vol?: number, freq?: number, q?: number, type?: string, delay?: number, end?: number }} [opts]
+   */
+  noise({ dur = 0.2, vol = 0.3, freq = 1000, q = 1, type = 'lowpass', delay = 0, end } = {}) {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const f = this.ctx.createBiquadFilter();
-    f.type = type;
+    f.type = /** @type {BiquadFilterType} */ (type);
     f.frequency.setValueAtTime(freq, t);
     if (end) f.frequency.exponentialRampToValueAtTime(Math.max(40, end), t + dur);
     f.Q.value = q;

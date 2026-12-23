@@ -94,7 +94,8 @@ assert.ok(!playerSrc.includes('void this.stats.healUseSpeed'), 'healUseSpeed is 
 // XP nodes raise kill XP multiplier.
 const xp = computeStats({ attrNodes: ['core', ...nodesForStat('xp')] }, null);
 assert.ok(Math.abs(xp.xpMul - 1.2) < 1e-9);
-const raidSrc = fs.readFileSync(path.join(root, 'src/scenes/RaidScene.js'), 'utf8');
+const { readRaidSources } = await import('./readRaidSources.mjs');
+const raidSrc = readRaidSources(root);
 assert.ok(raidSrc.includes('me.xp += Math.round(xp * me.stats.xpMul)'));
 
 // Heart Seed is no longer quest-gated and drops in Overgrown Roots.
@@ -190,12 +191,11 @@ assert.strictEqual(legacy.skillTreeVer, SKILL_TREE_VER);
 const wiredSrc = [
   'src/entities/Player.js',
   'src/entities/Drone.js',
-  'src/scenes/RaidScene.js',
   'src/systems/inventory.js',
   'src/systems/keystones.js',
   'src/ui/stash.js',
   'src/systems/abilities.js',
-].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n') + '\n' + raidSrc;
 for (const field of Object.values(fieldFor)) {
   const needle = field === 'mana' || field === 'hp' || field === 'speed' || field === 'stamina' || field === 'weight' || field === 'slots' || field === 'luck' || field === 'crit'
     ? field

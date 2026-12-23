@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * DEF → damage reduction, durability wear, Stash repair costs.
  */

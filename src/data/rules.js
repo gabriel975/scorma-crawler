@@ -1,3 +1,4 @@
+// @ts-check
 // Central gameplay rules. Defaults match the pre-editor hardcoded values exactly.
 // The editor deep-merges overrides onto a working copy via resolveRules().
 
@@ -208,6 +209,7 @@ import { deepMerge } from './genParams.js';
 
 /** Base container-loot XP for every known container kind (0 if unknown). */
 export function containerLootXp(kind) {
+  /** @type {any} */
   const xp = RULES.xp || {};
   switch (kind) {
     case 'ammo':
@@ -264,8 +266,11 @@ export function resetRulesLive() {
   return _live;
 }
 
-/** Mutable live rules object used by gameplay code. */
-export const RULES = new Proxy({}, {
+/**
+ * Mutable live rules object used by gameplay code.
+ * @type {typeof RULES_DEFAULTS}
+ */
+export const RULES = /** @type {typeof RULES_DEFAULTS} */ (new Proxy(/** @type {any} */ ({}), {
   get(_, prop) {
     return _live[prop];
   },
@@ -279,4 +284,4 @@ export const RULES = new Proxy({}, {
   getOwnPropertyDescriptor(_, prop) {
     return Object.getOwnPropertyDescriptor(_live, prop);
   },
-});
+}));

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Experimental PeerJS-only Open Rooms directory.
  *
@@ -313,7 +314,8 @@ export class OpenRoomsDirectory {
     }
   }
 
-  _scheduleReelect() {
+  /** @param {string} [_reason] */
+  _scheduleReelect(_reason) {
     if (this._destroyed || this._reelectTimer) return;
     const wasPublishing = !!this._publish;
     this._teardownPeer();

@@ -1,3 +1,4 @@
+// @ts-check
 import { TILE } from '../config.js';
 
 // Cone-of-vision raycasting against the tile grid. Produces a polygon for the visible area,

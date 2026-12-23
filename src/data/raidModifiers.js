@@ -1,3 +1,4 @@
+// @ts-check
 // Phase 7 — Endgame & Raid Modifiers: tiers, mutators, scoring. Pure data + helpers (no Phaser).
 // Tier/mutator multipliers apply on TOP of base raid rewards; XP curve, container XP and
 // Blueprint gating are untouched. Training Ground never uses any of this.

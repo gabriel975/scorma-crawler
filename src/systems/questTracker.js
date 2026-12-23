@@ -1,3 +1,4 @@
+// @ts-check
 // Pure progression & reward engine for Persistent Story Quests + Daily Contracts.
 // Zero DOM dependencies so Node tests can verify every rule directly.
 
@@ -133,6 +134,7 @@ export function claimQuestReward(saveData, questId) {
     const prog = saveData.questProgress[questId] || 0;
     if (prog < sq.target) return { ok: false, reason: 'incomplete' };
     saveData.questClaimed.push(questId);
+    /** @type {any} */
     const r = sq.rewards || {};
     grantXp(saveData, r.xp || 0);
     if (r.credits) saveData.credits = (saveData.credits || 0) + r.credits;
@@ -152,6 +154,7 @@ export function claimQuestReward(saveData, questId) {
     if (entry.claimed) return { ok: false, reason: 'already_claimed' };
     if ((entry.progress || 0) < entry.target) return { ok: false, reason: 'incomplete' };
     entry.claimed = true;
+    /** @type {any} */
     const r = def.rewards || {};
     grantXp(saveData, r.xp || 0);
     if (r.credits) saveData.credits = (saveData.credits || 0) + r.credits;

@@ -1,3 +1,4 @@
+// @ts-check
 // Enemy families, their weaknesses, and every enemy type.
 // weak: damage multiplier > 1; resist: < 1. Elements not listed take 1x.
 export const FAMILIES = {

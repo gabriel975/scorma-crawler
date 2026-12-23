@@ -1,3 +1,4 @@
+// @ts-check
 // Compound skill-tree icons: base glyph + modifier badge. Vanilla SVG strings
 // (or DOM elements) for the stash skill-tree canvas.
 

@@ -1,3 +1,4 @@
+// @ts-check
 import { ITEMS, itemDef, canAttachMod as baseCanAttach } from '../data/items.js';
 
 function slotBase(slot) {

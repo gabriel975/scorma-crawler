@@ -1,3 +1,4 @@
+// @ts-check
 // Small seeded PRNG (mulberry32). Raids are generated from a shared seed so every peer in a
 // multiplayer room builds the identical cave, props and loot without transferring the map.
 export class Rng {

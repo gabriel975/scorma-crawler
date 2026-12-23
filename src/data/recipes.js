@@ -1,3 +1,4 @@
+// @ts-check
 import {
   applyEconomyFromRecipes, ITEMS, registerBlueprints,
   recipeRequiresBlueprint, recipeIsUnlocked,

@@ -1,3 +1,4 @@
+// @ts-check
 import { ITEMS, makeItem, allItemsOfType } from '../data/items.js';
 import { TIERS, TIER_INDEX } from '../config.js';
 import { enemyDef } from '../data/enemies.js';
@@ -85,7 +86,7 @@ export function rollTier(rng, quality = 0, luck = 0) {
   return rng.weighted(tiers.map((t, k) => ({ v: t, w: w[k] || 0 })));
 }
 
-function pickOfTier(rng, type, tier, filter = () => true) {
+function pickOfTier(rng, type, tier, filter = (_d) => true) {
   const list = pool(type);
   let cands = list.filter((d) => d.tier === tier && filter(d));
   let ti = TIER_INDEX[tier] ?? lootTiers().indexOf(tier);
@@ -153,6 +154,10 @@ function attachMods(rng, item, d) {
   return item;
 }
 
+/**
+ * @param {any} rng
+ * @param {{ curve?: any, biome?: any, luck?: number }} [opts]
+ */
 function armorLootItem(rng, { curve, biome, luck = 0 } = {}) {
   let tier = rollTierCurve(rng, curve, biome, luck);
   if (tier === 'special') {
@@ -182,6 +187,10 @@ function maybeGem(rng, items, chance, quality = 0) {
   if (it) items.push(it);
 }
 
+/**
+ * @param {any} rng
+ * @param {{ curve?: any, biome?: any, luck?: number, focus?: string }} [opts]
+ */
 function gearItem(rng, { curve, biome, luck = 0, focus = 'gear' } = {}) {
   const tier = rollTierCurve(rng, curve, biome, luck);
   let kind;
@@ -309,6 +318,7 @@ export function rollContainer(rng, { kind, biome, quality = 0, luck = 0, lootBon
   const q = quality + lootBonus;
   const items = [];
   let credits = 0;
+  /** @type {any} */
   const C = RULES.containers || {};
   const k = normalizeKind(kind);
   const push = (it) => { if (it) items.push(it); };
@@ -452,6 +462,11 @@ function eliteUncommonPlusDrop(rng, biome, luck, materialsMul) {
   return gearItem(rng, { curve: ELITE_GEAR_CURVE, biome, luck });
 }
 
+/**
+ * @param {any} rng
+ * @param {string} type
+ * @param {{ luck?: number, biome?: any, materialsMul?: number, isElite?: boolean, unlockedBlueprints?: any, isTraining?: boolean }} [opts]
+ */
 export function rollEnemyDrop(rng, type, {
   luck = 0,
   biome,
@@ -536,7 +551,7 @@ export function offeringSellValue(item) {
 }
 
 export function offeringQualityBand(sellValue) {
-  const A = RULES.offeringAltar || {};
+  const A = (/** @type {any} */ (RULES)).offeringAltar || {};
   const v = Math.max(0, sellValue | 0);
   if (v < (A.junkMax ?? 3000)) return 'Junk';
   if (v < (A.lowMax ?? 6000)) return 'Low';
@@ -557,7 +572,7 @@ const OFFERING_GEAR_TYPES = ['gun', 'magic', 'mod', 'rune', 'kit', 'armor', 'gem
 
 export function rollOfferingReward(rng, sellValue) {
   const band = offeringQualityBand(sellValue);
-  const A = RULES.offeringAltar || {};
+  const A = (/** @type {any} */ (RULES)).offeringAltar || {};
   const weights = A[OFFERING_ODDS_KEY[band]] || A.oddsJunk || [60, 30, 10, 0, 0, 0];
   if (band === 'Top' && rng.chance(0.005)) {
     const drone = safeMake('drone_legendary') || safeMake('drone_epic');

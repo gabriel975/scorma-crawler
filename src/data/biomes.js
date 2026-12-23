@@ -1,3 +1,4 @@
+// @ts-check
 export const BIOMES = {
   mines: {
     id: 'mines',

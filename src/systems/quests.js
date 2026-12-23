@@ -1,3 +1,4 @@
+// @ts-check
 import { RULES } from '../data/rules.js';
 import { makeItem } from '../data/items.js';
 
