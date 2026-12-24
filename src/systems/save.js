@@ -71,6 +71,8 @@ function defaults() {
     stash: [],
     /** Trader Stash Expansion purchases (0 = base 100 slots). */
     stashUpgrades: 0,
+    /** Named armor loadout presets (Stash Class Presets bar). */
+    loadoutPresets: [],
     loadout: emptyLoadout(),
     freeKit: false,
     freeLoadout: false,
@@ -397,6 +399,9 @@ export function migrateSave(data) {
     const n = Math.floor(Number(data.stashUpgrades) || 0);
     data.stashUpgrades = Number.isFinite(n) && n > 0 ? Math.min(10, n) : 0;
   }
+
+  // Class loadout presets — additive; legacy saves get [].
+  if (!Array.isArray(data.loadoutPresets)) data.loadoutPresets = [];
 
   data.selectedMap = resolveDeployMapId(data.selectedMap);
   if (typeof data.selectedTier !== 'string') data.selectedTier = 'standard';

@@ -5,9 +5,11 @@ import { sfx } from '../systems/sfx.js';
 import { save } from '../systems/save.js';
 import {
   listAttachedIds, isAttachDragItem, shouldHighlightAttachTarget,
-  setActiveDragItem, clearActiveDragItem,
+  setActiveDragItem, clearActiveDragItem, getActiveDragItem, findGemSocket,
 } from '../systems/dragAttach.js';
+import { isGemItem } from '../systems/sockets.js';
 import { weaponAttachSlots, attachedAt, ensureWeaponArrays } from '../systems/modUi.js';
+import { previewGemSocketDelta, formatDeltaList } from '../systems/gemDelta.js';
 
 export const ui = () => document.getElementById('ui');
 
@@ -74,8 +76,16 @@ export function tierColor(def) {
   return TIER_COLORS[def?.tier || 'common'];
 }
 
+let gemDeltaTipEl = null;
+
+function clearGemDeltaTip() {
+  gemDeltaTipEl?.remove();
+  gemDeltaTipEl = null;
+}
+
 function clearAttachHighlights() {
   document.querySelectorAll('.slot.drop-attach-target').forEach((s) => s.classList.remove('drop-attach-target'));
+  clearGemDeltaTip();
 }
 
 function refreshAttachHighlights(allowGems) {
@@ -87,6 +97,88 @@ function refreshAttachHighlights(allowGems) {
       slot.classList.add('drop-attach-target');
     }
   });
+}
+
+/**
+ * Show live gem → armor socket delta while dragging a gem over an armor slot.
+ * Resolves the host armor instance from the stash screen when available.
+ */
+function showGemDeltaTip(slotEl, hostItem, clientX, clientY) {
+  const drag = getActiveDragItem();
+  if (!drag || !isGemItem(drag) || !hostItem) {
+    clearGemDeltaTip();
+    return;
+  }
+  const sock = findGemSocket(hostItem);
+  if (sock < 0) {
+    clearGemDeltaTip();
+    return;
+  }
+  let equipped = null;
+  try {
+    const { getStashScreen } = requireStash();
+    const screen = getStashScreen?.();
+    if (screen?.equippedArmorMap) equipped = screen.equippedArmorMap();
+    else if (screen?.inv?.eq) {
+      equipped = {
+        helmet: screen.inv.eq.helmet || null,
+        vest: screen.inv.eq.vest || null,
+        boots: screen.inv.eq.boots || null,
+      };
+    }
+    // Prefer live armor instance (sockets) from stash/equip over bare id host.
+    if (screen) {
+      const uid = hostItem.uid || slotEl?.dataset?.itemUid;
+      if (uid) {
+        const live = screen.inv?.find?.(uid)?.item
+          || screen.d?.stash?.find((i) => i && i.uid === uid)
+          || null;
+        if (live) hostItem = live;
+      }
+    }
+  } catch (_) { /* tip is best-effort */ }
+
+  const preview = previewGemSocketDelta({
+    armor: hostItem,
+    socketIndex: sock,
+    gemId: drag.id,
+    equipped,
+  });
+  const lines = preview.lines?.length
+    ? preview.lines
+    : formatDeltaList(preview.deltas || {});
+  clearGemDeltaTip();
+  gemDeltaTipEl = h('div.tt.gem-delta-tip',
+    h('div.tiny.muted', preview.replaced ? 'Swap gem' : 'Socket gem'),
+    ...(lines.length
+      ? lines.map((l) => h('div.gem-delta-line', { cls: l.sign }, l.text))
+      : [h('div.gem-delta-line.flat', 'No stat change')]));
+  ui().appendChild(gemDeltaTipEl);
+  const w = gemDeltaTipEl.offsetWidth;
+  const hgt = gemDeltaTipEl.offsetHeight;
+  let x = clientX + 14;
+  let y = clientY + 14;
+  if (x + w > window.innerWidth - 8) x = clientX - w - 10;
+  if (y + hgt > window.innerHeight - 8) y = clientY - hgt - 10;
+  gemDeltaTipEl.style.left = `${Math.max(4, x)}px`;
+  gemDeltaTipEl.style.top = `${Math.max(4, y)}px`;
+}
+
+function requireStash() {
+  // Synchronous dynamic import isn't available; use a deferred module binding.
+  return getStashModule();
+}
+
+let stashModule = null;
+function getStashModule() {
+  if (stashModule) return stashModule;
+  // Populated by stash.js after load via registerStashModule.
+  return stashModule || { getStashScreen: () => null };
+}
+
+/** Called by stash coordinator so drag tips can resolve live armor instances. */
+export function registerStashModule(mod) {
+  stashModule = mod;
 }
 
 // Item cell used in grids.
@@ -172,6 +264,9 @@ export function itemSlot(item, opts = {}) {
       el.classList.add('drag-over');
       if (item && shouldHighlightAttachTarget(item, { allowGems })) {
         el.classList.add('drop-attach-target');
+        if (allowGems && isGemItem(getActiveDragItem()) && itemDef(item)?.type === 'armor') {
+          showGemDeltaTip(el, item, e.clientX, e.clientY);
+        }
       }
     });
     el.addEventListener('dragleave', () => {
@@ -179,6 +274,7 @@ export function itemSlot(item, opts = {}) {
       if (!shouldHighlightAttachTarget(item, { allowGems })) {
         el.classList.remove('drop-attach-target');
       }
+      clearGemDeltaTip();
     });
     el.addEventListener('drop', (e) => {
       e.preventDefault();

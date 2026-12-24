@@ -4,8 +4,9 @@
 import './stub-location.mjs';
 import assert from 'assert';
 import fs from 'fs';
+import { readStashSource } from './stash-src.mjs';
 
-const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stash = readStashSource();
 const lobbyStart = stash.indexOf('  renderLobby(body)');
 const lobbyEnd = stash.indexOf('  renderLobbyStage(net)');
 assert.ok(lobbyStart >= 0 && lobbyEnd > lobbyStart, 'renderLobby present');

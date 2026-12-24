@@ -9,6 +9,7 @@
 import './stub-location.mjs';
 import assert from 'assert';
 import fs from 'fs';
+import { readStashSource } from './stash-src.mjs';
 
 // Node unit path: save.js touches localStorage on import.
 if (typeof globalThis.localStorage === 'undefined') {
@@ -24,7 +25,7 @@ if (typeof globalThis.localStorage === 'undefined') {
 const { resolveDeployMapId } = await import('../src/data/biomes.js');
 const { migrateSave, SAVE_VERSION } = await import('../src/systems/save.js');
 
-const stashSrc = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stashSrc = readStashSource();
 const saveSrc = fs.readFileSync('src/systems/save.js', 'utf8');
 const biomesSrc = fs.readFileSync('src/data/biomes.js', 'utf8');
 const lobbySrc = fs.readFileSync('src/ui/lobby.js', 'utf8');

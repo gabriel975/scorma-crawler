@@ -19,6 +19,7 @@ import {
   applyFullReset, equipActive, unequipSlot, ensureSkillSave, keystoneIsOn, toggleKeystone,
   neighborPrerequisiteNames, nodeMatchesQuery, nodeEffectText, respecCreditCost,
 } from '../src/ui/skillTreeLogic.js';
+import { readStashSource } from './stash-src.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ids = allNodeIds();
@@ -232,7 +233,7 @@ assert.strictEqual(leafSave.credits, leafCr - respecCreditCost());
 assert.ok(!leafSave.attrNodes.includes(first));
 
 // Source contracts for the UI overhaul.
-const stashSrc = fs.readFileSync(path.join(root, 'src/ui/stash.js'), 'utf8');
+const stashSrc = readStashSource(root);
 const cssSrc = fs.readFileSync(path.join(root, 'src/ui/style.css'), 'utf8');
 const menuSrc = fs.readFileSync(path.join(root, 'src/ui/menu.js'), 'utf8');
 assert.ok(stashSrc.includes("svg.setAttribute") || stashSrc.includes("'tree-svg'") || stashSrc.includes('tree-svg'));

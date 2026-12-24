@@ -463,6 +463,47 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 }
 .stash-expand-card .actions { margin-top: 8px; }
 .tiny.red { color: var(--red); }
+
+/* Class Presets bar (Stash Inventory) */
+.class-presets {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: var(--panel2);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.class-presets-head {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+}
+.class-presets-title { color: var(--gold); font-weight: bold; font-size: 12px; letter-spacing: 0.5px; }
+.class-presets-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.class-presets-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.class-preset-slot {
+  padding: 6px 8px;
+  background: var(--panel3);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.class-preset-slot.empty { opacity: 0.72; }
+.class-preset-name { font-size: 11px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.class-preset-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Gem socket before→after delta preview */
+.gem-delta, .gem-delta-wrap { margin-top: 6px; }
+.gem-delta-line { font-size: 11px; line-height: 1.35; }
+.gem-delta-line.up { color: var(--green); }
+.gem-delta-line.down { color: #c97878; }
+.gem-delta-line.flat { color: var(--muted); }
+.gem-socket-preview {
+  margin-top: 10px; padding: 8px 10px;
+  background: var(--panel2); box-shadow: 0 0 0 1px var(--line);
+  min-height: 48px;
+}
+.gem-socket-list { max-height: 240px; overflow: auto; }
+.tt.gem-delta-tip { max-width: 200px; }
 .tree-state { display: inline-flex; align-items: center; gap: 5px; }
 .tree-state-swatch {
   width: 10px; height: 10px; border-radius: 50%;

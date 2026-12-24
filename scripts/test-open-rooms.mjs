@@ -17,12 +17,13 @@ import {
   DIR_PEER_ID,
 } from '../src/net/directory.js';
 import { OPEN_ROOMS_ENABLED } from '../src/config.js';
+import { readStashSource } from './stash-src.mjs';
 
 // --- source / rollback markers ---
 {
   const cfg = fs.readFileSync('src/config.js', 'utf8');
   const dir = fs.readFileSync('src/net/directory.js', 'utf8');
-  const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+  const stash = readStashSource();
   const net = fs.readFileSync('src/net/net.js', 'utf8');
   assert.ok(/export const OPEN_ROOMS_ENABLED\s*=\s*true/.test(cfg), 'OPEN_ROOMS_ENABLED flag');
   assert.ok(dir.includes('scorma-crawler-v1-DIR'), 'well-known directory peer id');
@@ -159,7 +160,7 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
   );
 
   // Source-level: stash / directory must gate on OPEN_ROOMS_ENABLED.
-  const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+  const stash = readStashSource();
   const dirSrc = fs.readFileSync('src/net/directory.js', 'utf8');
   // Open Rooms panel is NOT on the default lobby — only while Join Room UI is open,
   // and Host/Join entry UI itself is omitted while already in a room (`if (!net)`).
@@ -178,7 +179,7 @@ import { OPEN_ROOMS_ENABLED } from '../src/config.js';
 
 // --- Host/Join hidden while in a multiplayer room ---
 {
-  const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+  const stash = readStashSource();
   const lobby = stash.slice(stash.indexOf('  renderLobby(body)'), stash.indexOf('  renderLobbyStage(net)'));
   assert.ok(/if\s*\(\s*!net\s*\)\s*\{[\s\S]*Host Room[\s\S]*Join Room/.test(lobby),
     'Host Room / Join Room only rendered when not in a room');
