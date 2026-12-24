@@ -6,8 +6,9 @@ import assert from 'assert';
 import fs from 'fs';
 import { Inventory, QUICK_SLOTS } from '../src/systems/inventory.js';
 import { makeItem, ITEMS } from '../src/data/items.js';
+import { readStashSource } from './stash-src.mjs';
 
-const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stash = readStashSource();
 const raidInv = fs.readFileSync('src/ui/raidInventory.js', 'utf8');
 const css = fs.readFileSync('src/ui/style.css', 'utf8');
 

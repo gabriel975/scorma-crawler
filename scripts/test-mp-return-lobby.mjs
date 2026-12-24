@@ -8,8 +8,9 @@
 import './stub-location.mjs';
 import assert from 'assert';
 import fs from 'fs';
+import { readStashSource } from './stash-src.mjs';
 
-const stashSrc = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stashSrc = readStashSource();
 const appSrc = fs.readFileSync('src/app.js', 'utf8');
 
 // Constructor must not bind net / setLevel (those emit roster → render).

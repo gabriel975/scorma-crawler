@@ -5,8 +5,9 @@ import './stub-location.mjs';
 import assert from 'assert';
 import fs from 'fs';
 import { LOBBY_QUESTS, QUEST_DEFS } from '../src/systems/quests.js';
+import { readStashSource } from './stash-src.mjs';
 
-const stash = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stash = readStashSource();
 const net = fs.readFileSync('src/net/net.js', 'utf8');
 const menu = fs.readFileSync('src/ui/menu.js', 'utf8');
 const css = fs.readFileSync('src/ui/style.css', 'utf8');

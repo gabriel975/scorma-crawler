@@ -3,6 +3,7 @@
  * 79 stats applied, Medic heal speed, Heart Seed drops, abilities, keystone toggles, migration.
  */
 import './stub-location.mjs';
+import { readStashSource } from './stash-src.mjs';
 
 const store = new Map();
 globalThis.localStorage = {
@@ -193,9 +194,9 @@ const wiredSrc = [
   'src/entities/Drone.js',
   'src/systems/inventory.js',
   'src/systems/keystones.js',
-  'src/ui/stash.js',
   'src/systems/abilities.js',
-].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n') + '\n' + raidSrc;
+].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n')
+  + '\n' + readStashSource(root) + '\n' + raidSrc;
 for (const field of Object.values(fieldFor)) {
   const needle = field === 'mana' || field === 'hp' || field === 'speed' || field === 'stamina' || field === 'weight' || field === 'slots' || field === 'luck' || field === 'crit'
     ? field

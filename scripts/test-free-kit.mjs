@@ -13,8 +13,9 @@ import {
 } from '../src/systems/inventory.js';
 
 import { readRaidSources } from './readRaidSources.mjs';
+import { readStashSource } from './stash-src.mjs';
 
-const stashSrc = fs.readFileSync('src/ui/stash.js', 'utf8');
+const stashSrc = readStashSource();
 const raidSrc = readRaidSources();
 const css = fs.readFileSync('src/ui/style.css', 'utf8');
 
