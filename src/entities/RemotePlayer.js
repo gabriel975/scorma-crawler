@@ -1,3 +1,4 @@
+// @ts-check
 import { Avatar } from './Avatar.js';
 
 // A peer's crawler as seen locally. Positions are interpolated between network updates.

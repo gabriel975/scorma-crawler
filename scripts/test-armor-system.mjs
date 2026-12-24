@@ -10,7 +10,7 @@ import {
 } from '../src/data/armor.js';
 import {
   damageReduction, effectiveDef, applyArmorDr, wearForHit, splitWear,
-  repairUnitsNeeded, computeArmorTotals, bloodrageBonus,
+  repairUnitsNeeded, computeArmorTotals, bloodrageBonus, MAX_DAMAGE_REDUCTION,
 } from '../src/systems/defense.js';
 import { socketGem, unsocketGem, swapGem } from '../src/systems/sockets.js';
 import { ITEMS, makeItem, allItemsOfType } from '../src/data/items.js';
@@ -36,11 +36,13 @@ for (const setId of Object.keys(ARMOR_SETS)) {
   assert.ok(cls, setId);
 }
 
-// ---- DR formula
+// ---- DR formula (+ hard cap)
 assert.ok(Math.abs(damageReduction(0) - 0) < 1e-9);
 assert.ok(Math.abs(damageReduction(100) - 0.5) < 1e-9);
 assert.ok(Math.abs(damageReduction(50) - 50 / 150) < 1e-9);
-assert.ok(Math.abs(damageReduction(200) - 200 / 300) < 1e-9);
+// DEF 200 would be ~66.7% uncapped; hard-capped at 65%
+assert.equal(damageReduction(200), MAX_DAMAGE_REDUCTION);
+assert.equal(damageReduction(500), MAX_DAMAGE_REDUCTION);
 assert.equal(effectiveDef(100, 0.25), 75);
 assert.equal(effectiveDef(100, 2), 0);
 assert.ok(Math.abs(applyArmorDr(100, 100, 0) - 50) < 1e-9);
@@ -152,6 +154,8 @@ assert.equal(socketsForRarity('epic'), 2);
 {
   assert.equal(wearForHit(20), 1.6);
   assert.equal(wearForHit(1), 0.5);
+  // Post-DR blend: 20 raw / 10 taken → (20*0.4 + 10*0.6)*0.08 = 1.12
+  assert.ok(Math.abs(wearForHit(20, 10) - 1.12) < 1e-9);
   const full = splitWear(1.6, { helmet: { broken: false }, vest: { broken: false }, boots: { broken: false } });
   assert.ok(Math.abs(full.vest - 0.8) < 1e-9);
   assert.ok(Math.abs(full.helmet - 0.4) < 1e-9);

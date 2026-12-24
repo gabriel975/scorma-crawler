@@ -1,3 +1,4 @@
+// @ts-check
 import {
   TIERS, resolveRaidMods, computeScore, rankFor, finalRewardMul, tierIndex,
   maxUnlockedTier, formatRaidModsLabel,
@@ -51,6 +52,9 @@ import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
+import {
+  applyMendingHotToTarget, mendingPulseNetPayload, MENDING_PULSE_RADIUS,
+} from '../../systems/armorHooks.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidInteractables = {
@@ -704,8 +708,8 @@ export const RaidInteractables = {
       return;
     }
     const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
-    const Ix = RULES.interact || {};
-    const Ex = RULES.extract || {};
+    const Ix = /** @type {any} */ (RULES.interact || {});
+    const Ex = /** @type {any} */ (RULES.extract || {});
     const E = this.interactKey();
     let prompt = null;
     let action = null;
@@ -1138,7 +1142,7 @@ export const RaidInteractables = {
   reviveLocal() {
     const me = this.me;
     if (!me.downed || me.dead) return;
-    const Ix = RULES.interact || {};
+    const Ix = /** @type {any} */ (RULES.interact || {});
     me.downed = false;
     me.bleed = 0;
     me.hp = Math.max(1, Math.round(me.stats.hp * (me.stats.reviveHpBonus ?? Ix.reviveHpFrac ?? 0.4)));
@@ -1149,19 +1153,18 @@ export const RaidInteractables = {
 
   applyMendingPulse(source) {
     if (!source || !this.me || this.me.dead) return;
-    const mates = [];
-    if (this.me !== source && !this.me.dead && !this.me.extracted && Math.hypot(this.me.x - source.x, this.me.y - source.y) <= 160) {
-      mates.push(this.me);
+    const srcHp = source.stats?.hp || 100;
+    // Local ally in range (host simulating another local source is rare; usually source === me).
+    if (this.me !== source && !this.me.extracted && Math.hypot(this.me.x - source.x, this.me.y - source.y) <= MENDING_PULSE_RADIUS) {
+      applyMendingHotToTarget(this.me, srcHp);
     }
-    for (const p of mates) {
-      p.mendingHot = 4;
-      p.mendingHotRate = (source.stats?.hp || 100) * 0.15 / 4;
-    }
+    // Authoritative outbound: only the pulsing local client notifies teammates (no host re-fire).
     if (this.net && source.local) {
+      const payload = mendingPulseNetPayload(source);
       for (const [id, rp] of this.remote) {
         if (rp.dead || rp.extracted || rp.team !== source.team) continue;
-        if (Math.hypot(rp.x - source.x, rp.y - source.y) > 160) continue;
-        this.net.sendTo(id, { t: 'mending', hp: source.stats?.hp || 100 });
+        if (Math.hypot(rp.x - source.x, rp.y - source.y) > MENDING_PULSE_RADIUS) continue;
+        this.net.sendTo(id, payload);
       }
     }
   }

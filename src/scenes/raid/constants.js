@@ -1,3 +1,4 @@
+// @ts-check
 export const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post']);
 export const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22 };
 export const CONT_TEX = {

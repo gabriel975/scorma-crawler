@@ -1,3 +1,4 @@
+// @ts-check
 import {
   TIERS, resolveRaidMods, computeScore, rankFor, finalRewardMul, tierIndex,
   maxUnlockedTier, formatRaidModsLabel,
