@@ -649,6 +649,11 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
+  /** Doors actually used by MST / loop hallways — unused mouths must not keep stub alcoves. */
+  const usedDoors = new Set();
+  const doorKey = (d) => (d ? `${d.wx},${d.wy}` : '');
+  const markUsedDoor = (d) => { if (d) usedDoors.add(doorKey(d)); };
+
   const edges = [];
   for (let i = 0; i < n; i++)
     for (let j = i + 1; j < n; j++) {
@@ -660,6 +665,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (find(e.i) === find(e.j)) continue;
     unite(e.i, e.j);
     connectDoors(e.pair.da, e.pair.db);
+    markUsedDoor(e.pair.da);
+    markUsedDoor(e.pair.db);
   }
   // Fewer loops at high room counts so the map stays readable (near-zero at 30).
   const baseLoop = R.loopChance ?? 0.2;
@@ -667,7 +674,48 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const loopScale = Math.max(0.04, Math.pow(0.82, overMin));
   const loopChance = baseLoop * loopScale;
   for (const e of edges) {
-    if (rng.chance(loopChance)) connectDoors(e.pair.da, e.pair.db);
+    if (!rng.chance(loopChance)) continue;
+    connectDoors(e.pair.da, e.pair.db);
+    markUsedDoor(e.pair.da);
+    markUsedDoor(e.pair.db);
+  }
+
+  /**
+   * Seal doorway spans that were never linked into a hallway.
+   * Templates expose 2–4 doors; MST uses ~1 per leaf — leaving the rest open made
+   * fixDeadEnds carve 3×3 dead-end stub alcoves off every unused mouth.
+   * Keyed rooms always keep door[0] for the vault approach.
+   */
+  {
+    const keyed = new Set(['vault', 'armory', 'arcane_shrine', 'supply_locker']);
+    for (const p of placed) {
+      const kept = [];
+      for (let di = 0; di < (p.doors || []).length; di++) {
+        const d = p.doors[di];
+        const mustKeep = keyed.has(p.roomType) && di === 0;
+        if (usedDoors.has(doorKey(d)) || mustKeep) {
+          kept.push(d);
+          continue;
+        }
+        for (const [tx, ty] of doorwaySpanTiles(d.wx, d.wy, d.dir)) {
+          if (!inb(tx, ty)) continue;
+          grid[idx(tx, ty)] = T.WALL;
+          doorOpen[idx(tx, ty)] = 0;
+          roomMask[idx(tx, ty)] = 1;
+        }
+      }
+      if (!kept.length && (p.doors || []).length) {
+        let best = p.doors[0];
+        let bestScore = Infinity;
+        for (const d of p.doors) {
+          const score = Math.abs(d.wx - W / 2) + Math.abs(d.wy - H / 2);
+          if (score < bestScore) { bestScore = score; best = d; }
+        }
+        kept.push(best);
+        openDoorway(best.wx, best.wy, best.dir);
+      }
+      p.doors = kept;
+    }
   }
 
   // --- Vault / breach door stamping inside those rooms ---
@@ -820,13 +868,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         return true;
       };
       if (!tryStep(nx, ny)) {
-        // side search
+        // Contiguous side search only (no ±2 skips — those left discontinuous tunnels
+        // that reported success while the room stayed unreachable).
         let found = false;
-        for (const [sx, sy] of (ox !== 0 ? [[nx, ny - 1], [nx, ny + 1], [nx, ny - 2], [nx, ny + 2]] : [[nx - 1, ny], [nx + 1, ny], [nx - 2, ny], [nx + 2, ny]])) {
+        for (const [sx, sy] of (ox !== 0
+          ? [[nx, ny - 1], [nx, ny + 1]]
+          : [[nx - 1, ny], [nx + 1, ny]])) {
           if (tryStep(sx, sy)) { nx = sx; ny = sy; found = true; break; }
         }
         if (!found) {
-          // Fall back to any adjacent carvable cell
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             if (tryStep(x + dx, y + dy)) { nx = x + dx; ny = y + dy; found = true; break; }
           }
@@ -843,18 +893,40 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     return false;
   }
 
+  function roomCenterReachable(p, reachSeen) {
+    const cx = p.x + Math.floor(p.w / 2);
+    const cy = p.y + Math.floor(p.h / 2);
+    return !!(inb(cx, cy) && reachSeen[idx(cx, cy)]);
+  }
+
   function forceConnectRoom(p, reachSeen) {
     // Prefer connecting via this room's own doors out to the main reachable component
-    const doors = (p.doors && p.doors.length) ? p.doors : [{
+    const doors = (p.doors && p.doors.length) ? p.doors.slice() : [{
       wx: p.x + Math.floor(p.w / 2), wy: p.y + p.h - 1, dir: 's',
     }];
     for (const d of doors) {
-      if (tunnelDoorToReachable(d, reachSeen)) return true;
+      tunnelDoorToReachable(d, reachSeen);
+      if (roomCenterReachable(p, floodFrom(originX, originY))) return true;
+    }
+    // Try a fresh mouth on every side — border/island doors often point the wrong way.
+    const midX = Math.min(p.x + p.w - 2, Math.max(p.x + 1, p.x + Math.floor(p.w / 2)));
+    const midY = Math.min(p.y + p.h - 2, Math.max(p.y + 1, p.y + Math.floor(p.h / 2)));
+    for (const fresh of [
+      { wx: midX, wy: p.y, dir: 'n' },
+      { wx: midX, wy: p.y + p.h - 1, dir: 's' },
+      { wx: p.x, wy: midY, dir: 'w' },
+      { wx: p.x + p.w - 1, wy: midY, dir: 'e' },
+    ]) {
+      if ((p.doors || []).some((d) => d.wx === fresh.wx && d.wy === fresh.wy)) continue;
+      openDoorway(fresh.wx, fresh.wy, fresh.dir);
+      p.doors = [...(p.doors || []), fresh];
+      tunnelDoorToReachable(fresh, reachSeen);
+      if (roomCenterReachable(p, floodFrom(originX, originY))) return true;
     }
     // Fallback: classic door-to-door carve toward spawn
     const pair = doorPair(originRoom, p);
     connectDoors(pair.da, pair.db);
-    return false;
+    return roomCenterReachable(p, floodFrom(originX, originY));
   }
 
   function doorOutDelta(dir) {
@@ -1786,6 +1858,80 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
+  // Drop leftover short cul-de-sacs (3-wide unused-door / thicken stubs).
+  sealShortHallwayStubs(grid, W, H, roomMask, placed, 15);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  sealIsolatedHallCells(grid, W, H, roomMask);
+  reassertLockedDoors();
+
+  // Stub sealing can isolate a room — reconnect all orphans, then prune tips only.
+  {
+    const [sx, sy] = spawns[0];
+    let reach = floodFrom(sx, sy);
+    for (let pass = 0; pass < 8; pass++) {
+      let fixed = false;
+      for (const p of placed) {
+        const cx = p.x + Math.floor(p.w / 2);
+        const cy = p.y + Math.floor(p.h / 2);
+        if (p.roomType === 'vault' || p.roomType === 'armory'
+          || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
+          if (vaultApproachReachable(p, reach)) continue;
+          reconnectVaultApproach(p, reach);
+          reassertLockedDoors();
+          reach = floodFrom(sx, sy);
+          fixed = true;
+          continue;
+        }
+        if (reach[idx(cx, cy)]) continue;
+        forceConnectRoom(p, reach);
+        reassertLockedDoors();
+        reach = floodFrom(sx, sy);
+        fixed = true;
+      }
+      if (!fixed) break;
+    }
+  }
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, 3);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  sealShortHallwayStubs(grid, W, H, roomMask, placed, 15);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  sealIsolatedHallCells(grid, W, H, roomMask);
+  reassertLockedDoors();
+  // Door-closing stub seal may isolate a room — reconnect once with no further stub seal.
+  {
+    const [sx, sy] = spawns[0];
+    let reach = floodFrom(sx, sy);
+    for (let pass = 0; pass < 6; pass++) {
+      let fixed = false;
+      for (const p of placed) {
+        const cx = p.x + Math.floor(p.w / 2);
+        const cy = p.y + Math.floor(p.h / 2);
+        if (p.roomType === 'vault' || p.roomType === 'armory'
+          || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
+          if (vaultApproachReachable(p, reach)) continue;
+          reconnectVaultApproach(p, reach);
+          reassertLockedDoors();
+          reach = floodFrom(sx, sy);
+          fixed = true;
+          continue;
+        }
+        if (reach[idx(cx, cy)]) continue;
+        forceConnectRoom(p, reach);
+        reassertLockedDoors();
+        reach = floodFrom(sx, sy);
+        fixed = true;
+      }
+      if (!fixed) break;
+    }
+  }
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  // Final stub sweep after reconnect (skips stubs that would remove a room's last door).
+  sealShortHallwayStubs(grid, W, H, roomMask, placed, 18);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  sealIsolatedHallCells(grid, W, H, roomMask);
+  reassertLockedDoors();
+
   // Keep vault/breach metadata in sync with the final sealed spans (sprites + open/breach clear all tiles).
   for (const v of rooms.vaults) {
     const p = placed.find((x) => x.id === v.id);
@@ -1975,6 +2121,115 @@ function sealHallwayDeadEnds(grid, W, H, roomMask) {
   }
 }
 
+/**
+ * Seal short hallway islands / single-room cul-de-sacs that degree-1 sealing cannot
+ * prune (3-wide stubs). When a stub only touches one room, also wall-shut the
+ * abutting doorway so validation does not see an orphan mouth.
+ */
+function sealShortHallwayStubs(grid, W, H, roomMask, placed, maxCells = 15) {
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const roomById = new Map(placed.map((p) => [p.id, p]));
+  const roomAt = (x, y) => {
+    for (const p of placed) {
+      if (x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h) return p.id;
+    }
+    return null;
+  };
+  // Walkable-in-bounds mask (matches validateNoTinyDeadEndStubs).
+  const walkRoom = new Uint8Array(W * H);
+  for (const p of placed) {
+    for (let y = p.y; y < p.y + p.h; y++)
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (!inb(x, y)) continue;
+        if (isWalk(grid[idx(x, y)])) walkRoom[idx(x, y)] = 1;
+      }
+  }
+  const seen = new Uint8Array(W * H);
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      if (!isWalk(grid[idx(x, y)]) || walkRoom[idx(x, y)] || seen[idx(x, y)]) continue;
+      const cells = [];
+      const q = [[x, y]];
+      seen[idx(x, y)] = 1;
+      let touchesLocked = false;
+      const touchedRooms = new Set();
+      while (q.length) {
+        const [cx, cy] = q.shift();
+        cells.push([cx, cy]);
+        const t = grid[idx(cx, cy)];
+        if (t === T.VAULT_DOOR || t === T.CRACK) touchesLocked = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx; const ny = cy + dy;
+          if (!inb(nx, ny)) continue;
+          const ni = idx(nx, ny);
+          if (walkRoom[ni]) {
+            const rt = grid[ni];
+            if (rt === T.VAULT_DOOR || rt === T.CRACK) touchesLocked = true;
+            const rid = roomAt(nx, ny);
+            if (rid) touchedRooms.add(rid);
+            continue;
+          }
+          if (!isWalk(grid[ni]) || seen[ni]) continue;
+          if (roomMask[ni] && grid[ni] === T.WALL) continue;
+          const ht = grid[ni];
+          if (ht === T.VAULT_DOOR || ht === T.CRACK) touchesLocked = true;
+          seen[ni] = 1;
+          q.push([nx, ny]);
+        }
+      }
+      if (touchesLocked) continue;
+      if (cells.length === 0 || cells.length > maxCells) continue;
+      if (touchedRooms.size > 1) continue;
+      const stubCells = new Set(cells.map(([cx, cy]) => `${cx},${cy}`));
+      // If sealing would remove a room's last non-keyed door, skip — reconnect needs it.
+      if (touchedRooms.size === 1) {
+        const p = roomById.get([...touchedRooms][0]);
+        if (p?.doors?.length) {
+          const keyed = p.roomType === 'vault' || p.roomType === 'armory'
+            || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker';
+          let remaining = 0;
+          for (let di = 0; di < p.doors.length; di++) {
+            const d = p.doors[di];
+            if (keyed && di === 0) { remaining++; continue; }
+            const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+            const [dx, dy] = dirs[d.dir] || [0, -1];
+            const ox = d.wx + dx; const oy = d.wy + dy;
+            const abutsStub = stubCells.has(`${ox},${oy}`)
+              || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => stubCells.has(`${ox + ax},${oy + ay}`));
+            if (!abutsStub) remaining++;
+          }
+          if (remaining === 0) continue;
+        }
+      }
+      for (const [cx, cy] of cells) grid[idx(cx, cy)] = T.WALL;
+      if (touchedRooms.size !== 1) continue;
+      const p = roomById.get([...touchedRooms][0]);
+      if (!p?.doors?.length) continue;
+      const keyed = p.roomType === 'vault' || p.roomType === 'armory'
+        || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker';
+      const kept = [];
+      for (let di = 0; di < p.doors.length; di++) {
+        const d = p.doors[di];
+        if (keyed && di === 0) { kept.push(d); continue; }
+        const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+        const [dx, dy] = dirs[d.dir] || [0, -1];
+        const ox = d.wx + dx; const oy = d.wy + dy;
+        const abutsStub = stubCells.has(`${ox},${oy}`)
+          || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => stubCells.has(`${ox + ax},${oy + ay}`));
+        if (!abutsStub) { kept.push(d); continue; }
+        const span = [[d.wx, d.wy]];
+        const along = (d.dir === 'n' || d.dir === 's') ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+        for (const [ax, ay] of along) {
+          const tx = d.wx + ax; const ty = d.wy + ay;
+          if (inb(tx, ty) && roomMask[idx(tx, ty)]) { span.push([tx, ty]); break; }
+        }
+        for (const [tx, ty] of span) grid[idx(tx, ty)] = T.WALL;
+      }
+      p.doors = kept.length ? kept : (keyed ? p.doors.slice(0, 1) : []);
+    }
+}
+
 /** Walkable for dead-end checks (floor-like tiles). */
 function isWalk(t) {
   return t === T.FLOOR || t === T.PAD || t === T.RUBBLE || t === T.WATER || t === T.VAULT_FLOOR || t === T.CRACK || t === T.VAULT_DOOR;
@@ -2031,37 +2286,174 @@ export function validateHallwayConnectivity(level) {
   return { ok: deadEnds.length === 0 && orphanDoors.length === 0, deadEnds, orphanDoors };
 }
 
+/**
+ * Reject tiny dead-end stub rooms / alcoves:
+ *  1. Placed footprints with outer ≤5×5 (interior ≤3×3).
+ *  2. Short hallway components that touch only one room (unused-door stub alcoves).
+ * Locked-door approaches (vault / crack) are exempt.
+ */
+export function validateNoTinyDeadEndStubs(level, opts = {}) {
+  const maxStubCells = opts.maxStubCells ?? 18;
+  const { w: W, h: H, grid, placedRooms = [] } = level;
+  const idx = (x, y) => y * W + x;
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+
+  const tinyRooms = [];
+  for (const p of placedRooms) {
+    if (p.w <= 5 && p.h <= 5) tinyRooms.push({ id: p.id, type: p.type, w: p.w, h: p.h });
+  }
+
+  const roomMask = new Uint8Array(W * H);
+  for (const p of placedRooms) {
+    for (let y = p.y; y < p.y + p.h; y++)
+      for (let x = p.x; x < p.x + p.w; x++) {
+        if (!inb(x, y)) continue;
+        if (isWalk(grid[idx(x, y)])) roomMask[idx(x, y)] = 1;
+      }
+  }
+
+  const seen = new Uint8Array(W * H);
+  const stubs = [];
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      if (!isWalk(grid[idx(x, y)]) || roomMask[idx(x, y)] || seen[idx(x, y)]) continue;
+      const cells = [];
+      const q = [[x, y]];
+      seen[idx(x, y)] = 1;
+      let touchesLocked = false;
+      const touchedRooms = new Set();
+      while (q.length) {
+        const [cx, cy] = q.shift();
+        cells.push([cx, cy]);
+        const t = grid[idx(cx, cy)];
+        if (t === T.VAULT_DOOR || t === T.CRACK) touchesLocked = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx; const ny = cy + dy;
+          if (!inb(nx, ny)) continue;
+          const ni = idx(nx, ny);
+          if (roomMask[ni]) {
+            for (const p of placedRooms) {
+              if (nx >= p.x && nx < p.x + p.w && ny >= p.y && ny < p.y + p.h) {
+                touchedRooms.add(p.id);
+                break;
+              }
+            }
+            const rt = grid[ni];
+            if (rt === T.VAULT_DOOR || rt === T.CRACK) touchesLocked = true;
+            continue;
+          }
+          if (!isWalk(grid[ni]) || seen[ni]) continue;
+          const ht = grid[ni];
+          if (ht === T.VAULT_DOOR || ht === T.CRACK) touchesLocked = true;
+          seen[ni] = 1;
+          q.push([nx, ny]);
+        }
+      }
+      if (touchesLocked) continue;
+      if (cells.length > 0 && cells.length <= maxStubCells && touchedRooms.size <= 1) {
+        stubs.push({ size: cells.length, rooms: [...touchedRooms], at: cells[0] });
+      }
+    }
+
+  return { ok: tinyRooms.length === 0 && stubs.length === 0, tinyRooms, stubs };
+}
+
+/**
+ * Full rooms-mode sanity: no hallway dead-ends, no tiny stub alcoves,
+ * spawn/extract present, and non-keyed rooms reachable from spawn.
+ */
+export function validateRoomsLevelIntegrity(level) {
+  const conn = validateHallwayConnectivity(level);
+  const stubs = validateNoTinyDeadEndStubs(level);
+  const placed = level.placedRooms || [];
+  const types = new Set(placed.map((p) => p.type));
+  const hasSpawn = types.has('spawn') || (level.spawns && level.spawns.length > 0);
+  const hasExtract = (level.extracts && level.extracts.length > 0) || types.has('waypoint') || types.has('hatch');
+  const missing = [];
+  if (!hasSpawn) missing.push('spawn');
+  if (!hasExtract) missing.push('extract');
+  if (!placed.length) missing.push('rooms');
+
+  let connected = true;
+  if (level.spawns?.length && level.grid) {
+    const { w: W, h: H, grid } = level;
+    const idx = (x, y) => y * W + x;
+    const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+    const [sx, sy] = level.spawns[0];
+    const seen = new Uint8Array(W * H);
+    const q = [[sx, sy]];
+    if (inb(sx, sy)) seen[idx(sx, sy)] = 1;
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx; const ny = y + dy;
+        if (!inb(nx, ny) || seen[idx(nx, ny)]) continue;
+        const t = grid[idx(nx, ny)];
+        if (t === T.WALL || t === T.VAULT_DOOR) continue;
+        seen[idx(nx, ny)] = 1;
+        q.push([nx, ny]);
+      }
+    }
+    for (const p of placed) {
+      if (p.type === 'vault' || p.type === 'armory' || p.type === 'arcane_shrine' || p.type === 'supply_locker') {
+        const d = (p.doors || [])[0];
+        if (!d) continue;
+        const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+        const [ox, oy] = dirs[d.dir] || [0, -1];
+        const ax = d.x + ox; const ay = d.y + oy;
+        if (!inb(ax, ay) || !seen[idx(ax, ay)]) { connected = false; break; }
+        continue;
+      }
+      const cx = p.x + Math.floor(p.w / 2);
+      const cy = p.y + Math.floor(p.h / 2);
+      if (inb(cx, cy) && isWalk(grid[idx(cx, cy)]) && !seen[idx(cx, cy)]) {
+        connected = false;
+        break;
+      }
+    }
+    for (const e of level.extracts || []) {
+      if (inb(e.x, e.y) && !seen[idx(e.x, e.y)]) { connected = false; break; }
+    }
+  }
+  return {
+    ok: conn.ok && stubs.ok && missing.length === 0 && connected,
+    connectivity: conn,
+    stubs,
+    missing,
+    connected,
+  };
+}
+
 function fixDeadEnds(grid, W, H, roomMask, doorOpen, placed, rng) {
   const idx = (x, y) => y * W + x;
   const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
 
-  // Ensure every doorway has an outward ≥3-wide hallway step.
+  // Ensure every doorway has a single outward ≥3-wide mouth step.
+  // Only one step: deeper straight stubs become dead-end 3×3 alcoves when the
+  // real hallway L-turns or winds away from door.dir immediately.
   for (const p of placed) {
     for (const d of p.doors || []) {
       const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
       const [dx, dy] = dirs[d.dir] || [0, -1];
       const horiz = dx !== 0; // outward along x → strip is vertical (perpendicular)
-      for (let step = 1; step <= 3; step++) {
-        const nx = d.wx + dx * step;
-        const ny = d.wy + dy * step;
-        if (!inb(nx, ny) || nx <= 1 || ny <= 1 || nx >= W - 2 || ny >= H - 2) break;
-        if (roomMask[idx(nx, ny)] && !doorOpen[idx(nx, ny)]) break;
-        // Carve a 3-wide strip centered on the outward cell.
-        if (horiz) {
-          for (const oy of [-1, 0, 1]) {
-            const tx = nx; const ty = ny + oy;
-            if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
-            if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
-            if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
-          }
-        } else {
-          for (const ox of [-1, 0, 1]) {
-            const tx = nx + ox; const ty = ny;
-            if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
-            if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
-            if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
-          }
+      const nx = d.wx + dx;
+      const ny = d.wy + dy;
+      if (!inb(nx, ny) || nx <= 1 || ny <= 1 || nx >= W - 2 || ny >= H - 2) continue;
+      if (roomMask[idx(nx, ny)] && !doorOpen[idx(nx, ny)]) continue;
+      if (horiz) {
+        for (const oy of [-1, 0, 1]) {
+          const tx = nx; const ty = ny + oy;
+          if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
+          if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
+          if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
+        }
+      } else {
+        for (const ox of [-1, 0, 1]) {
+          const tx = nx + ox; const ty = ny;
+          if (!inb(tx, ty) || tx <= 1 || ty <= 1 || tx >= W - 2 || ty >= H - 2) continue;
+          if (roomMask[idx(tx, ty)] && !doorOpen[idx(tx, ty)]) continue;
+          if (!walk(tx, ty)) grid[idx(tx, ty)] = T.FLOOR;
         }
       }
     }

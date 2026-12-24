@@ -175,31 +175,7 @@ function emptySpots(extra = {}) {
 
 const TEMPLATES_RAW = [
   // ===== normal rectangles =====
-  {
-    id: 'normal_5x5',
-    name: 'Small Chamber',
-    roomType: 'normal',
-    w: 5, h: 5,
-    grid: (() => {
-      const g = rectRoom(5, 5);
-      return g;
-    })(),
-    doors: [
-      { x: 2, y: 0, dir: 'n' },
-      { x: 2, y: 4, dir: 's' },
-      { x: 0, y: 2, dir: 'w' },
-      { x: 4, y: 2, dir: 'e' },
-    ],
-    spots: emptySpots({
-      containers: [{ x: 2, y: 2 }],
-      props: [{ x: 1, y: 1 }, { x: 3, y: 3 }],
-      weaponEligible: false,
-    }),
-    biomeWeights: ALL_BIOMES,
-    countMin: 0, countMax: 4,
-    allowRotate: true, allowFlip: true,
-    tags: ['filler', 'small'],
-  },
+  // Note: intentionally no ≤5×5 / closet fillers — those read as dead-end 3×3 alcoves in raids.
   {
     id: 'normal_7x5',
     name: 'Side Hall',
@@ -357,27 +333,6 @@ const TEMPLATES_RAW = [
     allowRotate: true, allowFlip: false,
     tags: ['filler', 'large', 'hall'],
   },
-  {
-    id: 'normal_closet',
-    name: 'Closet',
-    roomType: 'normal',
-    w: 5, h: 6,
-    grid: rectRoom(5, 6),
-    doors: [
-      { x: 2, y: 0, dir: 'n' },
-      { x: 2, y: 5, dir: 's' },
-    ],
-    spots: emptySpots({
-      containers: [{ x: 2, y: 3 }],
-      props: [{ x: 1, y: 1 }],
-      weaponEligible: false,
-    }),
-    biomeWeights: ALL_BIOMES,
-    countMin: 0, countMax: 3,
-    allowRotate: true, allowFlip: true,
-    tags: ['filler', 'small', 'closet'],
-  },
-
   // ===== irregular normals =====
   {
     id: 'normal_l_bend',
