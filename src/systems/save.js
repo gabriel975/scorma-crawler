@@ -69,6 +69,8 @@ function defaults() {
     abilityLoadout: [null, null, null],
     keystoneToggles: {},
     stash: [],
+    /** Trader Stash Expansion purchases (0 = base 100 slots). */
+    stashUpgrades: 0,
     loadout: emptyLoadout(),
     freeKit: false,
     freeLoadout: false,
@@ -388,6 +390,12 @@ export function migrateSave(data) {
   }
   if (!data.bestScores || typeof data.bestScores !== 'object' || Array.isArray(data.bestScores)) {
     data.bestScores = {};
+  }
+
+  // Stash Expansion upgrades — legacy saves default to 0 (base 100 slots).
+  {
+    const n = Math.floor(Number(data.stashUpgrades) || 0);
+    data.stashUpgrades = Number.isFinite(n) && n > 0 ? Math.min(10, n) : 0;
   }
 
   data.selectedMap = resolveDeployMapId(data.selectedMap);

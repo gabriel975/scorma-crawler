@@ -1,7 +1,11 @@
-import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay } from './dom.js';
+import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay, renderAttachmentDetails } from './dom.js';
+import { tryDragAttach, isAttachDragItem } from '../systems/dragAttach.js';
 import { save } from '../systems/save.js';
 import { STORY_TRACKS, DAILY_BY_ID } from '../data/questChains.js';
-import { ensureDailyContracts, getActiveStoryQuest, getTrackClaimedCount, claimQuestReward } from '../systems/questTracker.js';
+import {
+  ensureDailyContracts, getActiveStoryQuest, getTrackClaimedCount, claimQuestReward,
+  countClaimableQuests,
+} from '../systems/questTracker.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
 import { Inventory, EQUIP_SLOTS, SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isQuickSlot, isFreeLoadoutPending } from '../systems/inventory.js';
@@ -60,6 +64,16 @@ import {
   transferLoadoutToStash,
 } from '../systems/quickTransfer.js';
 import {
+  getStashMaxSlots,
+  stashCapacityState,
+  normalizeStashStacks,
+  depositToStash,
+  canDepositToStash,
+  buyStashUpgrade,
+  stashUpgradeInfo,
+  canBuyStashUpgrade,
+} from '../systems/stashCapacity.js';
+import {
   TIERS as RAID_TIERS, MUTATORS, tierById, isTierUnlocked, areMutatorsUnlocked, clampTierForBiome,
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
@@ -70,7 +84,8 @@ import {
 import { repairCostFor } from '../systems/defense.js';
 import { socketGem, unsocketGem, isGemItem } from '../systems/sockets.js';
 import {
-  armorPieceBroken, ensureArmorEquipSlots, formatArmorDurability, formatDefDr, readArmorHud,
+  armorPieceBroken, ensureArmorEquipSlots, formatArmorDurability, readArmorHud,
+  equippedArmorDurabilityWarnings, formatArmorDurabilityWarning,
 } from './armorUi.js';
 
 const TYPE_ORDER = ['gun', 'magic', 'melee', 'kit', 'armor', 'gem', 'tool', 'mod', 'rune', 'consumable', 'ammo', 'key', 'blueprint', 'material', 'lore'];
@@ -134,7 +149,6 @@ class StashScreen {
     this.treeSearchFocus = false;
     this.treeSearchCaret = 0;
     ensureSkillSave(this.d);
-    this.sellMode = false;
     this.sellPick = new Set();
     this.stashOrder = ['auto', 'rarity', 'value', 'name', 'custom'].includes(this.d.stashOrder) ? this.d.stashOrder : 'auto';
     // Preserve last selected map, difficulty, and mutators across raid → lobby remounts (and page reloads).
@@ -237,16 +251,22 @@ class StashScreen {
     ensureArmorEquipSlots(inv.eq);
     const stats = computeStats(this.d, inv);
     inv.bonus = { slots: stats.slots, weight: stats.weight };
+    const maxSlots = this.stashMaxSlots();
+    const beforeSlots = (this.d.stash || []).filter(Boolean).length;
     // Overflow when kit/slots shrink: return truncated bag items to stash (never deleted).
-    for (const it of inv.ensureBagSlots()) this.d.stash.push(it);
+    for (const it of inv.ensureBagSlots()) {
+      depositToStash(this.d.stash, it, { force: true, maxSlots });
+    }
     // Kit change can shrink quick-use / safe — overflow goes bag then stash (never deleted).
     const overflow = inv.trimInactiveSlots();
-    for (const it of overflow) this.d.stash.push(it);
-    for (const it of inv.ensureBagSlots()) this.d.stash.push(it);
+    for (const it of overflow) depositToStash(this.d.stash, it, { force: true, maxSlots });
+    for (const it of inv.ensureBagSlots()) {
+      depositToStash(this.d.stash, it, { force: true, maxSlots });
+    }
     if (this.hasLoaner()) {
       for (const s of SAFE_SLOTS) {
         if (inv.eq[s]) {
-          this.d.stash.push(inv.eq[s]);
+          depositToStash(this.d.stash, inv.eq[s], { force: true, maxSlots });
           inv.eq[s] = null;
         }
       }
@@ -255,27 +275,62 @@ class StashScreen {
     for (const s of EQUIP_SLOTS) if (inv.eq[s]?.id === CROWBAR_ID) inv.eq[s] = null;
     this.d.stash = this.d.stash.filter((i) => i && i.id !== CROWBAR_ID);
     this.mergeStashStacks();
+    const after = stashCapacityState(this.d.stash, maxSlots);
+    if (after.overflow && after.used > beforeSlots) {
+      toast(`Stash overflow (${after.label}) — sell or expand capacity`);
+    }
     this.persist();
   }
 
-  mergeStashStacks() {
-    const byId = new Map();
-    const out = [];
-    for (const it of this.d.stash) {
-      if (!it) continue;
-      const def = ITEMS[it.id];
-      const canMerge = def && (def.stack || 1) > 1 && !it.loaner && !it.mods?.length && !it.runes?.length && !it.atts?.length;
-      if (canMerge) {
-        const existing = byId.get(it.id);
-        if (existing) {
-          existing.qty = (existing.qty || 1) + (it.qty || 1);
-          continue;
-        }
-        byId.set(it.id, it);
-      }
-      out.push(it);
+  stashMaxSlots() {
+    return getStashMaxSlots(this.d);
+  }
+
+  stashCap() {
+    return stashCapacityState(this.d.stash, this.stashMaxSlots());
+  }
+
+  /** Toast + deny sfx when voluntary stash deposit is blocked. */
+  toastStashFull() {
+    const cap = this.stashCap();
+    sfx.play('deny');
+    toast(`Stash full (${cap.label}) — sell or clear items first`);
+  }
+
+  /**
+   * Voluntary deposit into stash. Returns true on success.
+   * @param {object} item
+   */
+  tryDepositToStash(item) {
+    if (!item) return false;
+    const maxSlots = this.stashMaxSlots();
+    if (!canDepositToStash(this.d.stash, item, maxSlots)) {
+      this.toastStashFull();
+      return false;
     }
-    this.d.stash = out;
+    const res = depositToStash(this.d.stash, item, { force: false, maxSlots });
+    if (!res.ok) {
+      this.toastStashFull();
+      return false;
+    }
+    return true;
+  }
+
+  mergeStashStacks() {
+    normalizeStashStacks(this.d.stash);
+  }
+
+  /** Voluntary loadout → stash via UI button. */
+  moveLoadoutItemToStash(uid) {
+    const res = transferLoadoutToStash(this.d.stash, this.inv, uid, { maxSlots: this.stashMaxSlots() });
+    if (!res.ok) {
+      if (res.reason === 'stash_full') this.toastStashFull();
+      else { sfx.play('deny'); toast('Cannot move item'); }
+      return;
+    }
+    this.selected = res.item ? { uid: res.item.uid, where: 'stash' } : null;
+    this.normalize();
+    this.render();
   }
 
   hasLoaner() {
@@ -336,6 +391,11 @@ class StashScreen {
       return;
     }
     e.preventDefault();
+    if (this.sellPick.size) {
+      this.sellPick = new Set();
+      this.render();
+      return;
+    }
     if (this.peerMenu) {
       this.peerMenu = null;
       this.render();
@@ -416,20 +476,27 @@ class StashScreen {
     this.d = save.data;
     const d = this.d;
     const partyNet = liveNet?.connected ? liveNet : null;
-    const nav = h('div.top-nav', NAV_TABS.map(([id, label]) => h('button.top-nav-tab', {
-      type: 'button',
-      cls: (!this.preRaid && !this.mapSelectOpen && this.tab === id) ? 'active' : '',
-      onClick: () => {
-        sfx.play('ui');
-        this.tab = id;
-        this.preRaid = false;
-        this.mapSelectOpen = false;
-        this.setJoinOpen(false);
-        this.peerMenu = null;
-        this.profileOpen = false;
-        this.render();
-      },
-    }, label)));
+    const claimable = countClaimableQuests(d);
+    const nav = h('div.top-nav', NAV_TABS.map(([id, label]) => {
+      const tab = h('button.top-nav-tab', {
+        type: 'button',
+        cls: (!this.preRaid && !this.mapSelectOpen && this.tab === id) ? 'active' : '',
+        onClick: () => {
+          sfx.play('ui');
+          this.tab = id;
+          this.preRaid = false;
+          this.mapSelectOpen = false;
+          this.setJoinOpen(false);
+          this.peerMenu = null;
+          this.profileOpen = false;
+          this.render();
+        },
+      }, label);
+      if (id === 'quests' && claimable > 0) {
+        tab.appendChild(h('span.nav-claim-badge', { title: `${claimable} quest${claimable === 1 ? '' : 's'} ready to claim` }, '!'));
+      }
+      return tab;
+    }));
     const topRight = h('div.top-right',
       h('button.credits-btn', {
         type: 'button', title: 'Open Trader',
@@ -949,6 +1016,7 @@ class StashScreen {
     return itemSlot(freeLock ? null : inv.eq[slot], {
       big: true, label: SLOT_NAMES[slot] || slot, locked: isLocked,
       selected: !freeLock && sel && sel.where === slot,
+      attachContext: 'stash',
       dragPayload: (!freeLock && inv.eq[slot]) ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
       onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
       onClick: (e) => {
@@ -956,12 +1024,67 @@ class StashScreen {
         if (locked) { toast('No Safe Pocket with loaner gear'); return; }
         if (!inv.eq[slot]) return;
         if (e?.shiftKey) {
+          this.sellPick = new Set();
           this.shiftClickItem({ uid: inv.eq[slot].uid, where: 'loadout' });
           return;
         }
+        if (this.sellPick.size) this.sellPick = new Set();
         this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render();
       },
     });
+  }
+
+  toggleMultiSelect(it) {
+    if (!this.isSellable(it)) { toast('Not sellable'); return; }
+    if (this.sellPick.size === 0 && this.selected?.where === 'stash' && this.selected.uid !== it.uid) {
+      const prev = this.d.stash.find((i) => i.uid === this.selected.uid);
+      if (prev && this.isSellable(prev)) this.sellPick.add(prev.uid);
+    }
+    if (this.sellPick.has(it.uid)) this.sellPick.delete(it.uid);
+    else this.sellPick.add(it.uid);
+    this.selected = { uid: it.uid, where: 'stash' };
+    this.render();
+  }
+
+  clearMultiSelect() {
+    this.sellPick = new Set();
+    this.render();
+  }
+
+  renderMultiSelectPanel() {
+    const picked = [...this.sellPick].filter((u) => this.d.stash.some((i) => i.uid === u));
+    const el = h('div.detail.multi-select-panel');
+    el.appendChild(h('div.name', `${picked.length} selected`));
+    el.appendChild(h('div.type', 'Multi-select'));
+    el.appendChild(h('div.small', 'Total sell value: ', credits(this.sellTotal(picked))));
+    const sellable = picked.filter((u) => this.isSellable(this.d.stash.find((i) => i.uid === u)));
+    const skipped = picked.length - sellable.length;
+    if (skipped > 0) el.appendChild(h('div.tiny.muted', `${skipped} non-sellable item${skipped === 1 ? '' : 's'} skipped`));
+    const list = h('div.list');
+    for (const uid of picked.slice(0, 8)) {
+      const it = this.d.stash.find((i) => i.uid === uid);
+      if (!it) continue;
+      list.appendChild(h('div.list-item', h('img', { src: iconUrl(ITEMS[it.id]?.icon, 2) }),
+        h('span.n', `${it.qty > 1 ? `${it.qty}× ` : ''}${ITEMS[it.id]?.name || it.id}`)));
+    }
+    if (picked.length > 8) list.appendChild(h('div.small.muted', `…and ${picked.length - 8} more`));
+    el.appendChild(list);
+    const actions = h('div.actions');
+    actions.appendChild(btn('Clear', () => this.clearMultiSelect(), 'small ghost'));
+    actions.appendChild(btn('Sell Selected', () => this.confirmSell(sellable), 'small primary'));
+    el.appendChild(actions);
+    return el;
+  }
+
+  /** Warning chip for Ready / Deploy when equipped armor is broken or low. */
+  renderArmorReadyWarning() {
+    if (this.isFreeLoadoutSelected()) return null;
+    const warn = equippedArmorDurabilityWarnings(this.inv);
+    if (!warn.hasWarning) return null;
+    const text = formatArmorDurabilityWarning(warn);
+    return h('div.armor-ready-warn', {
+      title: 'Repair in Stash before deploying for full DEF / gems / set bonus',
+    }, text);
   }
 
   /** Shift-click quick-transfer between stash and loadout/bag. */
@@ -985,10 +1108,10 @@ class StashScreen {
       this.render();
       return;
     }
-    const res = transferLoadoutToStash(this.d.stash, this.inv, uid);
+    const res = transferLoadoutToStash(this.d.stash, this.inv, uid, { maxSlots: this.stashMaxSlots() });
     if (!res.ok) {
-      sfx.play('deny');
-      toast('Cannot move item');
+      if (res.reason === 'stash_full') this.toastStashFull();
+      else { sfx.play('deny'); toast('Cannot move item'); }
       return;
     }
     sfx.play('item', { vol: 0.55 });
@@ -1027,7 +1150,7 @@ class StashScreen {
     gear.appendChild(grow);
     if (!this.isFreeLoadoutSelected()) {
       const hud = readArmorHud(inv);
-      gear.appendChild(h('div.small.muted', `${hud.label}${hud.setName ? ` · Set ${hud.setName}` : ''}`));
+      if (hud.setName) gear.appendChild(h('div.small.muted', `Set ${hud.setName}`));
     }
     wrap.appendChild(gear);
 
@@ -1057,8 +1180,26 @@ class StashScreen {
 
   unpackAllToStash() {
     const inv = this.inv;
-    for (const s of EQUIP_SLOTS) if (inv.eq[s]) { this.d.stash.push(inv.eq[s]); inv.eq[s] = null; }
-    for (const it of inv.bag) if (it) this.d.stash.push(it);
+    const maxSlots = this.stashMaxSlots();
+    const moving = [];
+    for (const s of EQUIP_SLOTS) if (inv.eq[s]) moving.push(inv.eq[s]);
+    for (const it of inv.bag) if (it) moving.push(it);
+    const probe = this.d.stash.map((i) => (i ? { ...i } : i));
+    for (const it of moving) {
+      if (!canDepositToStash(probe, it, maxSlots)) {
+        this.toastStashFull();
+        return;
+      }
+      depositToStash(probe, { ...it }, { force: false, maxSlots });
+    }
+    for (const s of EQUIP_SLOTS) {
+      if (!inv.eq[s]) continue;
+      depositToStash(this.d.stash, inv.eq[s], { force: false, maxSlots });
+      inv.eq[s] = null;
+    }
+    for (const it of inv.bag) {
+      if (it) depositToStash(this.d.stash, it, { force: false, maxSlots });
+    }
     inv.bag = [];
     inv.ensureBagSlots();
     this.selected = null;
@@ -1096,7 +1237,6 @@ class StashScreen {
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
-      h('span', formatDefDr(stats.def || readArmorHud(inv).def)),
     ));
     const loadoutInner = h('div');
     loadoutInner.appendChild(this.renderLoadoutSections(inv, sel));
@@ -1110,15 +1250,18 @@ class StashScreen {
       bag.appendChild(itemSlot(it, {
         locked: freeLock,
         selected: !freeLock && sel && it && sel.item.uid === it.uid,
+        attachContext: 'stash',
         dragPayload: (!freeLock && it) ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
         onClick: (e) => {
           if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
           if (!it) return;
           if (e?.shiftKey) {
+            this.sellPick = new Set();
             this.shiftClickItem({ uid: it.uid, where: 'loadout' });
             return;
           }
+          if (this.sellPick.size) this.sellPick = new Set();
           this.selected = { uid: it.uid, where: 'loadout' }; this.render();
         },
       }));
@@ -1129,14 +1272,17 @@ class StashScreen {
 
     const filtered = this.sortedStash(this.stashFilter, this.stashArmorClass);
     const stashValue = sumDisplayedItemValues(filtered);
+    const stashCap = this.stashCap();
     const stashTitle = h('div.pane-title');
-    stashTitle.appendChild(h('h2', `Stash (${filtered.length}${this.stashFilter === 'all' ? '' : '/' + this.d.stash.length})`));
+    stashTitle.appendChild(h('h2', 'Stash'));
+    const capEl = h('span.stash-cap', stashCap.label);
+    if (stashCap.overflow || stashCap.full) capEl.classList.add('overflow');
+    else if (stashCap.warn) capEl.classList.add('warn');
+    stashTitle.appendChild(capEl);
+    if (this.stashFilter !== 'all') {
+      stashTitle.appendChild(h('span.muted.small', `(${filtered.length} shown)`));
+    }
     stashTitle.appendChild(h('span.stash-value', credits(stashValue)));
-    stashTitle.appendChild(btn(this.sellMode ? 'Done selling' : 'Sell…', () => {
-      this.sellMode = !this.sellMode;
-      this.sellPick = new Set();
-      this.render();
-    }, `small${this.sellMode ? ' primary' : ' ghost'}`));
     stashPane.appendChild(stashTitle);
     stashPane.appendChild(this.filterRow(STASH_FILTERS, this.stashFilter, (id) => { this.stashFilter = id; this.render(); }));
     if (this.stashFilter === 'armor') {
@@ -1160,31 +1306,32 @@ class StashScreen {
     for (const it of filtered) {
       grid.appendChild(itemSlot(it, {
         selected: sel && sel.item.uid === it.uid,
+        multiSelected: this.sellPick.has(it.uid),
+        attachContext: 'stash',
         dragPayload: { uid: it.uid, from: 'stash' },
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash', ontoUid: it.uid }),
         onClick: (e) => {
-          if (this.sellMode) {
-            if (!this.isSellable(it)) { toast('Not sellable'); return; }
-            if (this.sellPick.has(it.uid)) this.sellPick.delete(it.uid); else this.sellPick.add(it.uid);
-            this.render();
-            return;
-          }
-          if (e?.shiftKey) {
-            this.shiftClickItem({ uid: it.uid, where: 'stash' });
-            return;
-          }
+          if (e?.ctrlKey || e?.metaKey) { this.toggleMultiSelect(it); return; }
+          if (e?.shiftKey) { this.sellPick = new Set(); this.shiftClickItem({ uid: it.uid, where: 'stash' }); return; }
+          if (this.sellPick.size) this.sellPick = new Set();
           this.selected = { uid: it.uid, where: 'stash' }; this.render();
         },
       }));
-      if (this.sellMode && this.sellPick.has(it.uid)) grid.lastChild.classList.add('sell-picked');
     }
-    if (this.sellMode) stashPane.appendChild(this.renderSellBar(filtered));
     stashPane.appendChild(grid);
     stashPane.appendChild(itemDropZone('Drop here → stash', (payload) => this.handleDragDrop(payload, { type: 'stash' })));
     if (!this.d.stash.length) stashPane.appendChild(h('div.muted.small', 'Empty. Loot something, or buy from the trader.'));
     else if (!filtered.length) stashPane.appendChild(h('div.muted.small', 'No items in this category.'));
 
-    side.appendChild(this.renderDetail(sel, 'loadout'));
+    if (this.sellPick.size) side.appendChild(this.renderMultiSelectPanel());
+    else side.appendChild(this.renderDetail(sel, 'loadout'));
+  }
+
+  /** After a successful drag-attach: craft sfx, persist loadout, redraw. */
+  finishDragAttach() {
+    sfx.play('craft');
+    this.normalize();
+    this.render();
   }
 
   handleDragDrop(payload, target) {
@@ -1207,6 +1354,15 @@ class StashScreen {
 
     if (target.type === 'equip') {
       const slot = target.slot;
+      const host = inv.eq[slot];
+      if (host && isAttachDragItem(item)) {
+        const res = tryDragAttach({
+          dragItem: item, hostItem: host, context: 'stash',
+          stash: this.d.stash, inv, from, saveData: this.d,
+        });
+        if (res.reason === 'stash_full') { this.toastStashFull(); return; }
+        if (res.attached) { this.finishDragAttach(); return; }
+      }
       if (!slotAccepts(slot, item)) return;
       if (isSafeSlot(slot) && this.hasLoaner()) return;
       if (isQuickSlot(slot) && !inv.activeQuickSlots().includes(slot)) return;
@@ -1216,6 +1372,15 @@ class StashScreen {
       return;
     }
     if (target.type === 'bag') {
+      const host = typeof target.index === 'number' ? inv.bag[target.index] : null;
+      if (host && isAttachDragItem(item) && host.uid !== item.uid) {
+        const res = tryDragAttach({
+          dragItem: item, hostItem: host, context: 'stash',
+          stash: this.d.stash, inv, from, saveData: this.d,
+        });
+        if (res.reason === 'stash_full') { this.toastStashFull(); return; }
+        if (res.attached) { this.finishDragAttach(); return; }
+      }
       if (from === 'bag') {
         const src = inv.find(payload.uid);
         if (src && typeof target.index === 'number') {
@@ -1230,31 +1395,58 @@ class StashScreen {
       return;
     }
     if (target.type === 'stash') {
+      if (target.ontoUid && target.ontoUid !== payload.uid) {
+        const dst = this.d.stash.find((i) => i.uid === target.ontoUid);
+        if (dst && isAttachDragItem(item)) {
+          const res = tryDragAttach({
+            dragItem: item, hostItem: dst, context: 'stash',
+            stash: this.d.stash, inv, from, saveData: this.d,
+          });
+          if (res.reason === 'stash_full') { this.toastStashFull(); return; }
+          if (res.attached) { this.finishDragAttach(); return; }
+        }
+      }
       if (from === 'stash') {
         if (target.ontoUid && target.ontoUid !== payload.uid) {
           const dst = this.d.stash.find((i) => i.uid === target.ontoUid);
           const def = ITEMS[item.id];
-          const canMerge = dst && dst.id === item.id && def && (def.stack || 1) > 1
+          const max = Math.max(1, def?.stack || 1);
+          const canMerge = dst && dst.id === item.id && def && max > 1
             && !item.loaner && !dst.loaner
-            && !item.mods?.length && !dst.mods?.length
-            && !item.runes?.length && !dst.runes?.length
-            && !item.atts?.length && !dst.atts?.length;
+            && !item.mods?.some(Boolean) && !dst.mods?.some(Boolean)
+            && !item.runes?.some(Boolean) && !dst.runes?.some(Boolean)
+            && !item.atts?.some(Boolean) && !dst.atts?.some(Boolean)
+            && !item.sockets?.some(Boolean) && !dst.sockets?.some(Boolean);
           if (canMerge) {
-            dst.qty = (dst.qty || 1) + (item.qty || 1);
-            this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
-            this.selected = { uid: dst.uid, where: 'stash' };
-            sfx.play('ui');
-            this.persist();
-            this.render();
-          } else {
-            this.reorderStash(payload.uid, target.ontoUid);
+            const room = Math.max(0, max - (dst.qty || 1));
+            const take = Math.min(room, item.qty || 1);
+            if (take > 0) {
+              dst.qty = (dst.qty || 1) + take;
+              item.qty = (item.qty || 1) - take;
+              if (item.qty <= 0) this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
+              this.mergeStashStacks();
+              this.selected = { uid: dst.uid, where: 'stash' };
+              sfx.play('ui');
+              this.persist();
+              this.render();
+              return;
+            }
           }
+          this.reorderStash(payload.uid, target.ontoUid);
         }
         return;
       }
+      // Peek before remove so a full stash doesn't eat the loadout item.
+      if (!canDepositToStash(this.d.stash, item, this.stashMaxSlots())) {
+        this.toastStashFull();
+        return;
+      }
       const it = inv.removeUid(item.uid);
-      if (it) this.d.stash.push(it);
-      this.selected = it ? { uid: it.uid, where: 'stash' } : null;
+      if (!it || !this.tryDepositToStash(it)) {
+        if (it) inv.add(it);
+        return;
+      }
+      this.selected = { uid: it.uid, where: 'stash' };
       this.normalize();
       this.render();
     }
@@ -1298,6 +1490,8 @@ class StashScreen {
     }
 
     if (d.type === 'armor') this.renderArmorPanel(el, item);
+    const ad = renderAttachmentDetails(item);
+    if (ad) el.appendChild(ad);
     if (d.type === 'gem' && context === 'loadout') {
       el.appendChild(h('div.small.muted', 'Select Rare+ armor and click an empty socket to fit this gem.'));
     }
@@ -1308,8 +1502,6 @@ class StashScreen {
       const cost = this.armorRepairCost(item);
       if (cost) {
         actions.appendChild(btn(`Repair (${cost.units} ${ITEMS[cost.mat]?.name || cost.mat})`, () => this.repairArmorItem(item), 'small primary'));
-      } else {
-        actions.appendChild(h('div.small.muted', 'Durability full'));
       }
     }
     if (context === 'loadout') {
@@ -1324,9 +1516,9 @@ class StashScreen {
         for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.normalize(); this.render(); }, 'small primary'));
         }
-        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.persist(); this.render(); }, 'small'));
+        actions.appendChild(btn('To stash', () => this.moveLoadoutItemToStash(item.uid), 'small'));
       } else {
-        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.normalize(); this.render(); }, 'small'));
+        actions.appendChild(btn('To stash', () => this.moveLoadoutItemToStash(item.uid), 'small'));
         if (where !== 'kit') actions.appendChild(btn('To bag', () => { inv.unequip(where); this.normalize(); this.render(); }, 'small ghost'));
       }
       if (item.loaner && !this.isFreeLoadoutSelected()) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
@@ -1340,7 +1532,7 @@ class StashScreen {
         if (item.qty > 1) actions.appendChild(btn(`Sell all ${price}`, () => this.sell(item, item.qty), 'small'));
       }
     }
-    if (context === 'loadout' && where === 'stash' && !this.sellMode && this.isSellable(item)) {
+    if (context === 'loadout' && where === 'stash' && this.sellPick.size === 0 && this.isSellable(item)) {
       const unitPrice = Math.floor(itemValue({ ...item, qty: 1 }) * this.sellRate());
       actions.appendChild(btn(`Sell${item.qty > 1 ? ' all' : ''} for ${unitPrice * item.qty}`, () => this.confirmSell([item.uid]), 'small'));
     }
@@ -1388,7 +1580,10 @@ class StashScreen {
       return;
     }
     const inv = this.inv;
-    for (const ov of inv.ensureBagSlots()) this.d.stash.push(ov);
+    const maxSlots = this.stashMaxSlots();
+    for (const ov of inv.ensureBagSlots()) {
+      depositToStash(this.d.stash, ov, { force: true, maxSlots });
+    }
     if (!slotAccepts(slot, item, inv.kitDef())) {
       sfx.play('deny');
       toast('Cannot equip in that slot');
@@ -1420,7 +1615,7 @@ class StashScreen {
     if (prev) {
       const free = inv.firstFreeBagSlot();
       if (free >= 0) inv.bag[free] = prev;
-      else this.d.stash.push(prev);
+      else depositToStash(this.d.stash, prev, { force: true, maxSlots });
     }
     this.selected = { uid: item.uid, where: 'loadout' };
     this.normalize();
@@ -1436,7 +1631,11 @@ class StashScreen {
     if (!inv.canFit(item)) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
     const left = inv.add(item);
-    if (left > 0) this.d.stash.push({ ...item, qty: left });
+    if (left > 0) {
+      depositToStash(this.d.stash, { ...item, qty: left }, {
+        force: true, maxSlots: this.stashMaxSlots(),
+      });
+    }
     this.selected = null;
     this.persist();
     this.render();
@@ -1476,14 +1675,27 @@ class StashScreen {
   detachMod(weapon, slotIndex, slotMeta = null) {
     const mid = attachedAt(weapon, slotIndex);
     if (!mid) return;
-    // Return module chips to stash when removing a module from a drone
+    const maxSlots = this.stashMaxSlots();
+    const returning = [];
     if (ITEMS[weapon.id]?.type === 'drone' && slotMeta?.drone === 'mod') {
       const chips = weapon.moduleAtts?.[slotMeta.index] || [];
-      for (const cid of chips) if (cid) this.d.stash.push(makeItem(cid));
+      for (const cid of chips) if (cid) returning.push(makeItem(cid));
+    }
+    returning.push(makeItem(mid));
+    // All returns must fit (or merge) under capacity — otherwise block detach.
+    const probe = this.d.stash.map((i) => (i ? { ...i } : i));
+    for (const it of returning) {
+      if (!canDepositToStash(probe, it, maxSlots)) {
+        this.toastStashFull();
+        return;
+      }
+      depositToStash(probe, it, { force: false, maxSlots });
+    }
+    if (ITEMS[weapon.id]?.type === 'drone' && slotMeta?.drone === 'mod') {
       if (weapon.moduleAtts?.[slotMeta.index]) weapon.moduleAtts[slotMeta.index] = [null, null];
     }
     setAttached(weapon, slotIndex, null);
-    this.d.stash.push(makeItem(mid));
+    for (const it of returning) depositToStash(this.d.stash, it, { force: false, maxSlots });
     this.persist();
     this.render();
   }
@@ -1505,8 +1717,8 @@ class StashScreen {
         if (cid && ITEMS[cid]) {
           cell.appendChild(h('img', { src: iconUrl(ITEMS[cid].icon, 2) }));
           cell.onclick = () => {
+            if (!this.tryDepositToStash(makeItem(cid))) return;
             setDroneMatt(drone, mi, meta.index, null);
-            this.d.stash.push(makeItem(cid));
             this.persist();
             this.render();
           };
@@ -1541,8 +1753,12 @@ class StashScreen {
           const slot = itemSlot(it || null, {
             onClick: () => {
               if (!it) return;
+              if (!canDepositToStash(this.d.stash, it, this.stashMaxSlots())) {
+                this.toastStashFull();
+                return;
+              }
               drone.collector.splice(i, 1);
-              this.d.stash.push(it);
+              this.tryDepositToStash(it);
               this.persist();
               this.render();
             },
@@ -1759,8 +1975,6 @@ class StashScreen {
         row.appendChild(cell);
       }
       parent.appendChild(row);
-    } else {
-      parent.appendChild(h('div.tiny.muted', 'Common / Uncommon armor has no sockets.'));
     }
     if (set?.bonusText) parent.appendChild(h('div.tiny.muted', `Set ${set.name}: ${set.bonusText}`));
   }
@@ -1773,10 +1987,10 @@ class StashScreen {
     for (const g of gems) {
       list.appendChild(h('div.list-item', { onClick: () => {
         root.remove();
-        const res = socketGem(armor, socketIndex, g, this.d.stash);
+        const res = socketGem(armor, socketIndex, g, this.d.stash, { maxSlots: this.stashMaxSlots() });
         if (!res.ok) {
-          sfx.play('deny');
-          toast(res.error || 'Cannot socket');
+          if (res.error === 'Stash full') this.toastStashFull();
+          else { sfx.play('deny'); toast(res.error || 'Cannot socket'); }
           return;
         }
         sfx.play('craft');
@@ -1787,10 +2001,10 @@ class StashScreen {
   }
 
   unsocketArmorGem(armor, socketIndex) {
-    const res = unsocketGem(armor, socketIndex, this.d.stash);
+    const res = unsocketGem(armor, socketIndex, this.d.stash, { maxSlots: this.stashMaxSlots() });
     if (!res.ok) {
-      sfx.play('deny');
-      toast(res.error || 'Cannot unsocket');
+      if (res.error === 'Stash full') this.toastStashFull();
+      else { sfx.play('deny'); toast(res.error || 'Cannot unsocket'); }
       return;
     }
     sfx.play('item', { vol: 0.5 });
@@ -1799,6 +2013,50 @@ class StashScreen {
   }
 
   // ------------------------------------------------------------ Trader
+  renderStashExpansionCard() {
+    const info = stashUpgradeInfo(this.d);
+    const card = h('div.stash-expand-card');
+    card.appendChild(h('div.stash-expand-title', 'Stash Expansion'));
+    if (info.maxed) {
+      card.appendChild(h('div.small', `${info.currentSlots} slots · Level ${info.level}/${info.maxLevel}`));
+      card.appendChild(h('div.tiny.muted', 'Maximum capacity reached.'));
+      const maxBtn = btn('Maxed', () => {}, 'small');
+      maxBtn.disabled = true;
+      card.appendChild(h('div.actions', maxBtn));
+      return card;
+    }
+    card.appendChild(h('div.small',
+      `${info.currentSlots} → ${info.nextSlots} slots (+${info.step}) · Level ${info.level}/${info.maxLevel}`));
+    card.appendChild(h('div.tiny.muted', 'Permanent stash capacity upgrade. Price doubles each level.'));
+    const check = canBuyStashUpgrade(this.d);
+    const buyBtn = h('button.btn.small', {
+      cls: check.ok ? 'primary' : '',
+      disabled: !check.ok,
+      onClick: () => { if (check.ok) this.purchaseStashUpgrade(); },
+    }, 'Buy Upgrade · ', credits(info.cost));
+    if (check.reason === 'credits') {
+      card.appendChild(h('div.tiny.red', 'Not enough credits'));
+    }
+    card.appendChild(h('div.actions', buyBtn));
+    return card;
+  }
+
+  purchaseStashUpgrade() {
+    const before = stashUpgradeInfo(this.d);
+    const res = buyStashUpgrade(this.d);
+    if (!res.ok) {
+      sfx.play('deny');
+      if (res.reason === 'credits') toast('Not enough credits');
+      else if (res.reason === 'maxed') toast('Stash capacity maxed');
+      else toast('Cannot buy upgrade');
+      return;
+    }
+    sfx.play('buy');
+    toast(`Stash expanded: ${before.currentSlots} → ${res.slots} slots`);
+    save.commit();
+    this.render();
+  }
+
   traderStock() {
     const day = Math.floor(Date.now() / 86400000);
     if (this.d.traderDay !== day || !this.d.traderStock || this.d.traderStockVer !== TRADER_STOCK_VER) {
@@ -1884,8 +2142,11 @@ class StashScreen {
     }
     const res = executeTraderBuy(this.d, stock, qty);
     if (!res.ok) {
-      sfx.play('deny');
-      toast(res.reason === 'credits' ? 'Not enough credits' : 'Cannot purchase');
+      if (res.reason === 'stash_full') this.toastStashFull();
+      else {
+        sfx.play('deny');
+        toast(res.reason === 'credits' ? 'Not enough credits' : 'Cannot purchase');
+      }
       return;
     }
     sfx.play('buy');
@@ -2002,7 +2263,7 @@ class StashScreen {
     const buyStock = this.traderBuyIndex != null ? stock[this.traderBuyIndex] : null;
     const sel = this.findSelected();
     main.appendChild(h('h2', 'Trader · Buy'));
-    main.appendChild(h('div.small.muted', 'Stock rotates daily. Rare finds are one per day. Select an item to buy.'));
+    main.appendChild(this.renderStashExpansionCard());
 
     // Free Loadout (kit_basic) trade-in -> any Common loadout
     const commonKits = Object.values(ITEMS).filter((x) => x.type === 'kit' && x.tier === 'common' && x.id !== 'kit_basic');
@@ -2022,7 +2283,14 @@ class StashScreen {
             const entry = this.d.stash[idx];
             if ((entry.qty || 1) > 1) entry.qty -= 1;
             else this.d.stash.splice(idx, 1);
-            this.d.stash.push(makeItem(kDef.id, 1));
+            // Net-neutral swap after consuming kit_basic; still respect capacity if needed.
+            if (!this.tryDepositToStash(makeItem(kDef.id, 1))) {
+              // Restore consumed Free Loadout if deposit failed.
+              depositToStash(this.d.stash, makeItem('kit_basic', 1), {
+                force: true, maxSlots: this.stashMaxSlots(),
+              });
+              return;
+            }
             sfx.play('buy');
             save.commit();
             toast(`Traded Free Loadout for ${kDef.name}`);
@@ -2098,20 +2366,6 @@ class StashScreen {
       if (it && this.isSellable(it)) total += Math.floor(itemValue({ ...it, qty: 1 }) * rate * it.qty);
     }
     return total;
-  }
-
-  renderSellBar(filtered) {
-    const picked = [...this.sellPick].filter((u) => this.d.stash.some((i) => i.uid === u));
-    const bar = h('div.sell-bar', h('span.small', `${picked.length} selected · `, credits(this.sellTotal(picked))));
-    bar.appendChild(btn('Select all shown', () => {
-      for (const it of filtered) if (this.isSellable(it)) this.sellPick.add(it.uid);
-      this.render();
-    }, 'small ghost'));
-    if (picked.length) {
-      bar.appendChild(btn('Clear', () => { this.sellPick = new Set(); this.render(); }, 'small ghost'));
-      bar.appendChild(btn('Sell selected', () => this.confirmSell(picked), 'small primary'));
-    }
-    return bar;
   }
 
   /** Confirm then sell whole stacks for the given stash uids (Stash-tab selling; same rate as Trader). */
@@ -2301,8 +2555,27 @@ class StashScreen {
           sfx.play('deny');
           return;
         }
+        const crafted = makeItem(r.out.id, r.out.qty);
+        // Crafting consumes mats first then deposits — ensure deposit can succeed
+        // after mats are removed (which frees slots). Probe with post-consume stash.
+        const probe = this.d.stash.map((i) => (i ? { ...i } : i));
+        for (const [id, q] of Object.entries(r.in)) {
+          let left = q;
+          for (let i = probe.length - 1; i >= 0 && left > 0; i--) {
+            const it = probe[i];
+            if (!it || it.id !== id) continue;
+            const take = Math.min(it.qty || 1, left);
+            it.qty = (it.qty || 1) - take;
+            left -= take;
+            if (it.qty <= 0) probe.splice(i, 1);
+          }
+        }
+        if (!canDepositToStash(probe, crafted, this.stashMaxSlots())) {
+          this.toastStashFull();
+          return;
+        }
         for (const [id, q] of Object.entries(r.in)) this.removeFromStash(id, q);
-        this.d.stash.push(makeItem(r.out.id, r.out.qty));
+        depositToStash(this.d.stash, crafted, { force: false, maxSlots: this.stashMaxSlots() });
         sfx.play('craft');
         toast(`Crafted ${out.name}`);
         save.commit();
@@ -3259,6 +3532,8 @@ class StashScreen {
         this.guardDeploy(() => this.startPartyRaid());
       }, 'primary big lobby-action-deploy'));
     }
+    const armorWarn = this.renderArmorReadyWarning();
+    if (armorWarn) col.appendChild(armorWarn);
     return col;
   }
 
@@ -3397,6 +3672,8 @@ class StashScreen {
     }
     const readyBtn = btn('Ready Up', () => this.onPreRaidReady(party, net), 'primary big deploy-go');
     readyWrap.appendChild(readyBtn);
+    const armorWarn = this.renderArmorReadyWarning();
+    if (armorWarn) readyWrap.appendChild(armorWarn);
     bottom.appendChild(readyWrap);
     root.appendChild(bottom);
     body.appendChild(root);
@@ -3491,9 +3768,9 @@ class StashScreen {
         for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => { inv.equip(item.uid, slot); this.normalize(); this.render(); }, 'small primary'));
         }
-        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.persist(); this.render(); }, 'small'));
+        actions.appendChild(btn('To stash', () => this.moveLoadoutItemToStash(item.uid), 'small'));
       } else {
-        actions.appendChild(btn('To stash', () => { const it = inv.removeUid(item.uid); if (it) this.d.stash.push(it); this.selected = { uid: it.uid, where: 'stash' }; this.normalize(); this.render(); }, 'small'));
+        actions.appendChild(btn('To stash', () => this.moveLoadoutItemToStash(item.uid), 'small'));
       }
     }
     if (actions.childNodes.length) col.appendChild(actions);

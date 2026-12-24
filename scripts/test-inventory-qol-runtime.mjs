@@ -205,19 +205,29 @@ async function main() {
     const unpackInBagRow = bagRows.some((r) => /unpack all/i.test(r.textContent || ''));
     const stashTitle = stash.querySelector('.pane-title');
     const stashH2 = stashTitle?.querySelector('h2');
+    const capEl = stashTitle?.querySelector('.stash-cap');
     const valueEl = stashTitle?.querySelector('.stash-value, .cr');
     const valueText = valueEl?.textContent || '';
     const invRect = invTitle?.getBoundingClientRect();
     const unpackRect = unpack?.getBoundingClientRect();
+    const capLabel = (capEl?.textContent || '').trim();
+    const save = window.__scorma?.save?.data;
+    const upgrades = save?.stashUpgrades || 0;
+    const maxSlots = 100 + upgrades * 25;
+    const used = (save?.stash || []).filter(Boolean).length;
+    const expectCap = `${used} / ${maxSlots}`;
     return {
       ok: !!invTitle && /^Inventory$/i.test(invH2?.textContent || '')
         && !!unpack && !unpackInBagRow
         && /Stash/i.test(stashH2?.textContent || '')
         && !!valueEl
+        && capLabel === expectCap
         && Math.abs((invRect?.top || 0) - (unpackRect?.top || 0)) < 20,
       invHeader: invH2?.textContent || '',
       unpackBeside: !!unpack && !unpackInBagRow,
       stashHeader: stashH2?.textContent || '',
+      capLabel,
+      expectCap,
       valueText,
       hasCreditIcon: !!valueEl?.querySelector('img'),
     };
