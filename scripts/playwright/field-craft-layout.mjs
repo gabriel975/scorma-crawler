@@ -1,8 +1,7 @@
 /**
- * Playwright: raid Inventory + Field Craft side-by-side, Hatch Key recipe visible/craftable.
+ * Playwright: Field Craft starts closed; toggle opens panel LEFT of Inventory;
+ * 2-col recipe grid fits without scroll at 1280/1366/1920; Hatch Key craftable.
  * Screenshots → /opt/cursor/artifacts/field-craft-hatch-key.png
- *
- * If missing: npm install --no-save playwright && npx playwright install chromium
  */
 import '../stub-location.mjs';
 import { spawn } from 'child_process';
@@ -136,7 +135,6 @@ async function main() {
   const pageErrors = [];
   const consoleErrors = [];
 
-  // School-laptop-ish viewport first, then desktop.
   const viewports = [
     { width: 1280, height: 720, tag: '1280' },
     { width: 1366, height: 768, tag: '1366' },
@@ -169,7 +167,6 @@ async function main() {
       if (!(await waitRaid(page))) throw new Error(`failed to enter raid @ ${vp.tag}`);
       await page.waitForTimeout(500);
 
-      // Seed Hatch Key field-craft mats into the raid bag (deploy may replace loadout bag).
       const seeded = await page.evaluate(() => {
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         const inv = raid?.me?.inv;
@@ -190,6 +187,27 @@ async function main() {
       await page.waitForSelector('.raid-inv', { timeout: 5000 });
       await page.waitForTimeout(200);
 
+      // Starts closed: Inventory + Item Info only
+      const closed = await page.evaluate(() => {
+        const root = document.querySelector('.raid-inv');
+        const craft = root?.querySelector('.inv-craft');
+        const main = root?.querySelector('.inv-main');
+        const side = root?.querySelector('.inv-side:not(.inv-craft)');
+        const toggle = [...(main?.querySelectorAll('button') || [])]
+          .find((b) => /Field Craft/i.test(b.textContent || ''));
+        return {
+          ok: !!root && !!main && !!side && !craft && !root.classList.contains('craft-open') && !!toggle,
+          hasCraft: !!craft, hasToggle: !!toggle, craftOpen: root?.classList.contains('craft-open'),
+        };
+      });
+      console.log('closed', vp.tag, closed);
+      if (!closed.ok) throw new Error(`Field Craft should start closed @ ${vp.tag}: ${JSON.stringify(closed)}`);
+
+      if (!(await clickBtn(page, /^Field Craft$/i, 'Field Craft toggle'))) {
+        throw new Error('Field Craft toggle missing');
+      }
+      await page.waitForTimeout(200);
+
       const layout = await page.evaluate(() => {
         const root = document.querySelector('.raid-inv');
         const main = root?.querySelector('.inv-main');
@@ -203,42 +221,41 @@ async function main() {
         const cr = craft.getBoundingClientRect();
         const sr = side.getBoundingClientRect();
         const sameRow = Math.abs(mr.top - cr.top) < 8 && Math.abs(mr.top - sr.top) < 8;
-        const craftBesideInv = cr.left >= mr.right - 2 && cr.left <= mr.right + 24;
-        const noOverlap = mr.right <= cr.left + 1 && cr.right <= sr.left + 1;
+        // Craft is LEFT of Inventory
+        const craftLeftOfInv = cr.right <= mr.left + 2;
+        const invLeftOfSide = mr.right <= sr.left + 2;
+        const noOverlap = cr.right <= mr.left + 1 && mr.right <= sr.left + 1;
         const noClip = rr.left >= -1 && rr.right <= window.innerWidth + 1
-          && rr.top >= -1 && rr.bottom <= window.innerHeight + 1
-          && cr.bottom <= rr.bottom + 1 && cr.top >= rr.top - 1;
-        const hatchRow = [...craft.querySelectorAll('.row')].find((row) => /Hatch Key/i.test(row.textContent || ''));
-        const hatchVisible = !!hatchRow && hatchRow.getBoundingClientRect().height > 0;
-        const craftEnabled = !!hatchRow && !hatchRow.querySelector('button')?.disabled;
+          && rr.top >= -1 && rr.bottom <= window.innerHeight + 1;
+        const panel = craft.querySelector('.field-craft');
+        const cards = [...craft.querySelectorAll('.field-craft-card')];
+        const hatchCard = cards.find((c) => /Hatch Key/i.test(c.textContent || ''));
+        const hatchVisible = !!hatchCard && hatchCard.getBoundingClientRect().height > 0;
+        const noScroll = (panel?.scrollHeight || 0) <= (panel?.clientHeight || 0) + 2
+          && (craft.scrollHeight || 0) <= (craft.clientHeight || 0) + 2;
+        const craftEnabled = !!hatchCard && !hatchCard.querySelector('button')?.disabled;
         return {
-          ok: sameRow && craftBesideInv && noOverlap && noClip && hatchVisible,
-          sameRow, craftBesideInv, noOverlap, noClip, hatchVisible, craftEnabled,
+          ok: sameRow && craftLeftOfInv && invLeftOfSide && noOverlap && noClip
+            && hatchVisible && noScroll && cards.length >= 10,
+          sameRow, craftLeftOfInv, invLeftOfSide, noOverlap, noClip,
+          hatchVisible, noScroll, craftEnabled, cardCount: cards.length,
+          scrollH: panel?.scrollHeight, clientH: panel?.clientHeight,
           vw: window.innerWidth, vh: window.innerHeight,
-          rects: {
-            root: { l: rr.left, r: rr.right, t: rr.top, b: rr.bottom, w: rr.width },
-            main: { l: mr.left, r: mr.right, t: mr.top },
-            craft: { l: cr.left, r: cr.right, t: cr.top },
-            side: { l: sr.left, r: sr.right, t: sr.top },
-          },
         };
       });
       console.log('layout', vp.tag, layout);
       if (!layout.ok) throw new Error(`layout failed @ ${vp.tag}: ${JSON.stringify(layout)}`);
 
       if (vp.tag === '1280') {
-        // Scroll Hatch Key into view, craft it, then screenshot with the recipe visible.
         const craftResult = await page.evaluate(() => {
           const craft = document.querySelector('.raid-inv .inv-craft');
-          const panel = craft?.querySelector('.field-craft');
-          const row = [...(craft?.querySelectorAll('.row') || [])]
+          const card = [...(craft?.querySelectorAll('.field-craft-card') || [])]
             .find((r) => /Hatch Key/i.test(r.textContent || ''));
-          if (!row) return { ok: false, reason: 'Hatch Key row missing' };
-          row.scrollIntoView({ block: 'center' });
-          const btn = row.querySelector('button');
+          if (!card) return { ok: false, reason: 'Hatch Key card missing' };
+          const btn = card.querySelector('button');
           if (!btn || btn.disabled) return { ok: false, reason: 'craft button disabled or missing' };
           btn.click();
-          return { ok: true, panelScroll: panel?.scrollTop ?? null };
+          return { ok: true };
         });
         if (!craftResult.ok) throw new Error(`craft click failed: ${JSON.stringify(craftResult)}`);
         await page.waitForTimeout(400);
@@ -251,21 +268,14 @@ async function main() {
           const alloy = items.filter((i) => i?.id === 'mat_alloy').reduce((n, i) => n + (i.qty || 1), 0);
           const circuit = items.filter((i) => i?.id === 'mat_circuit').reduce((n, i) => n + (i.qty || 1), 0);
           const crystal = items.filter((i) => i?.id === 'mat_crystal').reduce((n, i) => n + (i.qty || 1), 0);
-          // Re-scroll after re-render so Hatch Key stays in the shot.
-          const craft = document.querySelector('.raid-inv .inv-craft');
-          const row = [...(craft?.querySelectorAll('.row') || [])]
-            .find((r) => /Hatch Key/i.test(r.textContent || ''));
-          row?.scrollIntoView({ block: 'center' });
-          return { hasKey, alloy, circuit, crystal, hatchVisible: !!row };
+          return { hasKey, alloy, circuit, crystal };
         });
         console.log('crafted', after);
         if (!after.hasKey) throw new Error(`Hatch Key not granted: ${JSON.stringify(after)}`);
         if (after.alloy !== 0 || after.circuit !== 0 || after.crystal !== 0) {
           throw new Error(`mats not consumed: ${JSON.stringify(after)}`);
         }
-        if (!after.hatchVisible) throw new Error('Hatch Key row missing after craft');
 
-        await page.waitForTimeout(100);
         const shotPath = path.join(OUT, 'field-craft-hatch-key.png');
         await page.screenshot({ path: shotPath, fullPage: false });
         console.log('screenshot', shotPath);

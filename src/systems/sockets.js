@@ -4,6 +4,11 @@
  */
 import { socketsForRarity, normalizeArmorInstance } from '../data/armor.js';
 import { ITEMS, itemDef, makeItem } from '../data/items.js';
+import {
+  STASH_BASE_SLOTS,
+  canDepositToStash,
+  depositToStash,
+} from './stashCapacity.js';
 
 export function isGemItem(itemOrId) {
   const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
@@ -21,8 +26,14 @@ function ensureSockets(armor) {
 /**
  * Socket a gem into armor at index. Consumes one gem from stash list (mutates).
  * Returns { ok, error?, removed? } — removed is null when socket was empty.
+ * When swapping out a gem, respects stash capacity (merge OK at full).
+ * @param {object} armor
+ * @param {number} socketIndex
+ * @param {object} gemItem
+ * @param {object[]} stashList
+ * @param {{ maxSlots?: number }} [opts]
  */
-export function socketGem(armor, socketIndex, gemItem, stashList) {
+export function socketGem(armor, socketIndex, gemItem, stashList, { maxSlots = STASH_BASE_SLOTS } = {}) {
   const def = ensureSockets(armor);
   if (!def) return { ok: false, error: 'Not armor' };
   const n = socketsForRarity(def.tier);
@@ -35,6 +46,20 @@ export function socketGem(armor, socketIndex, gemItem, stashList) {
   if (idx < 0) return { ok: false, error: 'Gem not in stash' };
 
   const removed = armor.sockets[socketIndex] || null;
+  if (removed) {
+    // Net: consume gemId (−1 slot or stack), return removed (+1 unless merges).
+    // After consuming gemId, check whether removed can deposit.
+    const probeList = stashList.map((i) => (i ? { ...i } : i));
+    const pIdx = probeList.findIndex((i) => i && i.id === gemId && (i.qty || 1) > 0);
+    if (pIdx >= 0) {
+      if ((probeList[pIdx].qty || 1) <= 1) probeList.splice(pIdx, 1);
+      else probeList[pIdx].qty -= 1;
+    }
+    if (!canDepositToStash(probeList, makeItem(removed, 1), maxSlots)) {
+      return { ok: false, error: 'Stash full' };
+    }
+  }
+
   armor.sockets[socketIndex] = gemId;
 
   const stack = stashList[idx];
@@ -42,26 +67,31 @@ export function socketGem(armor, socketIndex, gemItem, stashList) {
   else stack.qty -= 1;
 
   if (removed) {
-    // Return previous gem to stash
-    const existing = stashList.find((i) => i && i.id === removed);
-    if (existing) existing.qty = (existing.qty || 1) + 1;
-    else stashList.push(makeItem(removed, 1));
+    depositToStash(stashList, makeItem(removed, 1), { force: false, maxSlots });
   }
   return { ok: true, removed };
 }
 
-/** Remove gem at index; returns it to stash. */
-export function unsocketGem(armor, socketIndex, stashList) {
+/**
+ * Remove gem at index; returns it to stash (voluntary — blocked when stash full).
+ * @param {object} armor
+ * @param {number} socketIndex
+ * @param {object[]} stashList
+ * @param {{ maxSlots?: number }} [opts]
+ */
+export function unsocketGem(armor, socketIndex, stashList, { maxSlots = STASH_BASE_SLOTS } = {}) {
   const def = ensureSockets(armor);
   if (!def) return { ok: false, error: 'Not armor' };
   const n = socketsForRarity(def.tier);
   if (socketIndex < 0 || socketIndex >= n) return { ok: false, error: 'Invalid socket' };
   const gid = armor.sockets[socketIndex];
   if (!gid) return { ok: false, error: 'Empty socket' };
+  const returning = makeItem(gid, 1);
+  if (!canDepositToStash(stashList, returning, maxSlots)) {
+    return { ok: false, error: 'Stash full' };
+  }
   armor.sockets[socketIndex] = null;
-  const existing = stashList.find((i) => i && i.id === gid);
-  if (existing) existing.qty = (existing.qty || 1) + 1;
-  else stashList.push(makeItem(gid, 1));
+  depositToStash(stashList, returning, { force: false, maxSlots });
   return { ok: true, gemId: gid };
 }
 

@@ -150,6 +150,24 @@ async function main() {
   await page.waitForTimeout(500);
   await page.waitForSelector('[data-trader-purchase="1"]', { timeout: 8000 });
 
+  // Stash Expansion upgrade card (steep exponential pricing from 10k)
+  const expandCard = await page.evaluate(() => {
+    const card = document.querySelector('.stash-expand-card');
+    const title = card?.querySelector('.stash-expand-title')?.textContent || '';
+    const text = card?.innerText || '';
+    const buy = [...(card?.querySelectorAll('button') || [])]
+      .find((b) => /buy upgrade/i.test(b.textContent || ''));
+    return {
+      ok: !!card && /stash expansion/i.test(title) && /100\s*→\s*125/i.test(text) && !!buy,
+      title,
+      text: text.slice(0, 200),
+      buyDisabled: !!buy?.disabled,
+      buyLabel: buy?.innerText || '',
+    };
+  });
+  console.log('stashExpansion', expandCard);
+  if (!expandCard.ok) throw new Error(`stash expansion card missing: ${JSON.stringify(expandCard)}`);
+
   // Currency icon next to catalog prices
   const catalogCr = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('.stash-main .list-item[data-trader-id]')];

@@ -20,6 +20,7 @@ import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offering
 import { ITEMS, itemName, makeItem, magicStats, itemDef, gunStats, throwFlightTexture } from '../../data/items.js';
 import { findKey, spendKey, doorLabel, KEY_FOR_DOOR } from '../../systems/keys.js';
 import { restoreDroneHpFull } from '../../systems/modUi.js';
+import { depositToStash, getStashMaxSlots } from '../../systems/stashCapacity.js';
 import { BOSSES, ENEMIES, damageMultiplier, armorReduce, enemyDef } from '../../data/enemies.js';
 import { BIOMES, resolveDeployMapId } from '../../data/biomes.js';
 import { LORE } from '../../data/lore.js';
@@ -269,8 +270,10 @@ export const RaidLifecycle = {
       for (const it of inv.allItems()) {
         if (ITEMS[it.id]?.type === 'drone') restoreDroneHpFull(it);
       }
+      const maxSlots = getStashMaxSlots(d);
       const bagToStash = inv.bag.filter((i) => i && !i.loaner);
-      d.stash.push(...bagToStash);
+      // Forced extract return — may temporarily overflow stash capacity.
+      for (const it of bagToStash) depositToStash(d.stash, it, { force: true, maxSlots });
       keptItems.push(...bagToStash);
       inv.bag = [];
       inv.ensureBagSlots();
@@ -279,7 +282,7 @@ export const RaidLifecycle = {
         else if (inv.eq[s]) {
           if (usedFree) {
             // Found gear from a Free Kit raid goes to stash; hub loadout stays intact.
-            d.stash.push(inv.eq[s]);
+            depositToStash(d.stash, inv.eq[s], { force: true, maxSlots });
             keptItems.push(inv.eq[s]);
             inv.eq[s] = null;
           } else {

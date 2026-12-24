@@ -3,7 +3,7 @@
  * Shift-click quick-transfer routing for lobby Stash/Loadout and in-raid inventory.
  * Pure helpers so unit tests can cover routing without DOM/Phaser.
  */
-import { ITEMS, itemDef, itemValue, makeItem, canAttachMod } from '../data/items.js';
+import { ITEMS, itemDef, itemValue, canAttachMod } from '../data/items.js';
 import {
   WEAPON_SLOTS,
   isWeaponItem,
@@ -13,6 +13,11 @@ import {
 } from './inventory.js';
 import { findAttachSlot, attachModInRaid } from './raidMods.js';
 import { canAttachMod as modUiCanAttach } from './modUi.js';
+import {
+  STASH_BASE_SLOTS,
+  depositToStash,
+  canDepositToStash,
+} from './stashCapacity.js';
 
 /** Sum of itemValue across currently displayed items (qty + attachment value). */
 export function sumDisplayedItemValues(items) {
@@ -24,36 +29,18 @@ export function sumDisplayedItemValues(items) {
   return total;
 }
 
-/** Push an item into a stash array, stacking into existing stacks when possible. */
-export function addToStash(stash, item) {
-  if (!item || !stash) return;
-  const d = itemDef(item);
-  if (!d) {
-    stash.push(item);
-    return;
-  }
-  const max = d.stack || 1;
-  let left = item.qty || 1;
-  if (max > 1 && !item.loaner) {
-    for (const s of stash) {
-      if (!s || s.id !== item.id || s.qty >= max) continue;
-      if (d.type === 'key' && s.map !== item.map) continue;
-      if ((item.mods && item.mods.some(Boolean)) || (s.mods && s.mods.some(Boolean))) continue;
-      if ((item.runes && item.runes.some(Boolean)) || (s.runes && s.runes.some(Boolean))) continue;
-      const take = Math.min(max - s.qty, left);
-      s.qty += take;
-      left -= take;
-      if (!left) return;
-    }
-  }
-  if (left === (item.qty || 1)) stash.push(item);
-  else if (left > 0) {
-    const copy = { ...item, qty: left };
-    try { copy.uid = makeItem(item.id).uid; } catch (_) {
-      copy.uid = `${item.uid || 's'}_${Math.random().toString(36).slice(2, 6)}`;
-    }
-    stash.push(copy);
-  }
+/**
+ * Push an item into a stash array, stacking into existing stacks up to def.stack.
+ * Default force=true so bag-shrink / extract paths never delete items.
+ * Pass force=false (+ maxSlots) for voluntary deposits that must respect the cap.
+ * @returns {{ ok: boolean, reason?: string, overflow?: boolean }}
+ */
+export function addToStash(stash, item, {
+  force = true,
+  maxSlots = STASH_BASE_SLOTS,
+} = {}) {
+  if (!item || !stash) return { ok: false, reason: 'missing' };
+  return depositToStash(stash, item, { force, maxSlots });
 }
 
 function isAttachItem(item) {
@@ -149,14 +136,31 @@ export function transferStashToLoadout(stash, inv, item) {
   return { ok: true, dest: 'bag' };
 }
 
-/** Loadout/bag/equip → stash. */
-export function transferLoadoutToStash(stash, inv, uid) {
+/**
+ * Loadout/bag/equip → stash (voluntary — respects stash slot cap).
+ * @param {object[]} stash
+ * @param {import('./inventory.js').Inventory} inv
+ * @param {string} uid
+ * @param {{ maxSlots?: number }} [opts]
+ */
+export function transferLoadoutToStash(stash, inv, uid, { maxSlots = STASH_BASE_SLOTS } = {}) {
   if (!stash || !inv || !uid) return { ok: false, reason: 'missing' };
+  const found = inv.find(uid);
+  if (!found) return { ok: false, reason: 'not_found' };
+  if (!canDepositToStash(stash, found.item, maxSlots)) {
+    return { ok: false, reason: 'stash_full' };
+  }
   const it = inv.removeUid(uid);
   if (!it) return { ok: false, reason: 'not_found' };
-  addToStash(stash, it);
-  for (const ov of inv.ensureBagSlots()) addToStash(stash, ov);
-  for (const ov of inv.trimInactiveSlots()) addToStash(stash, ov);
+  const res = addToStash(stash, it, { force: false, maxSlots });
+  if (!res.ok) {
+    // Restore into inventory if deposit somehow failed after remove.
+    inv.add(it);
+    return { ok: false, reason: 'stash_full' };
+  }
+  // Bag/quick shrink overflow is forced (never delete).
+  for (const ov of inv.ensureBagSlots()) addToStash(stash, ov, { force: true, maxSlots });
+  for (const ov of inv.trimInactiveSlots()) addToStash(stash, ov, { force: true, maxSlots });
   return { ok: true, item: it };
 }
 

@@ -37,4 +37,16 @@ assert.equal(getTrackClaimedCount(d, 'mines'), 1);
 assert.equal(getActiveStoryQuest(d, 'mines').id, 'mines_2');
 assert.equal(claimQuestReward(d, 'mines_1').ok, false);
 
+// 5. Badge count hides when nothing is claimable (pin day so contracts don't rotate)
+assert.equal(countClaimableQuests(d, 20001), 0, 'badge count 0 after claim');
+
+// Force a daily contract ready → badge shows
+ensureDailyContracts(d, 20001);
+const daily = d.dailyContracts[0];
+daily.claimed = false;
+daily.progress = daily.target;
+assert.ok(countClaimableQuests(d, 20001) >= 1, 'badge count when daily ready');
+daily.claimed = true;
+assert.equal(countClaimableQuests(d, 20001), 0, 'badge clears after daily claimed');
+
 console.log('test-quest-system: ALL CHECKS PASSED');
