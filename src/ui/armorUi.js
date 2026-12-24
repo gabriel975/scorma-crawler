@@ -85,6 +85,43 @@ export function formatArmorDurability(item) {
   return armorPieceBroken(item) ? `Broken 0/${max}` : `${cur}/${max}`;
 }
 
+/**
+ * Equipped helmet/vest/boots that are broken (0) or low (< lowRatio).
+ * Used for Lobby / pre-raid Ready warnings — does not block deploy.
+ * @returns {{ broken: {slot,name,ratio}[], low: {slot,name,ratio}[], hasWarning: boolean }}
+ */
+export function equippedArmorDurabilityWarnings(playerOrInv, { lowRatio = 0.2 } = {}) {
+  const eq = armorSlotsFrom(resolveEq(playerOrInv));
+  ensureArmorEquipSlots(eq);
+  const broken = [];
+  const low = [];
+  for (const slot of ARMOR_SLOTS) {
+    const item = eq[slot];
+    if (!item) continue;
+    const def = itemDef(item);
+    if (!def || def.type !== 'armor') continue;
+    normalizeArmorInstance(item, def);
+    const ratio = armorDurabilityRatio(item, def);
+    const name = def.name || slot;
+    if (ratio <= 0 || isArmorBroken(item, def)) broken.push({ slot, name, ratio: 0 });
+    else if (ratio < lowRatio) low.push({ slot, name, ratio });
+  }
+  return { broken, low, hasWarning: broken.length + low.length > 0 };
+}
+
+/** Short human label for Ready-button warning text. */
+export function formatArmorDurabilityWarning(warn) {
+  if (!warn?.hasWarning) return '';
+  const parts = [];
+  if (warn.broken.length) {
+    parts.push(`Broken: ${warn.broken.map((p) => p.name).join(', ')}`);
+  }
+  if (warn.low.length) {
+    parts.push(`Low: ${warn.low.map((p) => `${p.name} (${Math.round(p.ratio * 100)}%)`).join(', ')}`);
+  }
+  return parts.join(' · ');
+}
+
 function pieceCard(slot, item) {
   if (item) {
     const def = itemDef(item);

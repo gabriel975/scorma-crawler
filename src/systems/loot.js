@@ -1,11 +1,13 @@
 // @ts-check
-import { ITEMS, makeItem, allItemsOfType } from '../data/items.js';
+import { ITEMS, makeItem, allItemsOfType, canAttachMod } from '../data/items.js';
 import { TIERS, TIER_INDEX } from '../config.js';
 import { enemyDef } from '../data/enemies.js';
 import { RULES } from '../data/rules.js';
 import {
   LOOT_SETS_BY_RARITY, GEM_TYPES, GEM_TIERS, ARMOR_SLOTS, gemId,
 } from '../data/armor.js';
+import { ensureWeaponArrays, setAttached } from './modUi.js';
+import { findAttachSlot } from './raidMods.js';
 // Ensure recipe → Blueprint item registration runs before loot rolls.
 import '../data/recipes.js';
 
@@ -135,20 +137,30 @@ function maybeBlueprint(rng, items, chance, tier, unlockedBlueprints = null) {
   if (it) items.push(it);
 }
 
-function attachMods(rng, item, d) {
+/**
+ * Chance-roll a compatible attachment onto freshly looted weapons.
+ * Uses canAttachMod (ammoTypes array + slot rules) and places the mod at the
+ * matching slot index — never blindly into mods[0].
+ * Exported for unit tests.
+ */
+export function attachMods(rng, item, d) {
   if (!item || !d) return item;
   if (d.type === 'gun' && rng.chance(0.22 + (TIER_INDEX[d.tier] || 0) * 0.08)) {
-    const mods = pool('mod').filter((m) => (d.slots || []).includes(m.modType) && (!m.ammoType || m.ammoType === d.stats?.ammo));
+    const mods = pool('mod').filter((m) => canAttachMod(item, { id: m.id }));
     if (mods.length) {
-      item.mods = item.mods || [];
-      item.mods[0] = rng.pick(mods).id;
+      const picked = rng.pick(mods);
+      ensureWeaponArrays(item);
+      const idx = findAttachSlot(item, { id: picked.id }, { preferEmpty: true });
+      if (idx >= 0) setAttached(item, idx, picked.id);
     }
   }
   if (d.type === 'magic' && rng.chance(0.28)) {
     const runes = pool('rune');
     if (runes.length) {
-      item.runes = item.runes || [];
-      item.runes[0] = rng.pick(runes).id;
+      ensureWeaponArrays(item);
+      const picked = rng.pick(runes);
+      const idx = findAttachSlot(item, { id: picked.id }, { preferEmpty: true });
+      if (idx >= 0) setAttached(item, idx, picked.id);
     }
   }
   return item;

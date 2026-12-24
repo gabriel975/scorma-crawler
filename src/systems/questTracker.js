@@ -5,6 +5,7 @@
 import { STORY_QUESTS, STORY_QUEST_BY_ID, DAILY_POOL, DAILY_BY_ID, utcDayIndex } from '../data/questChains.js';
 import { makeItem } from '../data/items.js';
 import { xpForLevel } from '../data/attributes.js';
+import { depositToStash, getStashMaxSlots } from './stashCapacity.js';
 
 function ensureSaveFields(saveData) {
   if (!saveData.questProgress || typeof saveData.questProgress !== 'object') saveData.questProgress = {};
@@ -140,8 +141,10 @@ export function claimQuestReward(saveData, questId) {
     if (r.credits) saveData.credits = (saveData.credits || 0) + r.credits;
     if (Array.isArray(r.items)) {
       if (!Array.isArray(saveData.stash)) saveData.stash = [];
+      const maxSlots = getStashMaxSlots(saveData);
       for (const it of r.items) {
-        saveData.stash.push(makeItem(it.id, it.qty || 1));
+        // Forced return — never delete quest rewards even if over capacity.
+        depositToStash(saveData.stash, makeItem(it.id, it.qty || 1), { force: true, maxSlots });
       }
     }
     return { ok: true, rewards: r, title: sq.title };
@@ -165,9 +168,10 @@ export function claimQuestReward(saveData, questId) {
 }
 
 /** Total number of completed, unclaimed quests (story + daily) for UI badge. */
-export function countClaimableQuests(saveData) {
+export function countClaimableQuests(saveData, day = utcDayIndex()) {
   if (!saveData) return 0;
   ensureSaveFields(saveData);
+  ensureDailyContracts(saveData, day);
   let n = 0;
   for (const track of ['mines', 'roots', 'tombs']) {
     const q = getActiveStoryQuest(saveData, track);

@@ -1,9 +1,15 @@
 // @ts-check
 /**
  * Pure trader multi-buy helpers: pricing, clamps, stash insertion, and purchase.
- * Hub stash has no hard slot cap; "capacity" here means stack-fill rules when inserting.
+ * Voluntary buys respect stash slot capacity (merges into partial stacks allowed when full).
  */
 import { ITEMS, makeItem, traderBuyPrice } from '../data/items.js';
+import {
+  STASH_BASE_SLOTS,
+  canDepositToStash,
+  depositToStash,
+  getStashMaxSlots,
+} from './stashCapacity.js';
 
 /** Credit cost of one trader pack (stock.qty units). */
 export function packUnitPrice(def, packQty = 1) {
@@ -67,29 +73,20 @@ export function canBuy(credits, unitPrice, packs, stock) {
 
 /**
  * Insert `units` of itemId into stash, filling existing stacks then creating new ones.
- * Mutates `stash`. Returns the number of units delivered (always `units` when def exists).
+ * Mutates `stash`. Respects def.stack. When `force` is false, refuses if new slots
+ * would exceed maxSlots (partial-stack merges still allowed at capacity).
+ * @returns {number} units delivered (0 when blocked / invalid)
  */
-export function insertIntoStash(stash, itemId, units) {
+export function insertIntoStash(stash, itemId, units, {
+  force = true,
+  maxSlots = STASH_BASE_SLOTS,
+} = {}) {
   const def = ITEMS[itemId];
   if (!def || !stash || units <= 0) return 0;
-  const max = Math.max(1, def.stack || 1);
-  let left = Math.floor(units);
-  if (max > 1) {
-    for (const it of stash) {
-      if (!it || it.id !== itemId || it.qty >= max) continue;
-      if (def.type === 'key' && it.map !== undefined) continue;
-      const take = Math.min(max - it.qty, left);
-      it.qty += take;
-      left -= take;
-      if (!left) return units;
-    }
-  }
-  while (left > 0) {
-    const take = Math.min(max, left);
-    stash.push(makeItem(itemId, take));
-    left -= take;
-  }
-  return units;
+  const item = makeItem(itemId, Math.floor(units));
+  if (!force && !canDepositToStash(stash, item, maxSlots)) return 0;
+  const res = depositToStash(stash, item, { force, maxSlots });
+  return res.ok ? Math.floor(units) : 0;
 }
 
 /**
@@ -103,7 +100,7 @@ export function countInStash(stash, itemId) {
 
 /**
  * Atomically buy `packs` of a stock row into `data.stash`, deducting credits.
- * Never charges unless the full delivery succeeds (stash insert is infallible here).
+ * Never charges unless the full delivery succeeds (blocked when stash is full).
  * Mutates `data` and `stock`.
  * @returns {{ ok: true, cost: number, deliveredUnits: number, packs: number, unitPrice: number }
  *         | { ok: false, reason: string }}
@@ -120,10 +117,14 @@ export function executeTraderBuy(data, stock, packs) {
   const cost = totalCost(unitPrice, p);
   const deliveredUnits = packQty * p;
   if (!Array.isArray(data.stash)) data.stash = [];
+  const maxSlots = getStashMaxSlots(data);
+  const probe = makeItem(stock.id, deliveredUnits);
+  if (!canDepositToStash(data.stash, probe, maxSlots)) {
+    return { ok: false, reason: 'stash_full' };
+  }
 
-  // Deduct + deliver together; insert cannot partially fail for hub stash.
   data.credits = (data.credits || 0) - cost;
   if (!stock.infinite) stock.left = (stock.left | 0) - p;
-  insertIntoStash(data.stash, stock.id, deliveredUnits);
+  insertIntoStash(data.stash, stock.id, deliveredUnits, { force: false, maxSlots });
   return { ok: true, cost, deliveredUnits, packs: p, unitPrice };
 }
