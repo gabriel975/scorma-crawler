@@ -1,3 +1,4 @@
+// @ts-check
 import {
   TIERS, resolveRaidMods, computeScore, rankFor, finalRewardMul, tierIndex,
   maxUnlockedTier, formatRaidModsLabel,
@@ -51,6 +52,7 @@ import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
+import { lifestealHealAmount } from '../../systems/armorHooks.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidCombatLoop = {
@@ -147,7 +149,8 @@ export const RaidCombatLoop = {
     e.hp -= amount;
     if (attackerP?.local && (info.isBullet || info.melee) && !info.status && amount > 0) {
       const ls = attackerP.stats?.lifesteal || 0;
-      if (ls > 0) attackerP.heal(amount * ls, true, { skipPower: true });
+      const healAmt = lifestealHealAmount(amount, ls, !!e.isBoss);
+      if (healAmt > 0) attackerP.heal(healAmt, true, { skipPower: true });
     }
     e.lastHit = this.time_;
     if (info.knock) {

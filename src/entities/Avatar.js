@@ -1,3 +1,4 @@
+// @ts-check
 // Shared visuals for local and remote players: directional body, rotating held weapon, label.
 export class Avatar {
   constructor(scene, x, y, { physics = false, label = null, color = '#ffd35a' } = {}) {

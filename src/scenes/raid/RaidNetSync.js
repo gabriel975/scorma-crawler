@@ -1,3 +1,4 @@
+// @ts-check
 import {
   TIERS, resolveRaidMods, computeScore, rankFor, finalRewardMul, tierIndex,
   maxUnlockedTier, formatRaidModsLabel,
@@ -51,6 +52,9 @@ import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
+import {
+  applyMendingHotToTarget, MENDING_PULSE_RADIUS,
+} from '../../systems/armorHooks.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidNetSync = {
@@ -173,8 +177,11 @@ export const RaidNetSync = {
     on('revived', (m) => this.reviveLocal());
     on('mending', (m) => {
       if (!this.me || this.me.dead) return;
-      this.me.mendingHot = 4;
-      this.me.mendingHotRate = ((m.hp || this.me.stats.hp) * 0.15) / 4;
+      // Recipient ICD prevents double-fire / multi-healer stacking.
+      const r = applyMendingHotToTarget(this.me, m.hp || this.me.stats.hp);
+      if (r.applied && m.x != null && m.y != null) {
+        this.fx?.ring?.(m.x, m.y, MENDING_PULSE_RADIUS, 0x6be0a0, 360, 0.7);
+      }
     });
     on('died', (m, from) => {
       if (!this.isAuthority) return;

@@ -7,6 +7,7 @@ const FLANK_OFFSET_RAD = (50 * Math.PI) / 180; // ±50° flank offset
 const FLANK_RADIUS = 55;
 const BOSS_CADENCE = [3.8, 3.8, 3.0, 2.3]; // indexed by bossPhase (1..3)
 
+// @ts-check
 export class Enemy {
   constructor(scene, data, opts = {}) {
     const { id, type, x, y, hp, remote = false, nest = false } = data;
@@ -56,6 +57,7 @@ export class Enemy {
     this.windup = 0;
     this.burn = 0;
     this.burnDps = 0;
+    this.burnFrom = null;
     this.slow = 0;
     this.freezeStacks = 0;
     this.frozen = 0;
