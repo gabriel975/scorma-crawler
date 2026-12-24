@@ -254,7 +254,7 @@ Shield-tier gating removed — any Loadout can equip any armor class. Legacy “
 
 ## Armor (51 pieces / 17 sets)
 
-Helmet + Vest + Boots. Damage reduction `DR = DEF / (DEF + 100)`. Durability wears in raids (0 = no DEF/stats/gems; Stash repair only). Sockets by rarity: Common/Uncommon 0, Rare 1, Epic/Legendary/Special 2. Free Loadout equips the Scrap 3-piece set. Source: `src/data/armor.js`.
+Helmet + Vest + Boots. Damage reduction `DR = min(65%, DEF / (DEF + 100))`. Durability wears in raids (0 = no DEF/stats/gems; Stash repair only; wear blends post-DR taken so tanks pay less on mitigated hits). Sockets by rarity: Common/Uncommon 0, Rare 1, Epic/Legendary/Special 2. Free Loadout equips the Scrap 3-piece set. Source: `src/data/armor.js` / `src/systems/defense.js`.
 
 ### Sets & 3-piece bonuses
 
@@ -271,7 +271,7 @@ Helmet + Vest + Boots. Damage reduction `DR = DEF / (DEF + 100)`. Durability wea
 | Juggernaut | Tank | Epic | +10 DEF, +10 max HP, +25% knockback resistance |
 | Bloodforged | Berserker | Epic | Bloodrage (+1% weapon dmg / 4% missing HP, max +20%) +5% lifesteal |
 | Nightblade | Assassin | Epic | Shadow Strike (post-dodge guaranteed crit) +6% move |
-| Lifebinder | Healer | Epic | Mending Pulse (heal/revive AoE 15% max HP / 4s) |
+| Lifebinder | Healer | Epic | Mending Pulse (heal/revive AoE 15% max HP / 4s, 7s ICD, non-stacking) |
 | Deadeye | Ranger | Epic | Marksman's Range (+15% weapon dmg vs >220px) |
 | Artificer | Engineer | Epic | Drone Overclock (+20% dmg/HP, −15% module CD, −15% open time) |
 | Titan | Tank | Legendary | +15% armor DEF, +15 max HP, knockback/stagger immune |

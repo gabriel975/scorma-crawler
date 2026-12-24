@@ -90,7 +90,8 @@ function clearAttachHighlights() {
 
 function refreshAttachHighlights(allowGems) {
   clearAttachHighlights();
-  document.querySelectorAll('#ui .slot[data-item-id]').forEach((slot) => {
+  document.querySelectorAll('#ui .slot[data-item-id]').forEach((el) => {
+    const slot = /** @type {HTMLElement} */ (el);
     const host = { id: slot.dataset.itemId, uid: slot.dataset.itemUid || undefined };
     if (shouldHighlightAttachTarget(host, { allowGems })) {
       slot.classList.add('drop-attach-target');

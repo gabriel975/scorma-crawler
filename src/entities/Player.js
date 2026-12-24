@@ -1,3 +1,4 @@
+// @ts-check
 import { TILE } from '../config.js';
 import { ITEMS, gunStats, magicStats, itemName, toolSpeed } from '../data/items.js';
 import { WEAPON_SLOTS, crowbarItem } from '../systems/inventory.js';
@@ -16,6 +17,10 @@ import {
   keystoneMeleeKnockMul,
 } from '../systems/keystones.js';
 import { applyArmorDr, applyArmorWear } from '../systems/defense.js';
+import {
+  startMendingPulseState, tickMendingTimers, consumeShadowStrike, shouldArcaneEcho,
+  MENDING_PULSE_RADIUS,
+} from '../systems/armorHooks.js';
 import { computeStats } from '../systems/stats.js';
 import { save } from '../systems/save.js';
 
@@ -42,6 +47,7 @@ export class Player {
     this.hp = stats.hp;
     this.shadowStrikeT = 0;
     this.mendingPulseCd = 0;
+    this.mendingRecvCd = 0;
     this.mendingHot = 0;
     this.mendingHotRate = 0;
     this.spellCastCount = 0;
@@ -127,10 +133,11 @@ export class Player {
   }
 
   tempDefBonus() {
-    const b = this.abilityBuffs || {};
+    /** @type {any} */
+    const b = this.abilityBuffs;
     let n = 0;
-    if ((b.kineticDefT || 0) > 0) n += b.kineticDef || 0;
-    if ((b.siphonDefT || 0) > 0) n += b.siphonDef || 0;
+    if ((b?.kineticDefT || 0) > 0) n += b.kineticDef || 0;
+    if ((b?.siphonDefT || 0) > 0) n += b.siphonDef || 0;
     if (this.drone?.bulwarkDef) n += this.drone.bulwarkDef();
     return n;
   }
@@ -353,7 +360,7 @@ export class Player {
       this.heal(this.mendingHotRate * dt, true, { skipPower: true });
     }
     this.tickDroneRepair(dt);
-    if (this.mendingPulseCd > 0) this.mendingPulseCd -= dt;
+    tickMendingTimers(this, dt);
     if (this.shadowStrikeT > 0) this.shadowStrikeT -= dt;
     if (this.phaseStepCd > 0) this.phaseStepCd -= dt;
     if ((this.scene?.time_ || 0) - (this._statRefreshT || 0) > 0.25) {
@@ -548,13 +555,10 @@ export class Player {
   }
 
   startMendingPulse() {
-    if (this.stats.armorHook !== 'mendingPulse') return;
-    if ((this.mendingPulseCd || 0) > 0) return;
-    this.mendingPulseCd = 8;
-    const total = this.stats.hp * 0.15;
-    this.mendingHot = 4;
-    this.mendingHotRate = total / 4;
-    this.scene?.fx?.ring?.(this.x, this.y, 160, 0x6be0a0, 360, 0.7);
+    const started = startMendingPulseState(this);
+    if (!started.ok) return;
+    this.scene?.fx?.ring?.(this.x, this.y, MENDING_PULSE_RADIUS, 0x6be0a0, 360, 0.7);
+    // applyMendingPulse notifies in-range teammates with a single mending payload (heal + FX).
     this.scene?.applyMendingPulse?.(this);
   }
 
@@ -650,9 +654,8 @@ export class Player {
     // Phase Stock fire-move boost lasts through the fire cooldown window
     this.fireMoveBoost = gs.fireMoveSpeed || 0;
     const stats = this.stats;
-    const forcedCrit = this.shadowStrikeT > 0 && this.stats.armorHook === 'shadowStrike';
+    const forcedCrit = consumeShadowStrike(this);
     const crit = forcedCrit || Math.random() < stats.crit;
-    if (forcedCrit) this.shadowStrikeT = 0;
     const critHitMul = critMulOf(stats);
     w._shotCount = (w._shotCount || 0) + 1;
     const empower = gs.everyNth > 0 && (w._shotCount % gs.everyNth === 0);
@@ -775,8 +778,9 @@ export class Player {
       duration: (ms.duration || 0) * (this.stats.spellDurationMul || this.stats.spellDurMul || 1) || ms.duration,
     };
     this.scene.castSpell(this, w, d, scaled, cd.aimX, cd.aimY);
-    if (this.stats.armorHook === 'arcaneEcho' && this.spellCastCount % 4 === 0) {
-      const echo = { ...scaled, dmg: Math.round((scaled.dmg || 0) * 0.5) };
+    if (shouldArcaneEcho(this, this.spellCastCount)) {
+      // Echo is local-authoritative (same as the primary cast); clients send hits via damageEnemy.
+      const echo = { ...scaled, dmg: Math.round((scaled.dmg || 0) * 0.5), _arcaneEcho: true };
       this.mana = Math.min(this.stats.mana, this.mana + ms.mana * 0.25);
       this.scene.castSpell(this, w, d, echo, cd.aimX, cd.aimY);
     }
@@ -793,9 +797,8 @@ export class Player {
     this.reloading = 0;
     this.reloadTotal = 0;
     sfx.play('melee');
-    const forcedCrit = this.shadowStrikeT > 0 && this.stats.armorHook === 'shadowStrike';
+    const forcedCrit = consumeShadowStrike(this);
     const crit = forcedCrit || Math.random() < this.stats.crit;
-    if (forcedCrit) this.shadowStrikeT = 0;
     const dmg = Math.round(d.stats.dmg * this.stats.meleeMul * (crit ? critMulOf(this.stats) : 1));
     const knock = d.stats.knock * (this.stats.knockbackMul || 1) * keystoneMeleeKnockMul(this);
     this.scene.meleeHit(this, d.stats.range + 6, 1.9, dmg, knock, d.element || 'physical');
@@ -854,7 +857,8 @@ export class Player {
     }
     if (incomingBeforeDr > 0 && !silent) {
       const wearMul = Math.max(0.15, (1 + (this.stats.armorWear || 0)) / (1 + Math.max(0, this.stats.armorDurability || 0)));
-      const worn = applyArmorWear(this.inv, incomingBeforeDr, wearMul);
+      // Blend wear by post-DR taken so high-DR tanks don't pay full repair tax on mitigated hits.
+      const worn = applyArmorWear(this.inv, incomingBeforeDr, wearMul, left);
       if (worn.broken.length) {
         this.onArmorPieceBreak();
         this.refreshStats();

@@ -88,7 +88,7 @@ export function showHelp(onClose) {
     h('h3.mt', 'Noise, light and sight'),
     h('p.small', 'Fog of war hides unexplored tiles; your light reveals what you can see. Sprinting, shooting, casting and forcing doors make noise rings that draw enemies. Your torch helps you see, but enemies see the glow too.'),
     h('h3.mt', 'Armor'),
-    h('p.small', 'Wear a Helmet, Vest, and Boots. DEF reduces incoming damage (DR = DEF / (DEF + 100)). Hits wear armor durability; broken pieces give no DEF until you Repair them in the Stash. Matching 3-piece sets grant a bonus.'),
+    h('p.small', 'Wear a Helmet, Vest, and Boots. DEF reduces incoming damage (DR = DEF / (DEF + 100), capped at 65%). Hits wear armor durability; broken pieces give no DEF until you Repair them in the Stash. Matching 3-piece sets grant a bonus.'),
   );
   modal('How to Play', [body], [['Close', onClose]]);
 }

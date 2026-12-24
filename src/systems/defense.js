@@ -7,10 +7,16 @@ import {
 } from '../data/armor.js';
 import { ITEMS, itemDef } from '../data/items.js';
 
-/** DR = DEF / (DEF + 100) */
+/** Hard cap so Legendary Titan + Topaz + skills stay tanky without trivializing bosses. */
+export const MAX_DAMAGE_REDUCTION = 0.65;
+
+/** Blend of pre-DR vs post-DR for durability wear (higher → tanks pay less on mitigated hits). */
+export const WEAR_TAKEN_BLEND = 0.6;
+
+/** DR = min(cap, DEF / (DEF + 100)) */
 export function damageReduction(def) {
   const d = Math.max(0, Number(def) || 0);
-  return d / (d + 100);
+  return Math.min(MAX_DAMAGE_REDUCTION, d / (d + 100));
 }
 
 /** effectiveDEF = DEF × (1 − ap), ap clamped 0–1 */
@@ -26,9 +32,18 @@ export function applyArmorDr(incoming, def, ap = 0) {
   return Math.max(0, (Number(incoming) || 0) * (1 - dr));
 }
 
-/** wear per hit = max(0.5, incoming before DR × 0.08) */
-export function wearForHit(incomingBeforeDr) {
-  return Math.max(0.5, (Number(incomingBeforeDr) || 0) * 0.08);
+/**
+ * Durability wear per hit.
+ * Blends raw incoming with post-DR taken so high-DR tanks don't pay full Alloy tax on mitigated hits.
+ * @param {number} incomingBeforeDr
+ * @param {number} [takenAfterDr] defaults to incoming (legacy)
+ */
+export function wearForHit(incomingBeforeDr, takenAfterDr = null) {
+  const raw = Math.max(0, Number(incomingBeforeDr) || 0);
+  const taken = takenAfterDr == null ? raw : Math.max(0, Number(takenAfterDr) || 0);
+  const blend = Math.max(0, Math.min(1, WEAR_TAKEN_BLEND));
+  const blended = raw * (1 - blend) + taken * blend;
+  return Math.max(0.5, blended * 0.08);
 }
 
 /**
@@ -53,10 +68,14 @@ export function splitWear(totalWear, pieces) {
 
 /**
  * Apply durability wear to equipped armor instances on an inventory.
+ * @param {any} inv
+ * @param {number} incomingBeforeDr
+ * @param {number} [wearMul]
+ * @param {number} [takenAfterDr] post-DR HP damage for wear blending
  * @returns {{ broken: string[], wear: object }} slots that just hit 0
  */
-export function applyArmorWear(inv, incomingBeforeDr, wearMul = 1) {
-  const total = wearForHit(incomingBeforeDr) * Math.max(0, wearMul);
+export function applyArmorWear(inv, incomingBeforeDr, wearMul = 1, takenAfterDr = null) {
+  const total = wearForHit(incomingBeforeDr, takenAfterDr) * Math.max(0, wearMul);
   const state = {};
   for (const slot of ARMOR_SLOTS) {
     const item = inv?.eq?.[slot];
