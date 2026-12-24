@@ -1,8 +1,8 @@
 import { ITEMS } from '../data/items.js';
 import { ensureWeaponArrays, droneMaxHp, droneTurretAmmoCap } from '../systems/modUi.js';
 import { keystoneSalvageDrone } from '../systems/keystones.js';
+// @ts-check
 import { TILE } from '../config.js';
-import { isSolid } from '../gen/cave.js';
 import { findPath } from '../systems/pathfind.js';
 import { applyArmorDr } from '../systems/defense.js';
 
@@ -115,7 +115,10 @@ export class PlayerDrone {
     const tx = Math.floor(x / TILE);
     const ty = Math.floor(y / TILE);
     if (tx < 0 || ty < 0 || tx >= s.level.w || ty >= s.level.h) return false;
-    return !isSolid(s.level, tx, ty);
+    // Prefer scene.solidAt (correct tile lookup); avoids the old isSolid(level,x,y) arity bug.
+    if (typeof s.solidAt === 'function') return !s.solidAt(tx, ty);
+    const t = s.level.grid[ty * s.level.w + tx];
+    return !(t === 1 || t === 3 || t === 4); // WALL / CRACK / VAULT_DOOR
   }
 
   follow(dt) {

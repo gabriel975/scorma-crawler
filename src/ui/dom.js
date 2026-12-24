@@ -3,6 +3,11 @@ import { iconUrl } from '../gen/textures.js';
 import { itemDef, itemName, gunStats, magicStats, ITEMS, itemWeight, itemValue } from '../data/items.js';
 import { sfx } from '../systems/sfx.js';
 import { save } from '../systems/save.js';
+import {
+  listAttachedIds, isAttachDragItem, shouldHighlightAttachTarget,
+  setActiveDragItem, clearActiveDragItem,
+} from '../systems/dragAttach.js';
+import { weaponAttachSlots, attachedAt, ensureWeaponArrays } from '../systems/modUi.js';
 
 export const ui = () => document.getElementById('ui');
 
@@ -69,11 +74,31 @@ export function tierColor(def) {
   return TIER_COLORS[def?.tier || 'common'];
 }
 
-// Item cell used in grids. opts: { selected, onClick, size, label, dragPayload, onDropPayload }
+function clearAttachHighlights() {
+  document.querySelectorAll('.slot.drop-attach-target').forEach((s) => s.classList.remove('drop-attach-target'));
+}
+
+function refreshAttachHighlights(allowGems) {
+  clearAttachHighlights();
+  document.querySelectorAll('#ui .slot[data-item-id]').forEach((el) => {
+    const slot = /** @type {HTMLElement} */ (el);
+    const host = { id: slot.dataset.itemId, uid: slot.dataset.itemUid || undefined };
+    if (shouldHighlightAttachTarget(host, { allowGems })) {
+      slot.classList.add('drop-attach-target');
+    }
+  });
+}
+
+// Item cell used in grids.
+// opts: { selected, onClick, size, label, dragPayload, onDropPayload, multiSelected, attachContext }
 export function itemSlot(item, opts = {}) {
   const d = itemDef(item);
   const el = h('div.slot', {
-    cls: (opts.big ? 'big ' : '') + (opts.selected ? 'selected ' : '') + (item ? '' : 'empty ') + (opts.locked ? 'locked' : ''),
+    cls: (opts.big ? 'big ' : '')
+      + (opts.selected ? 'selected ' : '')
+      + (opts.multiSelected ? 'sell-picked ' : '')
+      + (item ? '' : 'empty ')
+      + (opts.locked ? 'locked' : ''),
     onClick: opts.onClick ? (e) => {
       // Shift-click is handled by callers as quick-transfer; never let it bubble into other UI.
       if (e?.shiftKey) {
@@ -84,6 +109,8 @@ export function itemSlot(item, opts = {}) {
     } : undefined,
   });
   if (item && d) {
+    el.dataset.itemId = item.id;
+    if (item.uid) el.dataset.itemUid = item.uid;
     el.appendChild(h('div.tier', { style: { background: tierColor(d) } }));
     const img = h('img', { src: iconUrl(d.icon, 3), alt: d.name, draggable: false });
     el.appendChild(img);
@@ -109,6 +136,7 @@ export function itemSlot(item, opts = {}) {
     attachTooltip(el, item);
   }
   if (opts.label) el.appendChild(h('span.label', opts.label));
+  const allowGems = opts.attachContext !== 'raid';
   // HTML5 drag-and-drop (stash + raid inventory).
   if (opts.dragPayload && item && !opts.locked) {
     el.draggable = true;
@@ -123,6 +151,18 @@ export function itemSlot(item, opts = {}) {
       e.dataTransfer.setData('application/x-scorma-item', JSON.stringify(opts.dragPayload));
       e.dataTransfer.effectAllowed = 'move';
       killTooltip();
+      if (isAttachDragItem(item)) {
+        setActiveDragItem(item);
+        refreshAttachHighlights(allowGems);
+      } else {
+        clearActiveDragItem();
+        clearAttachHighlights();
+      }
+    });
+    el.addEventListener('dragend', () => {
+      clearActiveDragItem();
+      clearAttachHighlights();
+      el.classList.remove('drag-over', 'drop-attach-target');
     });
   }
   if (opts.onDropPayload) {
@@ -130,11 +170,21 @@ export function itemSlot(item, opts = {}) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       el.classList.add('drag-over');
+      if (item && shouldHighlightAttachTarget(item, { allowGems })) {
+        el.classList.add('drop-attach-target');
+      }
     });
-    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('dragleave', () => {
+      el.classList.remove('drag-over');
+      if (!shouldHighlightAttachTarget(item, { allowGems })) {
+        el.classList.remove('drop-attach-target');
+      }
+    });
     el.addEventListener('drop', (e) => {
       e.preventDefault();
-      el.classList.remove('drag-over');
+      el.classList.remove('drag-over', 'drop-attach-target');
+      clearActiveDragItem();
+      clearAttachHighlights();
       let payload = null;
       try { payload = JSON.parse(e.dataTransfer.getData('application/x-scorma-item') || 'null'); } catch (_) { payload = null; }
       if (payload) opts.onDropPayload(payload, e);
@@ -231,10 +281,86 @@ export function fillItemBody(el, item, opts = {}) {
   }
   if (opts.desc && d.desc) el.appendChild(h('div.desc', d.desc));
   const stats = h('div.item-stats');
-  let lines = statLines(item);
+  // Attachment names live in renderAttachmentDetails / tooltip icons — not inline stats.
+  let lines = statLines(item, { includeAttachments: false });
   if (opts.maxStats != null) lines = lines.slice(0, opts.maxStats);
   for (const [k, v] of lines) stats.appendChild(statRow(k, v));
   el.appendChild(stats);
+}
+
+/** Compact icon-only row of attached upgrades for hover tooltips (no names/text). */
+export function attachmentIconRow(item) {
+  const ids = listAttachedIds(item);
+  if (!ids.length) return null;
+  return h('div.tt-attach-icons', ids.map((id) => {
+    const ad = ITEMS[id];
+    if (!ad) return null;
+    return h('img', { src: iconUrl(ad.icon, 2), alt: '', title: ad.name });
+  }).filter(Boolean));
+}
+
+/**
+ * Named attachment rows for the side inspector (name + short desc/stats).
+ * @returns {{ id: string, name: string, slot: string, detail: string }[]}
+ */
+export function attachmentDetailEntries(item) {
+  if (!item) return [];
+  const d = itemDef(item);
+  if (!d) return [];
+  const out = [];
+  const pushId = (slot, id) => {
+    if (!id) return;
+    const ad = ITEMS[id];
+    if (!ad) return;
+    let detail = ad.desc || '';
+    if (!detail && ad.eff) {
+      detail = Object.entries(ad.eff)
+        .map(([k, v]) => `${k} ${(v > 0 ? '+' : '')}${Math.abs(v) < 1 && v !== 0 ? `${Math.round(v * 100)}%` : v}`)
+        .join(' · ');
+    }
+    if (!detail && ad.stats) {
+      detail = Object.entries(ad.stats)
+        .map(([k, v]) => `${k} ${(v > 0 ? '+' : '')}${Math.abs(v) < 1 && v !== 0 ? `${Math.round(v * 100)}%` : v}`)
+        .join(' · ');
+    }
+    out.push({ id, name: ad.name || id, slot: slot || '', detail });
+  };
+  if (d.type === 'gun' || d.type === 'magic' || d.type === 'drone' || d.type === 'drone_module' || d.type === 'tool') {
+    ensureWeaponArrays(item);
+    const slots = weaponAttachSlots(item);
+    slots.forEach((meta, i) => {
+      const mid = attachedAt(item, i);
+      pushId(meta.label || meta.slot || 'slot', mid);
+    });
+    if (d.type === 'drone') {
+      (item.modules || []).forEach((mid, mi) => {
+        const pair = item.moduleAtts?.[mi] || [];
+        pair.forEach((cid, ci) => pushId(`Chip ${mi + 1}.${ci + 1}`, cid));
+      });
+    }
+  } else if (d.type === 'armor') {
+    (item.sockets || []).forEach((gid, i) => pushId(`Socket ${i + 1}`, gid));
+  }
+  return out;
+}
+
+/** DOM block listing attached upgrades with names/details for the side panel. */
+export function renderAttachmentDetails(item) {
+  const entries = attachmentDetailEntries(item);
+  if (!entries.length) return null;
+  const wrap = h('div.attach-details');
+  wrap.appendChild(h('div.small.muted', 'Attached'));
+  for (const e of entries) {
+    const row = h('div.attach-detail-row');
+    const ad = ITEMS[e.id];
+    if (ad) row.appendChild(h('img', { src: iconUrl(ad.icon, 2), alt: '' }));
+    const text = h('div.attach-detail-text');
+    text.appendChild(h('div.small', e.slot ? `${e.slot}: ${e.name}` : e.name));
+    if (e.detail) text.appendChild(h('div.tiny.muted', e.detail));
+    row.appendChild(text);
+    wrap.appendChild(row);
+  }
+  return wrap;
 }
 
 export function itemSummary(item) {
@@ -246,7 +372,10 @@ export function itemSummary(item) {
     const status = blueprintStatusLabel(d);
     if (status) lines.push(h('div.bp-status', { cls: status.startsWith('Already') ? 'known' : 'new' }, status));
   }
-  for (const s of statLines(item)) lines.push(statRow(s[0], s[1]));
+  // Hover tooltip: base stats only — attachment names/text stay out of the tooltip.
+  for (const s of statLines(item, { includeAttachments: false })) lines.push(statRow(s[0], s[1]));
+  const icons = attachmentIconRow(item);
+  if (icons) lines.push(icons);
   if (d.desc) lines.push(h('div.muted.small', { style: { marginTop: '4px' } }, d.desc));
   return lines;
 }
@@ -269,7 +398,8 @@ function tierLabelFromIndex(idx) {
   return (key && TIER_NAMES[key]) || TIER_NAMES.special || 'Special';
 }
 
-export function statLines(item) {
+export function statLines(item, opts = {}) {
+  const includeAttachments = opts.includeAttachments !== false;
   const d = itemDef(item);
   const out = [];
   const w = itemWeight(item);
@@ -311,8 +441,6 @@ export function statLines(item) {
         out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 && v !== 0 ? `${Math.round(v * 100)}%` : v)]);
       }
     }
-    const socks = Array.isArray(item.sockets) ? item.sockets : [];
-    if (socks.length) out.push(['Sockets', socks.map((g) => (g ? (ITEMS[g]?.name || g) : 'empty')).join(', ')]);
   } else if (d.type === 'gem') {
     if (d.stats) {
       for (const [k, v] of Object.entries(d.stats)) {
@@ -323,13 +451,23 @@ export function statLines(item) {
     for (const [k, v] of Object.entries(d.eff)) out.push([k, (v > 0 ? '+' : '') + (Math.abs(v) < 1 ? Math.round(v * 100) + '%' : v)]);
     if (d.modType) out.push(['Fits', d.modType + ' slot']);
   } else if (d.type === 'tool' && d.charges) out.push(['Charges', `${item.charges ?? d.charges}`]);
-  if (d.type === 'gun') {
-    const left = (item.mods || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
-    const right = (item.modsR || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
-    if (left.length) out.push([item.modsR ? 'Mods L' : 'Mods', left.join(', ')]);
-    if (right.length) out.push(['Mods R', right.join(', ')]);
+  // Attachment name lists are omitted from hover tooltips (icons instead) and from
+  // the inspector body — the side panel lists them via renderAttachmentDetails.
+  if (includeAttachments) {
+    if (d.type === 'gun') {
+      const left = (item.mods || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
+      const right = (item.modsR || []).filter(Boolean).map((m) => ITEMS[m]?.name).filter(Boolean);
+      if (left.length) out.push([item.modsR ? 'Mods L' : 'Mods', left.join(', ')]);
+      if (right.length) out.push(['Mods R', right.join(', ')]);
+    }
+    if (d.type === 'magic' && item.runes?.some(Boolean)) {
+      out.push(['Runes', item.runes.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
+    }
+    if (d.type === 'armor') {
+      const socks = Array.isArray(item.sockets) ? item.sockets : [];
+      if (socks.length) out.push(['Sockets', socks.map((g) => (g ? (ITEMS[g]?.name || g) : 'empty')).join(', ')]);
+    }
   }
-  if (d.type === 'magic' && item.runes?.some(Boolean)) out.push(['Runes', item.runes.filter(Boolean).map((m) => ITEMS[m].name).join(', ')]);
   out.push(['Weight', `${w.toFixed(1)} kg`]);
   out.push(['Value', `${itemValue(item)}`]);
   return out;

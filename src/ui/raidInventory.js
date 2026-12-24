@@ -1,4 +1,4 @@
-import { h, btn, clear, itemSlot, itemDropZone, fillItemBody, killTooltip, ui, modal, toast } from './dom.js';
+import { h, btn, clear, itemSlot, fillItemBody, killTooltip, ui, modal, toast, renderAttachmentDetails } from './dom.js';
 import { ITEMS, itemDef, itemName, canAttachMod, makeItem, CROWBAR_ID } from '../data/items.js';
 import {
   attachedAt, ensureWeaponArrays, weaponAttachSlots, canAttachMod as modUiCanAttach,
@@ -6,6 +6,7 @@ import {
 import {
   attachModInRaid, detachModInRaid, findAttachSlot, syncWeaponMag,
 } from '../systems/raidMods.js';
+import { tryDragAttach, isAttachDragItem } from '../systems/dragAttach.js';
 import { SLOT_NAMES, slotAccepts, WEAPON_SLOTS, QUICK_SLOTS, SAFE_SLOTS, isSafeSlot, isWeaponItem, isQuickUseItem } from '../systems/inventory.js';
 import { ARMOR_SLOTS, ARMOR_SETS, classDisplayName } from '../data/armor.js';
 import {
@@ -32,6 +33,10 @@ export class RaidInventory {
     this.lootItems = null;
     this.lootTitle = 'Loot';
     this.craftOpen = false;
+    this._dragPayload = null;
+    this._onDocDragOver = null;
+    this._onDocDrop = null;
+    this._onDocDragEnd = null;
   }
 
   /** Open/update a loot container or corpse panel beside inventory. */
@@ -60,13 +65,78 @@ export class RaidInventory {
     if (this.el && !this.el.isConnected) this.el = null;
     this.el = h('div.raid-inv');
     ui().appendChild(this.el);
+    this.bindOutsideDrop();
     this.render();
   }
 
   hide() {
     killTooltip();
+    this.unbindOutsideDrop();
     this.el?.remove();
     this.el = null;
+  }
+
+  bindOutsideDrop() {
+    this.unbindOutsideDrop();
+    const rootUi = ui();
+    this._onDocDragOver = (e) => {
+      if (!this._dragPayload || !this.open) return;
+      const inside = e.target?.closest?.('.raid-inv, .field-craft, .modal, .screen');
+      if (inside && !e.target?.closest?.('.raid-inv')) {
+        // Over another overlay — don't treat as ground drop.
+        rootUi?.classList.remove('raid-drop-outside');
+        return;
+      }
+      if (e.target?.closest?.('.raid-inv')) {
+        rootUi?.classList.remove('raid-drop-outside');
+        return;
+      }
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      rootUi?.classList.add('raid-drop-outside');
+    };
+    this._onDocDrop = (e) => {
+      if (!this._dragPayload || !this.open) return;
+      if (e.target?.closest?.('.raid-inv')) return;
+      if (e.target?.closest?.('.modal, .screen')) return;
+      e.preventDefault();
+      const payload = this._dragPayload;
+      this.clearOutsideDropCue();
+      this._dragPayload = null;
+      this.handleDragDrop(payload, { type: 'drop' });
+    };
+    this._onDocDragEnd = () => {
+      this.clearOutsideDropCue();
+      this._dragPayload = null;
+    };
+    document.addEventListener('dragover', this._onDocDragOver);
+    document.addEventListener('drop', this._onDocDrop);
+    document.addEventListener('dragend', this._onDocDragEnd);
+  }
+
+  unbindOutsideDrop() {
+    if (this._onDocDragOver) document.removeEventListener('dragover', this._onDocDragOver);
+    if (this._onDocDrop) document.removeEventListener('drop', this._onDocDrop);
+    if (this._onDocDragEnd) document.removeEventListener('dragend', this._onDocDragEnd);
+    this._onDocDragOver = this._onDocDrop = this._onDocDragEnd = null;
+    this.clearOutsideDropCue();
+    this._dragPayload = null;
+  }
+
+  clearOutsideDropCue() {
+    ui()?.classList.remove('raid-drop-outside');
+  }
+
+  /** Wrap itemSlot so dragstart records payload for outside-panel drops. */
+  slot(item, opts = {}) {
+    const prevStart = opts.dragPayload;
+    const el = itemSlot(item, { ...opts, attachContext: 'raid' });
+    if (prevStart && item) {
+      el.addEventListener('dragstart', () => {
+        this._dragPayload = { ...prevStart };
+      });
+    }
+    return el;
   }
 
   notifyChanged() {
@@ -93,6 +163,11 @@ export class RaidInventory {
     const { item, where } = f;
 
     if (target.type === 'drop') {
+      if (where === 'kit' || item.id === CROWBAR_ID || ITEMS[item.id]?.fixed) {
+        sfx.play('deny');
+        toast('Cannot drop');
+        return;
+      }
       this.cb.drop(item, item.qty);
       this.selected = null;
       this.render();
@@ -100,15 +175,18 @@ export class RaidInventory {
     }
     if (target.type === 'equip') {
       const slot = target.slot;
-      // Dragging a mod/rune onto a weapon in that slot → attach.
       const equipped = inv.eq[slot];
-      if (equipped && (itemDef(item)?.type === 'mod' || itemDef(item)?.type === 'rune' || itemDef(item)?.type?.startsWith('drone_'))) {
-        if (canAttachMod(equipped, item) || modUiCanAttach(equipped, item)) {
-          const idx = findAttachSlot(equipped, item, { preferEmpty: true });
-          if (idx >= 0) {
-            this.applyAttach(equipped, idx, item);
-            return;
-          }
+      if (equipped && isAttachDragItem(item)) {
+        const res = tryDragAttach({
+          dragItem: item, hostItem: equipped, context: 'raid', inv, from: where,
+        });
+        if (res.ok && res.attached) {
+          sfx.play('craft');
+          this.dropOverflow(res.overflow);
+          this.selected = equipped.uid;
+          this.notifyChanged();
+          this.render();
+          return;
         }
       }
       if (!slotAccepts(slot, item) || slot === 'kit') return;
@@ -135,6 +213,20 @@ export class RaidInventory {
       return;
     }
     if (target.type === 'bag') {
+      const onto = typeof target.index === 'number' ? inv.bag[target.index] : null;
+      if (onto && onto.uid !== item.uid && isAttachDragItem(item)) {
+        const res = tryDragAttach({
+          dragItem: item, hostItem: onto, context: 'raid', inv, from: where,
+        });
+        if (res.ok && res.attached) {
+          sfx.play('craft');
+          this.dropOverflow(res.overflow);
+          this.selected = onto.uid;
+          this.notifyChanged();
+          this.render();
+          return;
+        }
+      }
       if (where === 'bag' && typeof target.index === 'number') {
         inv.moveBag(f.index, target.index);
         this.render();
@@ -271,7 +363,7 @@ export class RaidInventory {
     for (const slot of slots) {
       const it = inv.eq[slot];
       const locked = isSafeSlot(slot) && lockedSafe;
-      lo.appendChild(itemSlot(it, {
+      lo.appendChild(this.slot(it, {
         big: true, label: SLOT_NAMES[slot] || slot, locked,
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it && slot !== 'kit' ? { uid: it.uid, from: slot } : null,
@@ -335,7 +427,8 @@ export class RaidInventory {
         e.preventDefault();
         cell.classList.remove('drag-over');
         try {
-          const raw = e.dataTransfer?.getData('text/plain');
+          const raw = e.dataTransfer?.getData('application/x-scorma-item')
+            || e.dataTransfer?.getData('text/plain');
           const payload = raw ? JSON.parse(raw) : null;
           if (payload?.uid) this.handleDragDrop(payload, { type: 'attach', weapon: item, slotIndex: i, meta });
         } catch (_) { /* ignore */ }
@@ -343,6 +436,8 @@ export class RaidInventory {
       row.appendChild(cell);
     });
     parent.appendChild(row);
+    const details = renderAttachmentDetails(item);
+    if (details) parent.appendChild(details);
   }
 
   captureScroll() {
@@ -372,26 +467,38 @@ export class RaidInventory {
     killTooltip();
     const savedScroll = this.captureScroll();
     clear(this.el);
+    this.el.classList.toggle('craft-open', !!this.craftOpen);
     const inv = this.p.inv;
     inv.ensureBagSlots();
     const main = h('div.inv-main', { 'data-scroll': 'raid-inv' });
     const side = h('div.inv-side', { 'data-scroll': 'raid-inv-side' });
-    // Field Craft sits in the same overlay row, immediately beside Inventory.
-    const craftPanel = h('div.inv-side.inv-craft', { 'data-scroll': 'raid-craft' });
-    this.el.append(main, craftPanel, side);
+    // Order when craft open: Field Craft | Inventory | Item Info
+    if (this.craftOpen) {
+      const craftPanel = h('div.inv-side.inv-craft', { 'data-scroll': 'raid-craft' });
+      craftPanel.appendChild(h('h2', 'Field Craft'));
+      this.renderFieldCraft(craftPanel, inv);
+      this.el.append(craftPanel, main, side);
+    } else {
+      this.el.append(main, side);
+    }
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
-    main.appendChild(h('h2', 'Inventory'));
+    const invTitle = h('div.pane-title.raid-inv-title');
+    invTitle.appendChild(h('h2', 'Inventory'));
+    invTitle.appendChild(btn(
+      this.craftOpen ? 'Hide Craft' : 'Field Craft',
+      () => { this.craftOpen = !this.craftOpen; this.render(); },
+      `small${this.craftOpen ? ' primary' : ' ghost'}`,
+    ));
+    main.appendChild(invTitle);
     main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
-    craftPanel.appendChild(h('h2', 'Field Craft'));
-    this.renderFieldCraft(craftPanel, inv);
 
     main.appendChild(h('div.loadout-label', 'Weapons'));
     const wrow = h('div.loadout');
     // Crowbar is HUD-only — never listed in raid inventory.
     for (const slot of WEAPON_SLOTS) {
       const it = inv.eq[slot];
-      wrow.appendChild(itemSlot(it, {
+      wrow.appendChild(this.slot(it, {
         big: true, label: SLOT_NAMES[slot],
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it ? { uid: it.uid, from: slot } : null,
@@ -411,7 +518,7 @@ export class RaidInventory {
     main.appendChild(h('div.loadout-label', 'Gear'));
     this.appendSlotRow(main, inv, ['kit', ...ARMOR_SLOTS]);
     const armorHud = readArmorHud(this.p);
-    main.appendChild(h('div.small.muted', `${armorHud.label}${armorHud.setName ? ` · ${armorHud.setName}` : ''}`));
+    if (armorHud.setName) main.appendChild(h('div.small.muted', `Set ${armorHud.setName}`));
 
     const qSlots = inv.activeQuickSlots();
     main.appendChild(h('div.loadout-label', `Quick Use (${qSlots.length})`));
@@ -427,7 +534,7 @@ export class RaidInventory {
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
       const it = inv.bag[i];
-      bag.appendChild(itemSlot(it, {
+      bag.appendChild(this.slot(it, {
         selected: this.selected && it && this.selected === it.uid,
         dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
@@ -442,7 +549,7 @@ export class RaidInventory {
       }));
     }
     main.appendChild(bag);
-    main.appendChild(itemDropZone('Drop', (payload) => this.handleDragDrop(payload, { type: 'drop' })));
+    main.appendChild(h('div.raid-drop-hint', 'Drag outside panel to drop'));
 
     if (this.lootItems) {
       main.appendChild(h('div.loadout-label', this.lootTitle));
@@ -492,7 +599,11 @@ export class RaidInventory {
     fillItemBody(body, item, { tierPrefix: true, desc: true });
     det.appendChild(body);
 
-    if (d.type === 'armor') this.renderArmorReadout(det, item);
+    if (d.type === 'armor') {
+      this.renderArmorReadout(det, item);
+      const gems = renderAttachmentDetails(item);
+      if (gems) det.appendChild(gems);
+    }
 
     // Always show upgrade slots for attachable gear (equipped or in bag).
     this.renderModSlots(det, item);
@@ -592,16 +703,18 @@ export class RaidInventory {
 
   renderFieldCraft(parent, inv) {
     const panel = h('div.field-craft');
-    panel.appendChild(h('div.tiny.muted', 'Field recipes cost more / yield less than stash crafting. Uses bag & safe pocket items.'));
+    panel.appendChild(h('div.tiny.muted', 'Uses bag & safe pocket. Worse yield than stash craft.'));
+    const grid = h('div.field-craft-grid');
     for (const r of FIELD_RECIPES) {
       const out = ITEMS[r.out.id];
       if (!out) continue;
       const can = Object.entries(r.in).every(([id, q]) => this.countInBag(inv, id) >= q);
-      const reqText = Object.entries(r.in).map(([id, q]) => `${ITEMS[id]?.name || id} ${this.countInBag(inv, id)}/${q}`).join(' · ');
-      const row = h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
-        h('div',
-          h('div.small', r.name),
-          h('div.tiny.muted', reqText)),
+      const reqText = Object.entries(r.in)
+        .map(([id, q]) => `${ITEMS[id]?.name || id} ${this.countInBag(inv, id)}/${q}`)
+        .join(' · ');
+      const card = h('div.field-craft-card',
+        h('div.small', r.name),
+        h('div.tiny.muted', reqText),
         btn('Craft', () => {
           if (!Object.entries(r.in).every(([id, q]) => this.countInBag(inv, id) >= q)) {
             sfx.play('deny');
@@ -609,9 +722,9 @@ export class RaidInventory {
           }
           for (const [id, q] of Object.entries(r.in)) this.removeFromBag(inv, id, q);
           const crafted = makeItem(r.out.id, r.out.qty);
-          const res = inv.add ? inv.add(crafted) : null;
-          if (res === false || (res && res.ok === false)) {
-            this.cb.drop(crafted, crafted.qty);
+          const left = typeof inv.add === 'function' ? inv.add(crafted) : 0;
+          if (left > 0) {
+            this.cb.drop({ ...crafted, qty: left }, left);
             toast(`Bag full — dropped ${r.name}`);
           } else {
             toast(`Crafted ${r.name}`);
@@ -620,9 +733,10 @@ export class RaidInventory {
           this.notifyChanged();
           this.render();
         }, `small${can ? ' primary' : ''}`));
-      if (!can) row.lastChild.disabled = true;
-      panel.appendChild(row);
+      if (!can) card.querySelector('button').disabled = true;
+      grid.appendChild(card);
     }
+    panel.appendChild(grid);
     parent.appendChild(panel);
   }
 }

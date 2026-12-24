@@ -1,12 +1,47 @@
+// @ts-check
 import { TILE } from '../config.js';
 
 // Projectiles are simulated manually (no arcade bodies): fast, predictable, and cheap.
 // opts: { x, y, angle, speed, range, dmg, element, isBullet, ap, knock, owner (player id | 'enemy'),
 //         team, enemyOwned, texture, pierceWalls, explosive, burn, slow, homing, targetPlayer, net }
 export class Projectile {
+  /**
+   * @param {any} scene
+   * @param {any} o
+   */
   constructor(scene, o) {
     this.scene = scene;
-    Object.assign(this, { dmg: 10, element: 'physical', isBullet: true, ap: 0, knock: 50, team: 0, enemyOwned: false, pierceWalls: false, explosive: 0, burn: 0, slow: 0, homing: 0, crit: false, pierce: 0, life: 0, tint: null, scale: 1, gravityDrop: false, bounces: 0, pull: 0 }, o);
+    this.dmg = o.dmg ?? 10;
+    this.element = o.element ?? 'physical';
+    this.isBullet = o.isBullet ?? true;
+    this.ap = o.ap ?? 0;
+    this.knock = o.knock ?? 50;
+    this.team = o.team ?? 0;
+    this.enemyOwned = o.enemyOwned ?? false;
+    this.pierceWalls = o.pierceWalls ?? false;
+    this.explosive = o.explosive ?? 0;
+    this.burn = o.burn ?? 0;
+    this.burnDps = o.burnDps ?? 0;
+    this.slow = o.slow ?? 0;
+    this.homing = o.homing ?? 0;
+    this.crit = o.crit ?? false;
+    this.pierce = o.pierce ?? 0;
+    this.range = o.range ?? 0;
+    this.tint = o.tint ?? null;
+    this.scale = o.scale ?? 1;
+    this.gravityDrop = o.gravityDrop ?? false;
+    this.bounces = o.bounces ?? 0;
+    this.pull = o.pull ?? 0;
+    this.owner = o.owner ?? null;
+    this.netId = o.netId ?? null;
+    this.manaOnHit = o.manaOnHit ?? 0;
+    this.seekEnemy = o.seekEnemy ?? null;
+    this.targetPlayer = o.targetPlayer ?? null;
+    this.lightR = o.lightR ?? 0;
+    this.x = o.x;
+    this.y = o.y;
+    this.angle = o.angle;
+    this.speed = o.speed;
     this.vx = Math.cos(o.angle) * o.speed;
     this.vy = Math.sin(o.angle) * o.speed;
     this.traveled = 0;

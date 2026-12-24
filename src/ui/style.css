@@ -438,6 +438,31 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 }
 .pane-title h2 { margin: 0; }
 .stash-value { margin-left: 4px; }
+.stash-cap {
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.stash-cap.warn { color: #ffb02e; }
+.stash-cap.overflow { color: var(--red); }
+.stash-expand-card {
+  background: var(--panel2);
+  box-shadow: 0 0 0 1px var(--line);
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.stash-expand-title {
+  color: var(--gold);
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.stash-expand-card .actions { margin-top: 8px; }
+.tiny.red { color: var(--red); }
 .tree-state { display: inline-flex; align-items: center; gap: 5px; }
 .tree-state-swatch {
   width: 10px; height: 10px; border-radius: 50%;
@@ -572,8 +597,32 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .bossbar .fill { position: absolute; inset: 0; background: linear-gradient(#ff5a5a, #8c1f2e); transition: width 0.1s linear; }
 .bossname { color: #ff8b8b; letter-spacing: 3px; text-shadow: 2px 2px 0 #000; font-size: 13px; text-transform: uppercase; }
 .slot.drag-over { box-shadow: inset 0 0 0 2px #0b0a0e, 0 0 0 2px var(--gold) !important; }
+.slot.drop-attach-target { box-shadow: inset 0 0 0 2px #0b0a0e, 0 0 0 2px var(--green) !important; }
 .drop-zone { margin-top: 8px; padding: 10px; text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; box-shadow: 0 0 0 1px var(--line); background: var(--panel2); }
 .drop-zone.drag-over { color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.tt-attach-icons { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.tt-attach-icons img { width: 20px; height: 20px; image-rendering: pixelated; box-shadow: 0 0 0 1px #000; }
+.attach-details { margin: 8px 0; }
+.attach-detail-row { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; }
+.attach-detail-row img { width: 24px; height: 24px; image-rendering: pixelated; flex: 0 0 auto; }
+.attach-detail-text { min-width: 0; }
+.multi-select-panel .actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.top-nav-tab { position: relative; }
+.top-nav-tab .nav-claim-badge {
+  position: absolute; top: 2px; right: 4px;
+  min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px;
+  background: var(--red); color: #fff; font-size: 11px; font-weight: bold;
+  line-height: 14px; text-align: center; pointer-events: none;
+  box-shadow: 0 0 0 1px #000;
+}
+.armor-ready-warn {
+  color: #ff8b8b; font-size: 11px; max-width: 300px; line-height: 1.35;
+  margin-top: 6px; text-shadow: 1px 1px 0 #000;
+}
+.pre-raid-ready-wrap .armor-ready-warn { text-align: right; margin-left: auto; }
+#ui.raid-drop-outside { cursor: copy; }
+#ui.raid-drop-outside .raid-inv { outline: 1px dashed rgba(232, 193, 74, 0.35); }
+.raid-drop-hint { margin-top: 8px; text-align: center; color: var(--muted); font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
 .prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(11,10,14,0.9); padding: 6px 14px; box-shadow: 0 0 0 2px #000, 0 0 0 3px var(--gold); color: #fff; font-size: 13px; }
 .prompt b { color: var(--gold); }
 .progress { width: 160px; height: 8px; background: #0b0a0e; box-shadow: 0 0 0 2px #000; margin: 6px auto 0; }
@@ -608,29 +657,56 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .wheel .wi span { font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; }
 .wheel .wc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 12px; color: var(--gold); text-shadow: 1px 1px 0 #000; width: 110px; }
 
-/* raid inventory — Inventory | Details | Field Craft side-by-side (fits 1280×720+) */
+/* raid inventory — default Inventory | Item Info; optional Field Craft on the left */
 .raid-inv {
   position: absolute; right: 14px; top: 60px; bottom: 140px;
-  width: min(820px, calc(100vw - 28px));
+  width: min(640px, calc(100vw - 28px));
   max-width: calc(100vw - 28px);
   z-index: 40; background: rgba(16,14,22,0.96); box-shadow: var(--shadow); padding: 12px;
   display: grid;
-  /* Inventory | Field Craft | item details */
-  grid-template-columns: minmax(200px, 1.2fr) minmax(200px, 240px) minmax(160px, 200px);
+  grid-template-columns: minmax(220px, 1.35fr) minmax(180px, 220px);
   grid-template-rows: minmax(0, 1fr);
   gap: 12px; overflow: hidden; min-height: 0;
   align-items: stretch;
 }
+.raid-inv.craft-open {
+  width: min(980px, calc(100vw - 28px));
+  /* Field Craft | Inventory | Item Info */
+  grid-template-columns: minmax(300px, 340px) minmax(220px, 1.2fr) minmax(170px, 210px);
+}
 .raid-inv .inv-main { overflow: auto; min-height: 0; min-width: 0; }
 .raid-inv .inv-side { overflow: auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .raid-inv .inv-side .detail { flex: 1 1 auto; }
+.raid-inv .raid-inv-title { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.raid-inv .raid-inv-title h2 { margin: 0; flex: 1; }
 .raid-inv .inv-craft {
-  border-left: 2px solid var(--line);
-  padding-left: 10px;
+  border-right: 2px solid var(--line);
+  padding-right: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+.raid-inv .inv-craft > h2 { margin-top: 0; margin-bottom: 6px; }
+.raid-inv .field-craft {
+  overflow: hidden; flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.raid-inv .field-craft-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  align-content: start;
+  overflow: hidden;
+  flex: 1; min-height: 0;
+}
+.raid-inv .field-craft-card {
+  background: var(--panel2);
+  box-shadow: 0 0 0 1px var(--line);
+  padding: 6px;
+  display: flex; flex-direction: column; gap: 4px;
   min-width: 0;
 }
-.raid-inv .inv-craft > h2 { margin-top: 0; }
-.raid-inv .field-craft { overflow-y: auto; flex: 1; min-height: 0; }
+.raid-inv .field-craft-card .tiny { line-height: 1.25; }
+.raid-inv .field-craft-card .btn { align-self: flex-start; margin-top: auto; }
 .item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
 .stash-side .detail { max-height: calc(100vh - 120px); }
 .pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 30; }
