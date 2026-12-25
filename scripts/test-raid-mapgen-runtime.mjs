@@ -17,7 +17,7 @@ try {
 
 const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:4173/scorma-crawler/?debug=1';
 const PREVIEW_PORT = 4173;
-const BIOMES = ['mines', 'roots', 'tombs'];
+const BIOMES = ['mines', 'roots', 'tombs', 'training'];
 
 function isNoise(msg) {
   const s = String(msg || '');
@@ -153,6 +153,21 @@ async function main() {
 
     const live = await page.evaluate(() => {
       const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+      const layers = {
+        ground: !!raid?.ground,
+        decals: !!raid?.decalsLayer,
+        shadows: !!raid?.shadowLayer,
+        fog: !!raid?.fogLayer,
+        atmosphere: !!raid?.atmosphere && !raid.atmosphere.destroyed,
+        tileAnim: !!raid?.tileAnim && !raid.tileAnim.destroyed,
+        glow: Array.isArray(raid?.glowSprites),
+      };
+      const particleCount = raid?.atmosphere?.particleCount ?? 0;
+      const glowCount = raid?.glowSprites?.length ?? 0;
+      const maxParticles = 120;
+      const maxGlow = 40;
+      // Sample a few frames of timing while moving.
+      const t0 = performance.now();
       return {
         alive: !!raid?.me && (raid.me.hp == null || raid.me.hp > 0),
         genMode: raid?.level?.genMode || null,
@@ -160,17 +175,38 @@ async function main() {
         spawns: raid?.level?.spawns?.length || 0,
         extracts: raid?.level?.extracts?.length || 0,
         tinyRooms: (raid?.level?.placedRooms || []).filter((p) => p.w <= 5 && p.h <= 5).length,
+        training: !!raid?.training,
+        layers,
+        particleCount,
+        glowCount,
+        maxParticles,
+        maxGlow,
+        sampleMs: performance.now() - t0,
       };
     });
 
     if (pageErrors.length) throw new Error(`${biome} page errors:\n${pageErrors.join('\n')}`);
     if (consoleErrors.length) throw new Error(`${biome} console errors:\n${consoleErrors.join('\n')}`);
     if (!live.alive) throw new Error(`${biome}: player not alive after load`);
-    if (live.genMode !== 'rooms') throw new Error(`${biome}: expected rooms genMode, got ${live.genMode}`);
-    if (live.rooms < 10) throw new Error(`${biome}: too few placed rooms (${live.rooms})`);
+    if (biome === 'training') {
+      if (!live.training) throw new Error(`${biome}: expected training raid flag`);
+      if (live.genMode !== 'training') throw new Error(`${biome}: expected training genMode, got ${live.genMode}`);
+    } else {
+      if (live.genMode !== 'rooms') throw new Error(`${biome}: expected rooms genMode, got ${live.genMode}`);
+      if (live.rooms < 10) throw new Error(`${biome}: too few placed rooms (${live.rooms})`);
+      if (live.tinyRooms) throw new Error(`${biome}: found ${live.tinyRooms} ≤5×5 placed rooms`);
+      if (!live.extracts) throw new Error(`${biome}: missing extracts`);
+    }
     if (!live.spawns) throw new Error(`${biome}: missing spawns`);
-    if (!live.extracts) throw new Error(`${biome}: missing extracts`);
-    if (live.tinyRooms) throw new Error(`${biome}: found ${live.tinyRooms} ≤5×5 placed rooms`);
+    for (const [k, ok] of Object.entries(live.layers)) {
+      if (!ok) throw new Error(`${biome}: visual layer missing — ${k}`);
+    }
+    if (live.particleCount > live.maxParticles) {
+      throw new Error(`${biome}: ambient particles ${live.particleCount} > ${live.maxParticles}`);
+    }
+    if (live.glowCount > live.maxGlow) {
+      throw new Error(`${biome}: glow sprites ${live.glowCount} > ${live.maxGlow}`);
+    }
 
     console.log(biome, 'ok', live);
     await ctx.close();

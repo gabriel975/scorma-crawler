@@ -2,7 +2,7 @@ import { PALETTE } from './palette.js';
 import { TILE, DEBUG } from '../config.js';
 import * as S from './sprites.js';
 import { Rng } from '../systems/rng.js';
-import { BIOME_LIST } from '../data/biomes.js';
+import { BIOME_LIST, BIOMES } from '../data/biomes.js';
 import { ITEMS, throwableDefs, throwFlightTexture } from '../data/items.js';
 import { heldTextureFor } from '../entities/Avatar.js';
 
@@ -95,16 +95,236 @@ function ring(scene, key, size, color, width = 2) {
   tex.refresh();
 }
 
-// Tileset per biome: index layout
-// 0-3 floor variants, 4 wall (solid), 5 wall face (floor below), 6 wall edge-left, 7 wall edge-right,
-// 8-9 floor details, 10 water, 11 cracked wall, 12 rubble floor, 13 vault floor (tiled), 14 fog, 15 entry pad
-export const TILE_IDX = { FLOOR: 0, WALL: 4, WALL_FACE: 5, WALL_L: 6, WALL_R: 7, DETAIL_A: 8, DETAIL_B: 9, WATER: 10, CRACKED: 11, RUBBLE: 12, VAULT_FLOOR: 13, FOG: 14, PAD: 15 };
+export {
+  TILE_IDX,
+  TILESET_COUNT,
+  WATER_FRAMES,
+  MIASMA_FRAMES,
+  SLAG_FRAMES,
+  LAVA_FRAMES,
+  VOID_FRAMES,
+  ANIM_FRAME_SETS,
+  SHADOW_TEX,
+  GLOW_TEX,
+} from './tileIndices.js';
+
+import {
+  TILE_IDX,
+  TILESET_COUNT,
+  SHADOW_TEX,
+  GLOW_TEX,
+} from './tileIndices.js';
+
+/**
+ * Hex color + optional alpha suffix helpers for canvas fills.
+ * @param {string} hex
+ * @param {string} [alphaHex]
+ */
+function withAlpha(hex, alphaHex = 'ff') {
+  if (!hex) return `#000000${alphaHex}`;
+  if (hex.length === 9) return hex;
+  return `${hex}${alphaHex}`;
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} i
+ * @param {object} p
+ * @param {import('../systems/rng.js').Rng} rng
+ * @param {string} biomeId
+ */
+function paintRockTop(ctx, i, p, rng, biomeId) {
+  ctx.fillStyle = p.wallTop;
+  ctx.fillRect(i * TILE, 0, TILE, TILE);
+  // Subtle material grain — brick / root / sandstone by biome.
+  if (biomeId === 'mines' || biomeId === 'training') {
+    ctx.fillStyle = withAlpha(p.wall, '40');
+    for (let row = 0; row < 4; row++) {
+      const y = 2 + row * 4;
+      ctx.fillRect(i * TILE + (row % 2) * 4, y, 7, 1);
+      ctx.fillRect(i * TILE + 8 + (row % 2) * 3, y, 6, 1);
+    }
+  } else if (biomeId === 'roots') {
+    ctx.fillStyle = withAlpha(p.wallEdge, '55');
+    for (let k = 0; k < 5; k++) {
+      const x = rng.int(2, 12);
+      ctx.fillRect(i * TILE + x, rng.int(1, 12), 1, rng.int(3, 6));
+      ctx.fillRect(i * TILE + x + 1, rng.int(2, 10), 1, rng.int(2, 4));
+    }
+  } else {
+    // tombs / default: sandstone flecks
+    ctx.fillStyle = withAlpha(p.wallEdge, '33');
+    for (let k = 0; k < 10; k++) {
+      ctx.fillRect(i * TILE + rng.int(0, 14), rng.int(0, 14), rng.int(1, 3), 1);
+    }
+  }
+  ctx.fillStyle = withAlpha(p.wall, '55');
+  for (let k = 0; k < 6; k++) {
+    const x = rng.int(0, 13);
+    const y = rng.int(0, 13);
+    ctx.fillRect(i * TILE + x, y, rng.int(1, 3), 1);
+    ctx.fillRect(i * TILE + x, y + 1, 1, rng.int(1, 2));
+  }
+  for (let k = 0; k < 3; k++) {
+    ctx.fillStyle = withAlpha(p.wallEdge, '44');
+    ctx.fillRect(i * TILE + rng.int(0, 15), rng.int(0, 15), 1, 1);
+  }
+}
+
+/**
+ * Taller bevelled 2.5D wall face: top cap + lit riser + bottom contact line.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} i
+ * @param {object} p
+ * @param {import('../systems/rng.js').Rng} rng
+ * @param {string} biomeId
+ */
+function paintWallFace(ctx, i, p, rng, biomeId) {
+  paintRockTop(ctx, i, p, rng, biomeId);
+  // Cap stays on rows 0–3; face riser 4–14; contact shadow on 15.
+  ctx.fillStyle = p.wall;
+  ctx.fillRect(i * TILE, 4, TILE, 11);
+  // Top highlight bevel
+  ctx.fillStyle = withAlpha(p.wallEdge, 'cc');
+  ctx.fillRect(i * TILE, 4, TILE, 1);
+  ctx.fillStyle = withAlpha(p.wallEdge, '66');
+  ctx.fillRect(i * TILE, 5, TILE, 1);
+  // Material streaks on the face
+  if (biomeId === 'mines' || biomeId === 'training') {
+    ctx.fillStyle = withAlpha(p.wallTop, '66');
+    for (let row = 0; row < 3; row++) {
+      ctx.fillRect(i * TILE + 1, 7 + row * 3, 6, 1);
+      ctx.fillRect(i * TILE + 9, 8 + row * 3, 5, 1);
+    }
+  } else if (biomeId === 'roots') {
+    ctx.fillStyle = withAlpha(p.accent, '55');
+    for (let k = 0; k < 4; k++) {
+      ctx.fillRect(i * TILE + rng.int(2, 12), rng.int(6, 13), 1, rng.int(2, 4));
+    }
+  } else {
+    ctx.fillStyle = withAlpha(p.wallTop, '55');
+    for (let k = 0; k < 5; k++) {
+      ctx.fillRect(i * TILE + rng.int(1, 13), rng.int(6, 13), rng.int(2, 4), 1);
+    }
+  }
+  // Bottom contact / undercut
+  ctx.fillStyle = '#0e0c10';
+  ctx.fillRect(i * TILE, 15, TILE, 1);
+  ctx.fillStyle = withAlpha('#000000', '55');
+  ctx.fillRect(i * TILE, 14, TILE, 1);
+}
+
+/**
+ * Paint a liquid animation frame into tileset slot i.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} i
+ * @param {string} base
+ * @param {number} frame
+ * @param {string} [sparkle]
+ */
+function paintLiquidFrame(ctx, i, base, frame, sparkle = '#ffffff22') {
+  ctx.fillStyle = base;
+  ctx.fillRect(i * TILE, 0, TILE, TILE);
+  const offsets = [
+    [[2, 3], [3, 3], [9, 8], [10, 8], [11, 8], [5, 12], [6, 12]],
+    [[4, 2], [5, 2], [1, 9], [2, 9], [3, 9], [8, 13], [9, 13]],
+    [[7, 4], [8, 4], [12, 7], [13, 7], [3, 11], [4, 11], [5, 11]],
+    [[1, 5], [2, 5], [6, 6], [10, 10], [11, 10], [13, 3], [14, 3]],
+  ];
+  const pts = offsets[frame % offsets.length];
+  ctx.fillStyle = sparkle;
+  for (const [x, y] of pts) ctx.fillRect(i * TILE + x, y, 1, 1);
+  // Soft ripple band
+  ctx.fillStyle = withAlpha('#ffffff', '18');
+  const bandY = 4 + ((frame * 3) % 8);
+  ctx.fillRect(i * TILE + 1, bandY, 14, 1);
+}
+
+/**
+ * Transparent decal tile — only motif pixels, no floor fill.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} i
+ * @param {string} kind
+ * @param {object} p
+ */
+function paintDecalTile(ctx, i, kind, p) {
+  // Leave transparent; draw motif only.
+  const ox = i * TILE;
+  const accent = p.accent || '#c08a3a';
+  const edge = p.wallEdge || '#8a8c90';
+  if (kind === 'border') {
+    ctx.fillStyle = withAlpha(accent, 'aa');
+    ctx.fillRect(ox, 0, TILE, 1);
+    ctx.fillRect(ox, 15, TILE, 1);
+    ctx.fillRect(ox, 0, 1, TILE);
+    ctx.fillRect(ox + 15, 0, 1, TILE);
+  } else if (kind === 'corner') {
+    ctx.fillStyle = withAlpha(accent, 'cc');
+    ctx.fillRect(ox, 0, 4, 1);
+    ctx.fillRect(ox, 0, 1, 4);
+    ctx.fillRect(ox + 12, 15, 4, 1);
+    ctx.fillRect(ox + 15, 12, 1, 4);
+  } else if (kind === 'motif_a') {
+    ctx.fillStyle = withAlpha(edge, '88');
+    ctx.fillRect(ox + 3, 3, 10, 1);
+    ctx.fillRect(ox + 3, 12, 10, 1);
+    ctx.fillRect(ox + 3, 3, 1, 10);
+    ctx.fillRect(ox + 12, 3, 1, 10);
+    ctx.fillStyle = withAlpha(accent, '66');
+    ctx.fillRect(ox + 7, 7, 2, 2);
+  } else if (kind === 'motif_b') {
+    ctx.fillStyle = withAlpha(accent, '77');
+    [[4, 4], [11, 4], [4, 11], [11, 11], [7, 7], [8, 7], [7, 8], [8, 8]].forEach(([x, y]) => {
+      ctx.fillRect(ox + x, y, 1, 1);
+    });
+  } else if (kind === 'hazard') {
+    ctx.fillStyle = withAlpha('#d4a02a', '99');
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        if (((x + y) % 4) < 2) ctx.fillRect(ox + x, y, 1, 1);
+      }
+    }
+  } else if (kind === 'grate') {
+    ctx.fillStyle = withAlpha('#2a2c30', 'aa');
+    for (let x = 2; x < 14; x += 3) ctx.fillRect(ox + x, 2, 1, 12);
+    for (let y = 2; y < 14; y += 3) ctx.fillRect(ox + 2, y, 12, 1);
+  } else if (kind === 'rune') {
+    ctx.fillStyle = withAlpha(accent, 'bb');
+    [[7, 2], [8, 2], [6, 4], [9, 4], [5, 6], [10, 6], [4, 8], [11, 8], [6, 10], [9, 10], [7, 12], [8, 12]].forEach(([x, y]) => {
+      ctx.fillRect(ox + x, y, 1, 1);
+    });
+    ctx.fillStyle = withAlpha('#f0e6ff', '66');
+    ctx.fillRect(ox + 7, 7, 2, 2);
+  } else if (kind === 'gold') {
+    ctx.fillStyle = withAlpha('#d4a05a', 'bb');
+    ctx.fillRect(ox + 1, 1, 14, 1);
+    ctx.fillRect(ox + 1, 14, 14, 1);
+    ctx.fillRect(ox + 1, 1, 1, 14);
+    ctx.fillRect(ox + 14, 1, 1, 14);
+    ctx.fillStyle = withAlpha('#ffe08a', '88');
+    ctx.fillRect(ox + 6, 6, 4, 4);
+  } else if (kind === 'ring') {
+    ctx.strokeStyle = withAlpha(accent, 'cc');
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(ox + 8, 8, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ox + 8, 8, 3, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === 'organic') {
+    ctx.fillStyle = withAlpha(p.floorDetail || accent, '99');
+    [[3, 5], [4, 4], [5, 3], [6, 4], [7, 5], [8, 6], [9, 7], [10, 8], [11, 9], [5, 8], [6, 9], [7, 10]].forEach(([x, y]) => {
+      ctx.fillRect(ox + x, y, 1, 1);
+    });
+  }
+}
 
 function bakeTileset(scene, biome) {
   const key = `tiles_${biome.id}`;
   if (scene.textures.exists(key)) return;
   const p = biome.palette;
-  const count = 16;
+  const count = TILESET_COUNT;
   const tex = scene.textures.createCanvas(key, TILE * count, TILE);
   const ctx = tex.getContext();
   const rng = new Rng(1234);
@@ -122,37 +342,19 @@ function bakeTileset(scene, biome) {
     for (let k = 0; k < 6; k++) px(i, rng.int(0, 15), rng.int(0, 15), rng.chance(0.5) ? p.floor[(i + 1) % 4] : p.floor[(i + 2) % 4]);
     if (i > 0) for (let k = 0; k < 2; k++) px(i, rng.int(0, 15), rng.int(0, 15), p.floorDetail);
   }
-  // wall solid (top surface): dark rock with lighter cracks
-  const rockTop = (i) => {
-    fill(i, p.wallTop);
-    ctx.fillStyle = p.wall + '55';
-    for (let k = 0; k < 7; k++) {
-      const x = rng.int(0, 13);
-      const y = rng.int(0, 13);
-      ctx.fillRect(i * TILE + x, y, rng.int(1, 3), 1);
-      ctx.fillRect(i * TILE + x, y + 1, 1, rng.int(1, 2));
-    }
-    ctx.fillStyle = p.wallEdge + '33';
-    for (let k = 0; k < 3; k++) px(i, rng.int(0, 15), rng.int(0, 15), p.wallEdge + '44');
-  };
-  rockTop(4);
-  // wall face: top part is wall top, lower part the lit face
-  rockTop(5);
-  ctx.fillStyle = p.wall;
-  ctx.fillRect(5 * TILE, 5, TILE, 11);
-  ctx.fillStyle = p.wallEdge;
-  ctx.fillRect(5 * TILE, 5, TILE, 1);
-  ctx.fillStyle = p.wallTop;
-  for (let k = 0; k < 6; k++) ctx.fillRect(5 * TILE + rng.int(0, 14), rng.int(7, 14), rng.int(1, 3), 1);
-  ctx.fillStyle = '#0e0c10';
-  ctx.fillRect(5 * TILE, 15, TILE, 1);
-  // wall edge left / right (vertical highlight)
-  rockTop(6);
-  ctx.fillStyle = p.wallEdge + 'aa';
+  paintRockTop(ctx, 4, p, rng, biome.id);
+  paintWallFace(ctx, 5, p, rng, biome.id);
+  // wall edge left / right (vertical highlight on rock top)
+  paintRockTop(ctx, 6, p, rng, biome.id);
+  ctx.fillStyle = withAlpha(p.wallEdge, 'aa');
   ctx.fillRect(6 * TILE + 15, 0, 1, TILE);
-  rockTop(7);
-  ctx.fillStyle = p.wallEdge + 'aa';
+  ctx.fillStyle = withAlpha(p.wall, '88');
+  ctx.fillRect(6 * TILE + 14, 4, 1, 11);
+  paintRockTop(ctx, 7, p, rng, biome.id);
+  ctx.fillStyle = withAlpha(p.wallEdge, 'aa');
   ctx.fillRect(7 * TILE, 0, 1, TILE);
+  ctx.fillStyle = withAlpha(p.wall, '88');
+  ctx.fillRect(7 * TILE + 1, 4, 1, 11);
   // floor details
   fill(8, p.floor[0]);
   ctx.fillStyle = p.floorDetail;
@@ -160,17 +362,16 @@ function bakeTileset(scene, biome) {
   fill(9, p.floor[1]);
   ctx.fillStyle = p.wallTop;
   [[2, 3], [3, 4], [4, 5], [5, 5], [6, 6], [7, 7], [8, 7], [9, 8], [10, 9]].forEach(([x, y]) => ctx.fillRect(9 * TILE + x, y, 1, 1));
-  // water
-  fill(10, p.water);
-  ctx.fillStyle = '#ffffff22';
-  [[2, 3], [3, 3], [9, 8], [10, 8], [11, 8], [5, 12], [6, 12]].forEach(([x, y]) => ctx.fillRect(10 * TILE + x, y, 1, 1));
-  // cracked wall
-  rockTop(11);
-  ctx.fillStyle = p.wall;
-  ctx.fillRect(11 * TILE, 5, TILE, 11);
+  // water + anim frames
+  paintLiquidFrame(ctx, TILE_IDX.WATER, p.water, 0);
+  paintLiquidFrame(ctx, TILE_IDX.WATER_1, p.water, 1);
+  paintLiquidFrame(ctx, TILE_IDX.WATER_2, p.water, 2);
+  paintLiquidFrame(ctx, TILE_IDX.WATER_3, p.water, 3);
+  // cracked wall (face style + fracture)
+  paintWallFace(ctx, 11, p, rng, biome.id);
   ctx.fillStyle = '#0e0c10';
   [[7, 2], [8, 3], [7, 4], [8, 5], [9, 6], [8, 7], [7, 8], [8, 9], [9, 10], [8, 11], [7, 12], [8, 13], [9, 14], [4, 9], [5, 9], [6, 9], [11, 7], [12, 7]].forEach(([x, y]) => ctx.fillRect(11 * TILE + x, y, 1, 1));
-  ctx.fillStyle = p.accent + '88';
+  ctx.fillStyle = withAlpha(p.accent, '88');
   [[8, 8], [8, 10]].forEach(([x, y]) => ctx.fillRect(11 * TILE + x, y, 1, 1));
   // rubble
   fill(12, p.floor[2]);
@@ -190,7 +391,89 @@ function bakeTileset(scene, biome) {
   fill(15, p.floor[0]);
   ctx.strokeStyle = p.accent;
   ctx.strokeRect(15 * TILE + 1.5, 1.5, 13, 13);
+  // miasma liquid frames
+  const miasma = p.miasma || '#7a4ac0';
+  paintLiquidFrame(ctx, TILE_IDX.MIASMA_0, miasma, 0, '#e0c0ff33');
+  paintLiquidFrame(ctx, TILE_IDX.MIASMA_1, miasma, 1, '#e0c0ff33');
+  paintLiquidFrame(ctx, TILE_IDX.MIASMA_2, miasma, 2, '#e0c0ff33');
+  paintLiquidFrame(ctx, TILE_IDX.MIASMA_3, miasma, 3, '#e0c0ff33');
+  // PR2 liquid hooks
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, '#3a3428', 0, '#c08a3a33');
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, '#3a3428', 1, '#c08a3a33');
+  paintLiquidFrame(ctx, TILE_IDX.LAVA_0, '#5a1810', 0, '#ff6a2033');
+  paintLiquidFrame(ctx, TILE_IDX.LAVA_1, '#5a1810', 1, '#ff6a2033');
+  paintLiquidFrame(ctx, TILE_IDX.VOID_0, '#12101a', 0, '#6a50c033');
+  paintLiquidFrame(ctx, TILE_IDX.VOID_1, '#12101a', 1, '#6a50c033');
+  // decal motifs (transparent bg)
+  paintDecalTile(ctx, TILE_IDX.DECAL_BORDER, 'border', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_CORNER, 'corner', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_MOTIF_A, 'motif_a', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_MOTIF_B, 'motif_b', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_HAZARD, 'hazard', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_GRATE, 'grate', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_RUNE, 'rune', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_GOLD, 'gold', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_RING, 'ring', p);
+  paintDecalTile(ctx, TILE_IDX.DECAL_ORGANIC, 'organic', p);
   tex.refresh();
+}
+
+/**
+ * Soft contact-shadow strips + additive glow disc — baked once, reused every raid.
+ * @param {Phaser.Scene} scene
+ */
+function bakeShadowAndGlowTextures(scene) {
+  if (!scene.textures.exists(SHADOW_TEX.south)) {
+    const tex = scene.textures.createCanvas(SHADOW_TEX.south, TILE, 8);
+    const ctx = tex.getContext();
+    const g = ctx.createLinearGradient(0, 0, 0, 8);
+    g.addColorStop(0, 'rgba(0,0,0,0.45)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, TILE, 8);
+    tex.refresh();
+  }
+  if (!scene.textures.exists(SHADOW_TEX.east)) {
+    const tex = scene.textures.createCanvas(SHADOW_TEX.east, 8, TILE);
+    const ctx = tex.getContext();
+    const g = ctx.createLinearGradient(0, 0, 8, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0.4)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, TILE);
+    tex.refresh();
+  }
+  if (!scene.textures.exists(SHADOW_TEX.corner)) {
+    const tex = scene.textures.createCanvas(SHADOW_TEX.corner, 10, 10);
+    const ctx = tex.getContext();
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 10);
+    g.addColorStop(0, 'rgba(0,0,0,0.4)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 10, 10);
+    tex.refresh();
+  }
+  if (!scene.textures.exists(SHADOW_TEX.prop)) {
+    const tex = scene.textures.createCanvas(SHADOW_TEX.prop, 20, 10);
+    const ctx = tex.getContext();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(10, 5, 9, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    tex.refresh();
+  }
+  if (!scene.textures.exists(GLOW_TEX)) {
+    const size = 48;
+    const tex = scene.textures.createCanvas(GLOW_TEX, size, size);
+    const ctx = tex.getContext();
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255,220,140,0.55)');
+    g.addColorStop(0.45, 'rgba(255,180,80,0.22)');
+    g.addColorStop(1, 'rgba(255,160,40,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    tex.refresh();
+  }
 }
 
 export function bakeAllTextures(scene) {
@@ -376,6 +659,9 @@ export function bakeAllTextures(scene) {
   shadowTex.refresh();
 
   for (const b of BIOME_LIST) bakeTileset(scene, b);
+  // Training reuses mines tiles at runtime; bake its own sheet so TILESET_COUNT stays consistent.
+  if (BIOMES.training) bakeTileset(scene, BIOMES.training);
+  bakeShadowAndGlowTextures(scene);
 
   // Animations
   const anim = (key, tex, frames, rate, repeat = -1) => {

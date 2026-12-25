@@ -7,7 +7,9 @@ import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
-import { TILE_IDX } from '../../gen/textures.js';
+import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
+import { TileAnimator } from '../../gen/tileAnim.js';
+import { buildDecalsLayer } from '../../gen/decals.js';
 import { Vision } from '../../systems/vision.js';
 import { Effects } from '../../systems/effects.js';
 import { Rng, hashString } from '../../systems/rng.js';
@@ -51,17 +53,21 @@ import {
 import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.js';
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
+  DEPTH_GROUND, DEPTH_SHADOWS, DEPTH_FOG, DEPTH_DARKNESS, MAX_GLOW_SPRITES,
 } from './constants.js';
+import { RaidAtmosphere, buildGlowSprites } from './RaidAtmosphere.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidMapBuilder = {
   buildMap() {
     const lvl = this.level;
     const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: lvl.w, height: lvl.h });
-    const tileKey = this.biome.id === 'training' ? 'tiles_mines' : `tiles_${this.biome.id}`;
+    // Prefer biome-specific sheet (training now bakes its own); fall back to mines.
+    const prefer = `tiles_${this.biome.id}`;
+    const tileKey = this.textures.exists(prefer) ? prefer : 'tiles_mines';
     const tiles = map.addTilesetImage(tileKey, tileKey, TILE, TILE, 0, 0);
-    const ground = map.createBlankLayer('ground', tiles).setDepth(0);
-    const fog = map.createBlankLayer('fog', tiles).setDepth(5000);
+    const ground = map.createBlankLayer('ground', tiles).setDepth(DEPTH_GROUND);
+    const fog = map.createBlankLayer('fog', tiles).setDepth(DEPTH_FOG);
     const rng = new Rng(this.seed + 1);
     for (let y = 0; y < lvl.h; y++)
       for (let x = 0; x < lvl.w; x++) {
@@ -72,10 +78,88 @@ export const RaidMapBuilder = {
     this.map = map;
     this.ground = ground;
     this.fogLayer = fog;
+    this.decalsLayer = buildDecalsLayer(this, map, tiles, lvl);
+    this.shadowLayer = this.add.container(0, 0).setDepth(DEPTH_SHADOWS);
+    this.buildWallShadows();
+    this.tileAnim = new TileAnimator(this, ground);
+    this.tileAnim.scanFromGround(lvl.w, lvl.h);
     this.physics.world.setBounds(0, 0, lvl.w * TILE, lvl.h * TILE);
     this.cameras.main.setBounds(0, 0, lvl.w * TILE, lvl.h * TILE);
     this.blockedTiles = new Set(); // tiles occupied by solid props; walkable for vision but not for pathing
     this.passable = (tx, ty) => tx >= 0 && ty >= 0 && tx < lvl.w && ty < lvl.h && !this.solidAt(tx, ty) && !this.blockedTiles.has(ty * lvl.w + tx);
+  },
+
+  /** Soft contact shadows along south / east wall faces (pre-baked strips, no blur). */
+  buildWallShadows() {
+    const lvl = this.level;
+    const container = this.shadowLayer;
+    if (!container) return;
+    for (let y = 0; y < lvl.h; y++) {
+      for (let x = 0; x < lvl.w; x++) {
+        const idx = this.ground.getTileAt(x, y)?.index;
+        if (idx === TILE_IDX.WALL_FACE) {
+          // Drop shadow onto the floor south of the face.
+          const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
+          container.add(img);
+        }
+        if (idx === TILE_IDX.WALL_L) {
+          // Open on the right — east contact shadow on adjacent floor.
+          const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
+          container.add(img);
+        }
+        if (idx === TILE_IDX.WALL_FACE || idx === TILE_IDX.WALL_L) {
+          const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
+          const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
+          if (belowOpen && rightOpen) {
+            const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
+            container.add(corner);
+          }
+        }
+      }
+    }
+  },
+
+  /** Soft prop shadows under tall props (pillars, lamps, generators, vault doors). */
+  buildPropShadows() {
+    const tall = new Set(['pillar', 'lamp_post', 'generator', 'vault_door', 'stone_wall', 'ore_elevator', 'heart_tree']);
+    const container = this.shadowLayer;
+    if (!container) return;
+    for (const p of this.level.props || []) {
+      if (!tall.has(p.kind)) continue;
+      const img = this.add.image(p.x * TILE + 8, p.y * TILE + 12, SHADOW_TEX.prop).setAlpha(0.7);
+      container.add(img);
+    }
+    for (const v of this.level.rooms?.vaults || []) {
+      for (const [dx, dy] of (v.tiles || (v.door ? [v.door] : []))) {
+        const img = this.add.image(dx * TILE + 8, dy * TILE + 12, SHADOW_TEX.prop).setAlpha(0.65);
+        container.add(img);
+      }
+    }
+  },
+
+  /** Additive glow sprites on lamps / extracts — hard-capped for 60fps. */
+  buildGlowLayer() {
+    /** @type {{ x: number, y: number, color?: number, scale?: number }[]} */
+    const sources = [];
+    for (const l of this.staticLights || []) {
+      sources.push({
+        x: l.x,
+        y: l.y,
+        color: l.color || 0xffd35a,
+        scale: Math.max(0.55, Math.min(1.4, (l.r || 24) / 36)),
+      });
+    }
+    for (const e of this.extractPoints || []) {
+      sources.push({ x: e.x, y: e.y, color: 0x80c0ff, scale: 0.9 });
+    }
+    if (this.gen) sources.push({ x: this.gen.x, y: this.gen.y, color: 0xffd35a, scale: 1.2 });
+    this.glowSprites = buildGlowSprites(this, sources, MAX_GLOW_SPRITES);
+  },
+
+  /** Ambient haze + budgeted particles. */
+  buildAtmosphere() {
+    this.atmosphere?.destroy?.();
+    this.atmosphere = new RaidAtmosphere(this, this.biome);
   },
 
   tileIndexFor(x, y, rng) {
@@ -127,6 +211,10 @@ export const RaidMapBuilder = {
     lvl.grid[ty * lvl.w + tx] = kind;
     const idx = this.tileIndexFor(tx, ty, this.rng);
     this.ground.putTileAt(idx, tx, ty, true);
+    if (this.tileAnim) {
+      if (kind === T.WATER || WATER_FRAMES.includes(idx)) this.tileAnim.register(tx, ty, WATER_FRAMES);
+      else this.tileAnim.unregister(tx, ty);
+    }
     // refresh neighbors' faces
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
       const nx = tx + dx;
@@ -173,6 +261,7 @@ export const RaidMapBuilder = {
         if (p.kind === 'candles') this.candleLights.push(light);
       }
     }
+    this.buildPropShadows();
     for (const c of lvl.containers || []) {
       const wx = c.x * TILE + 8;
       const wy = c.y * TILE + 8;
@@ -242,7 +331,7 @@ export const RaidMapBuilder = {
     this.vision = new Vision(lvl.w, lvl.h, (tx, ty) => blocksSight(this.tileAt(tx, ty)) || this.tempSolid.has(ty * lvl.w + tx) || this.tempSight.has(ty * lvl.w + tx));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(5001);
+    this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH_DARKNESS);
     this.lightImg = this.make.image({ key: 'light', add: false });
     // Fog mask is screen-space (scrollFactor 0). Camera follow + roundPixels finalize
     // scrollX/Y in preRender — after scene.update. Drawing the mask here keeps it in

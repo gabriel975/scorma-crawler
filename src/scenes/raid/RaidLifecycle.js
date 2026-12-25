@@ -396,6 +396,7 @@ export const RaidLifecycle = {
     this.input?.keyboard?.clearCaptures?.();
     for (const off of this.netHandlers) off();
     this.netHandlers = [];
+    this.teardownVisualEngine?.();
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.hud?.destroy();

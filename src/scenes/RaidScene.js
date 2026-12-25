@@ -37,6 +37,7 @@ import { ensureGameplayStats, scanReveals } from '../systems/abilities.js';
 import { keystoneScavengerEye } from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 import { PROP_LIGHT } from './raid/constants.js';
+import { updateGlowSprites } from './raid/RaidAtmosphere.js';
 
 import { RaidMapBuilder } from './raid/RaidMapBuilder.js';
 import { RaidNetSync } from './raid/RaidNetSync.js';
@@ -184,12 +185,17 @@ export default class RaidScene extends Phaser.Scene {
     this.buildPlayers();
     this.buildEnemies();
     this.buildExtraction();
+    this.buildGlowLayer();
+    this.buildAtmosphere();
     this.buildHud();
     this.buildInput();
     this.buildNet();
     this.computeMiasmaDistances();
     this.initSpecialRooms();
     this.buildQuestSprites();
+
+    // Ensure visual-engine cleanup on scene shutdown / restart (lobby return, next raid).
+    this.events.once('shutdown', () => this.teardownVisualEngine());
 
     document.activeElement?.blur?.();
     this.hud.message(`${this.biome.name}`, 'big');
@@ -198,6 +204,18 @@ export default class RaidScene extends Phaser.Scene {
     if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
+  }
+
+  /** Destroy tile anim / atmosphere / glow so raids never leak timers or particles. */
+  teardownVisualEngine() {
+    this.tileAnim?.destroy?.();
+    this.tileAnim = null;
+    this.atmosphere?.destroy?.();
+    this.atmosphere = null;
+    if (this.glowSprites) {
+      for (const s of this.glowSprites) s.destroy();
+      this.glowSprites = null;
+    }
   }
 
   buildHud() {
@@ -369,6 +387,11 @@ export default class RaidScene extends Phaser.Scene {
     this.fx.update();
     if (this.fx.hitStopUntil) dt *= 0.05;
     this.time_ += dt;
+    if (!this.paused) {
+      this.tileAnim?.update?.(time, delta);
+      this.atmosphere?.update?.(dt);
+      updateGlowSprites(this.glowSprites, this.time_);
+    }
     const me = this.me;
     if (this.spectating) {
       this.handleSpectateInput(dt);
