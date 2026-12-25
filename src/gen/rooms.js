@@ -7,6 +7,18 @@ import {
   templatesOfType,
   RT,
 } from '../data/roomTemplates.js';
+import { landmarksForBiome } from '../data/landmarks.js';
+import { resolveBiomeId, legacyQuestBiomeId } from '../data/biomes.js';
+import {
+  buildWingLayout,
+  inferSpawnSide,
+  randomPointInBand,
+  assignRoomWing,
+  preferredWingForRoom,
+  isCrossWing,
+  WING_CONNECTOR_WIDTH,
+  WING_META,
+} from './wings.js';
 
 // Mirror cave.js tile ids (avoid circular import with cave.js).
 const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
@@ -23,13 +35,26 @@ const FAMILY_TYPES = {
   cultists: ['cult_gunner', 'cult_gunner', 'cult_caster'],
 };
 
+const FOUNDRY_SPECIALS = ['ammo_depot', 'collapsed_shaft', 'foreman_office'];
+const CONSERVATORY_SPECIALS = ['nest_chamber', 'glowshroom_grotto', 'overgrown_armory', 'heart_tree'];
+const CATACOMBS_SPECIALS = ['crypt_candles', 'offering_altar', 'reliquary'];
+
 const SPECIAL_BY_BIOME = {
-  mines: ['ammo_depot', 'collapsed_shaft', 'foreman_office'],
-  roots: ['nest_chamber', 'glowshroom_grotto', 'overgrown_armory', 'heart_tree'],
-  tombs: ['crypt_candles', 'offering_altar', 'reliquary'],
+  foundry: FOUNDRY_SPECIALS,
+  conservatory: CONSERVATORY_SPECIALS,
+  catacombs: CATACOMBS_SPECIALS,
+  observatory: [],
+  // Legacy aliases until PR4.
+  mines: FOUNDRY_SPECIALS,
+  roots: CONSERVATORY_SPECIALS,
+  tombs: CATACOMBS_SPECIALS,
 };
 
 const QUEST_HELPERS = {
+  foundry: ['power_switch', 'power_switch', 'power_switch'],
+  conservatory: [],
+  catacombs: ['seal_plate', 'seal_plate', 'seal_plate', 'plaque'],
+  observatory: [],
   mines: ['power_switch', 'power_switch', 'power_switch'],
   roots: [],
   tombs: ['seal_plate', 'seal_plate', 'seal_plate', 'plaque'],
@@ -37,19 +62,20 @@ const QUEST_HELPERS = {
 
 /** Special room types only valid in a given biome (editor name inference). */
 const SPECIAL_TYPE_BIOMES = {
-  ammo_depot: ['mines'],
-  collapsed_shaft: ['mines'],
-  foreman_office: ['mines'],
-  nest_chamber: ['roots'],
-  glowshroom_grotto: ['roots'],
-  overgrown_armory: ['roots'],
-  heart_tree: ['roots'],
-  crypt_candles: ['tombs'],
-  offering_altar: ['tombs'],
-  reliquary: ['tombs'],
-  power_switch: ['mines'],
-  seal_plate: ['tombs'],
-  plaque: ['tombs'],
+  ammo_depot: ['mines', 'foundry'],
+  collapsed_shaft: ['mines', 'foundry'],
+  foreman_office: ['mines', 'foundry'],
+  nest_chamber: ['roots', 'conservatory'],
+  glowshroom_grotto: ['roots', 'conservatory'],
+  overgrown_armory: ['roots', 'conservatory'],
+  heart_tree: ['roots', 'conservatory'],
+  crypt_candles: ['tombs', 'catacombs'],
+  offering_altar: ['tombs', 'catacombs'],
+  reliquary: ['tombs', 'catacombs'],
+  power_switch: ['mines', 'foundry'],
+  seal_plate: ['tombs', 'catacombs'],
+  plaque: ['tombs', 'catacombs'],
+  landmark: ['foundry', 'conservatory', 'catacombs', 'observatory', 'mines', 'roots', 'tombs'],
 };
 
 /** Infer roomType from editor preset name when missing. biomeId scopes specials. */
@@ -73,19 +99,20 @@ export function inferRoomType(preset, biomeId = null) {
     [/vault|locked/, 'vault', null],
     [/breach|break/, 'breach', null],
     [/boss|arena/, 'boss', null],
-    [/ammo|depot/, 'ammo_depot', ['mines']],
-    [/collapsed|shaft/, 'collapsed_shaft', ['mines']],
-    [/foreman|office/, 'foreman_office', ['mines']],
-    [/nest/, 'nest_chamber', ['roots']],
-    [/glow|grotto/, 'glowshroom_grotto', ['roots']],
-    [/armory|armoury/, 'overgrown_armory', ['roots']],
-    [/heart|tree/, 'heart_tree', ['roots']],
-    [/crypt|candle/, 'crypt_candles', ['tombs']],
-    [/offering|altar/, 'offering_altar', ['tombs']],
-    [/reliquary|relic/, 'reliquary', ['tombs']],
-    [/power|switch/, 'power_switch', ['mines']],
-    [/seal|plate/, 'seal_plate', ['tombs']],
-    [/plaque|order/, 'plaque', ['tombs']],
+    [/ammo|depot/, 'ammo_depot', ['mines', 'foundry']],
+    [/collapsed|shaft/, 'collapsed_shaft', ['mines', 'foundry']],
+    [/foreman|office/, 'foreman_office', ['mines', 'foundry']],
+    [/nest/, 'nest_chamber', ['roots', 'conservatory']],
+    [/glow|grotto/, 'glowshroom_grotto', ['roots', 'conservatory']],
+    [/armory|armoury/, 'overgrown_armory', ['roots', 'conservatory']],
+    [/heart|tree/, 'heart_tree', ['roots', 'conservatory']],
+    [/crypt|candle/, 'crypt_candles', ['tombs', 'catacombs']],
+    [/offering|altar/, 'offering_altar', ['tombs', 'catacombs']],
+    [/reliquary|relic/, 'reliquary', ['tombs', 'catacombs']],
+    [/power|switch/, 'power_switch', ['mines', 'foundry']],
+    [/seal|plate/, 'seal_plate', ['tombs', 'catacombs']],
+    [/plaque|order/, 'plaque', ['tombs', 'catacombs']],
+    [/landmark/, 'landmark', null],
   ];
   for (const [re, type, biomes] of rules) {
     if (!re.test(n)) continue;
@@ -238,13 +265,24 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const R = G.roomMode || {};
   const targetRooms = Math.max(18, R.roomCount ?? 28);
   const minNormals = Math.max(6, R.minNormalRooms ?? 10);
+  // Canonical biome id (legacy mines/roots/tombs → foundry/conservatory/catacombs).
+  const biomeKey = resolveBiomeId(biome?.id || biome);
+  const questBiomeKey = legacyQuestBiomeId(biomeKey) || biomeKey;
   // Tighter footprint: more rooms on a smaller canvas (Round 4).
   const mapScale = Math.max(0.85, 0.62 + targetRooms / 55);
   const W = Math.round(biome.size * mapScale);
   const H = Math.round(biome.size * mapScale);
-  const editorPresets = (presets || []).map((p) => normalizePresetGrid(p, biome.id));
+  const editorPresets = (presets || []).map((p) => normalizePresetGrid(p, biomeKey));
+  /** @type {ReturnType<typeof buildWingLayout>|null} */
+  let wingLayout = null;
   const rng = new Rng(seed);
-  const pad = Math.max(3, R.padding ?? 4);
+  const wingBandPlace = (wingId) => (preset) => {
+    if (!wingLayout || !wingId || !wingLayout.bands[wingId]) return null;
+    return randomPointInBand(wingLayout.bands[wingId], preset.w, preset.h, rng);
+  };
+  // Larger biomes need more edge margin so wing bands don't hug the border
+  // (border-hugging doors create stub alcoves that fail dead-end validators).
+  const pad = Math.max(biomeKey === 'observatory' ? 5 : 3, R.padding ?? 4);
   const grid = new Uint8Array(W * H);
   grid.fill(T.WALL);
   const roomMask = new Uint8Array(W * H);
@@ -254,11 +292,12 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const usedIds = new Set();
   const placed = [];
 
+  const edgeMargin = biomeKey === 'observatory' ? 4 : 2;
   function overlaps(x, y, w, h) {
     for (const p of placed) {
       if (x < p.x + p.w + pad && x + w + pad > p.x && y < p.y + p.h + pad && y + h + pad > p.y) return true;
     }
-    return x < 2 || y < 2 || x + w >= W - 2 || y + h >= H - 2;
+    return x < edgeMargin || y < edgeMargin || x + w >= W - edgeMargin || y + h >= H - edgeMargin;
   }
 
   /**
@@ -339,12 +378,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       }
     }
     const spots = preset.spots || {};
+    const roomType = meta.roomType || preset.roomType || 'normal';
     const entry = {
       x, y, w: preset.w, h: preset.h, doors,
       presetName: preset.name,
-      roomType: meta.roomType || preset.roomType || 'normal',
+      roomType,
       id: meta.id || `${preset.roomType || 'room'}_${placed.length}`,
       weaponEligible: !!(spots.weaponEligible || meta.weaponEligible || preset.weaponEligible),
+      landmarkName: meta.landmarkName || preset.landmarkName || null,
+      wing: meta.wing || preset.wing || null,
       spots: {
         containers: (spots.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
         quest: (spots.quest || []).map((q) => ({ ...q, x: x + q.x, y: y + q.y })),
@@ -357,6 +399,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       exits: (preset.exits || []).map((e) => ({ ...e, x: x + e.x, y: y + e.y, type: e.type || 'exit_small' })),
       spawns: (preset.spawns || []).map((s) => [x + s[0], y + s[1]]),
     };
+    if (wingLayout) {
+      assignRoomWing(entry, wingLayout, meta.wing || preferredWingForRoom(roomType, preset.wing));
+    }
     placed.push(entry);
     if (preset.id) usedIds.add(preset.id);
     return entry;
@@ -392,7 +437,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
 
   // --- Spawn room on outer edge (inward-facing doors) ---
   const spawnTpl = editorPresets.find((p) => p.roomType === 'spawn')
-    || pickTemplate('spawn', biome.id, rng, usedIds);
+    || pickTemplate('spawn', biomeKey, rng, usedIds);
   const edgePlace = (preset) => {
     const side = rng.int(0, 3); // 0N 1E 2S 3W
     const margin = 3;
@@ -401,48 +446,84 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (side === 2) return [rng.int(margin, W - preset.w - margin), H - preset.h - margin];
     return [margin, rng.int(margin, H - preset.h - margin)];
   };
-  let spawnRoom = placeWithVariants(spawnTpl, { roomType: 'spawn', id: 'spawn0' }, edgePlace);
+  let spawnRoom = placeWithVariants(spawnTpl, { roomType: 'spawn', id: 'spawn0', wing: 'outer' }, edgePlace);
   if (!spawnRoom && spawnTpl) {
-    spawnRoom = stamp(spawnTpl, 3, Math.floor((H - spawnTpl.h) / 2), { roomType: 'spawn', id: 'spawn0' });
+    spawnRoom = stamp(spawnTpl, 3, Math.floor((H - spawnTpl.h) / 2), { roomType: 'spawn', id: 'spawn0', wing: 'outer' });
   }
 
+  // Wing bands from spawn edge → far sanctum.
+  const spawnSide = inferSpawnSide(spawnRoom, W, H);
+  wingLayout = buildWingLayout(W, H, spawnSide);
+  if (spawnRoom) assignRoomWing(spawnRoom, wingLayout, 'outer');
+
   // --- Special rooms (0-1 each) ---
-  const specials = SPECIAL_BY_BIOME[biome.id] || [];
+  const specials = SPECIAL_BY_BIOME[biomeKey] || SPECIAL_BY_BIOME[questBiomeKey] || [];
   for (const type of specials) {
     const fromEditor = editorPresets.find((p) => p.roomType === type && !usedIds.has(p.id));
-    const tpl = fromEditor || pickTemplate(type, biome.id, rng, usedIds);
-    placeWithVariants(tpl, { roomType: type, id: type });
+    const tpl = fromEditor || pickTemplate(type, biomeKey, rng, usedIds);
+    const wing = preferredWingForRoom(type);
+    placeWithVariants(tpl, { roomType: type, id: type, wing }, wing ? wingBandPlace(wing) : null)
+      || placeWithVariants(tpl, { roomType: type, id: type, wing });
+  }
+
+  // Handcrafted landmarks — place at least 4 of the biome's 6 in matching wings.
+  const landmarkPool = landmarksForBiome(biomeKey)
+    .map((raw) => normalizeTemplate(raw))
+    .filter((t) => !usedIds.has(t.id));
+  rng.shuffle(landmarkPool);
+  const landmarkTarget = Math.min(6, Math.max(4, landmarkPool.length >= 4 ? 4 + (rng.chance(0.5) ? 1 : 0) + (rng.chance(0.35) ? 1 : 0) : landmarkPool.length));
+  let landmarksPlaced = 0;
+  for (const tpl of landmarkPool) {
+    if (landmarksPlaced >= landmarkTarget) break;
+    const wing = tpl.wing || 'inner';
+    const hit = placeWithVariants(
+      tpl,
+      { roomType: 'landmark', id: tpl.id, wing, landmarkName: tpl.landmarkName || tpl.name },
+      wingBandPlace(wing),
+    ) || placeWithVariants(
+      tpl,
+      { roomType: 'landmark', id: tpl.id, wing, landmarkName: tpl.landmarkName || tpl.name },
+    );
+    if (hit) landmarksPlaced++;
   }
 
   // Quest helpers
-  for (const type of (QUEST_HELPERS[biome.id] || [])) {
-    const tpl = pickTemplate(type, biome.id, rng, usedIds);
-    placeWithVariants(tpl, { roomType: type });
+  for (const type of (QUEST_HELPERS[biomeKey] || QUEST_HELPERS[questBiomeKey] || [])) {
+    const tpl = pickTemplate(type, biomeKey, rng, usedIds);
+    const wing = preferredWingForRoom(type) || 'inner';
+    placeWithVariants(tpl, { roomType: type, wing }, wingBandPlace(wing))
+      || placeWithVariants(tpl, { roomType: type, wing });
   }
 
-  // Waypoint + hatch dedicated rooms (hatch never in spawn/waypoint/quest-reward)
-  const wpTpl = editorPresets.find((p) => p.roomType === 'waypoint') || pickTemplate('waypoint', biome.id, rng, usedIds);
-  placeWithVariants(wpTpl, { roomType: 'waypoint', id: 'waypoint_room' });
+  // Waypoint (Outer) + hatch dedicated rooms in Sanctum
+  const wpTpl = editorPresets.find((p) => p.roomType === 'waypoint') || pickTemplate('waypoint', biomeKey, rng, usedIds);
+  placeWithVariants(wpTpl, { roomType: 'waypoint', id: 'waypoint_room', wing: 'outer' }, wingBandPlace('outer'))
+    || placeWithVariants(wpTpl, { roomType: 'waypoint', id: 'waypoint_room', wing: 'outer' });
   const hatchInOther = rng.chance(0.35);
   let hatchRoom = null;
   if (!hatchInOther) {
-    const hTpl = editorPresets.find((p) => p.roomType === 'hatch') || pickTemplate('hatch', biome.id, rng, usedIds);
-    hatchRoom = placeWithVariants(hTpl, { roomType: 'hatch', id: 'hatch_room' });
+    const hTpl = editorPresets.find((p) => p.roomType === 'hatch') || pickTemplate('hatch', biomeKey, rng, usedIds);
+    hatchRoom = placeWithVariants(hTpl, { roomType: 'hatch', id: 'hatch_room', wing: 'sanctum' }, wingBandPlace('sanctum'))
+      || placeWithVariants(hTpl, { roomType: 'hatch', id: 'hatch_room', wing: 'sanctum' });
   }
 
   // Vault / breach as room types
   const V = G.rooms.vault;
   const vaultCount = hasBoss ? (V.bossCount ?? 1) : rng.int(V.countMin, V.countMax);
   for (let i = 0; i < vaultCount; i++) {
-    const tpl = pickTemplate('vault', biome.id, rng, usedIds);
-    placeWithVariants(tpl, { roomType: 'vault', id: 'vault' + i });
+    const tpl = pickTemplate('vault', biomeKey, rng, usedIds);
+    placeWithVariants(tpl, { roomType: 'vault', id: 'vault' + i, wing: 'sanctum' }, wingBandPlace('sanctum'))
+      || placeWithVariants(tpl, { roomType: 'vault', id: 'vault' + i, wing: 'sanctum' });
   }
   // Unique keyed rooms only when dedicated templates exist — never fall back to
   // vault (VAULT_DOOR) which can trap hatch/extract markers behind locked doors.
   const U = G.uniqueRooms || G.specialRoomChances || {};
   const placeUnique = (type, roomType, id) => {
-    const tpl = pickTemplate(type, biome.id, rng, usedIds);
-    if (tpl) placeWithVariants(tpl, { roomType, id });
+    const tpl = pickTemplate(type, biomeKey, rng, usedIds);
+    if (!tpl) return;
+    const wing = preferredWingForRoom(roomType) || 'inner';
+    placeWithVariants(tpl, { roomType, id, wing }, wingBandPlace(wing))
+      || placeWithVariants(tpl, { roomType, id, wing });
   };
   if (rng.chance(U.armoryChance ?? 0.1)) placeUnique('armory', 'armory', 'armory0');
   if (rng.chance(U.arcaneChance ?? 0.1)) placeUnique('arcane_shrine', 'arcane_shrine', 'arcane0');
@@ -451,43 +532,53 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   const Br = G.rooms.breach;
   const breachCount = rng.int(Br.countMin, Br.countMax);
   for (let i = 0; i < breachCount; i++) {
-    const tpl = pickTemplate('breach', biome.id, rng, usedIds);
-    placeWithVariants(tpl, { roomType: 'breach', id: 'breach' + i });
+    const tpl = pickTemplate('breach', biomeKey, rng, usedIds);
+    placeWithVariants(tpl, { roomType: 'breach', id: 'breach' + i, wing: 'inner' }, wingBandPlace('inner'))
+      || placeWithVariants(tpl, { roomType: 'breach', id: 'breach' + i, wing: 'inner' });
   }
   if (hasBoss) {
-    const tpl = pickTemplate('boss', biome.id, rng, usedIds);
-    placeWithVariants(tpl, { roomType: 'boss', id: 'boss_room' });
+    const tpl = pickTemplate('boss', biomeKey, rng, usedIds);
+    placeWithVariants(tpl, { roomType: 'boss', id: 'boss_room', wing: 'sanctum' }, wingBandPlace('sanctum'))
+      || placeWithVariants(tpl, { roomType: 'boss', id: 'boss_room', wing: 'sanctum' });
   }
 
   // Editor presets that weren't used as specials
   for (const p of editorPresets) {
     if (usedIds.has(p.id)) continue;
-    if (['spawn', 'waypoint', 'hatch', ...specials].includes(p.roomType)) continue;
+    if (['spawn', 'waypoint', 'hatch', 'landmark', ...specials].includes(p.roomType)) continue;
     const minC = p.countMin ?? 0;
     const maxC = p.countMax ?? 1;
     const count = rng.int(minC, Math.max(minC, maxC));
     for (let i = 0; i < count; i++) {
-      if (!rng.chance(Math.min(1, p.biomeWeights?.[biome.id] ?? 1))) continue;
+      if (!rng.chance(Math.min(1, p.biomeWeights?.[biomeKey] ?? p.biomeWeights?.[biome.id] ?? 1))) continue;
       if (!placeWithVariants(p, { roomType: p.roomType || 'normal' })) break;
     }
   }
 
   // Normal / filler rooms: hit targetRooms and guarantee minNormals
   const normalPool = [
-    ...ROOM_TEMPLATES.filter((t) => t.roomType === 'normal' && (t.biomeWeights?.[biome.id] ?? 0) > 0),
+    ...ROOM_TEMPLATES.filter((t) => t.roomType === 'normal' && (t.biomeWeights?.[biomeKey] ?? 0) > 0),
   ];
   const normalCount = () => placed.filter((p) => p.roomType === 'normal').length;
   let miss = 0;
   while ((placed.length < targetRooms || normalCount() < minNormals) && miss < 8) {
     const tpl = normalPool.length ? normalPool[rng.int(0, normalPool.length - 1)] : null;
     if (!tpl) break;
-    if (placeWithVariants(tpl, { roomType: 'normal' })) miss = 0;
+    // Bias normals across wings so each band has content.
+    const wingBias = ['outer', 'inner', 'sanctum'][rng.int(0, 2)];
+    if (placeWithVariants(tpl, { roomType: 'normal', wing: wingBias }, wingBandPlace(wingBias))
+      || placeWithVariants(tpl, { roomType: 'normal' })) miss = 0;
     else miss++;
   }
 
   if (!placed.length) {
-    const f = pickTemplate('normal', biome.id, rng, usedIds) || ROOM_TEMPLATES[0];
+    const f = pickTemplate('normal', biomeKey, rng, usedIds) || ROOM_TEMPLATES[0];
     stamp(f, Math.floor((W - f.w) / 2), Math.floor((H - f.h) / 2), { roomType: 'normal' });
+  }
+
+  // Ensure every placed room has a wing tag.
+  for (const p of placed) {
+    if (!p.wingId && wingLayout) assignRoomWing(p, wingLayout, p.wing || null);
   }
 
   // --- Connect rooms with hallways (never carve room walls except doorways) ---
@@ -510,11 +601,19 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     };
   }
 
-  function hallwayWidth() {
+  function hallwayWidth(forceWide = false) {
     // Always at least 3 tiles wide (Round 4 / smoke-fix).
+    // Cross-wing connectors stay 4 tiles for clearer sightlines.
+    if (forceWide) return Math.max(WING_CONNECTOR_WIDTH, R.hallwayWidthMax ?? 4);
     const lo = Math.max(3, R.hallwayWidthMin ?? 3);
     const hi = Math.max(lo, R.hallwayWidthMax ?? 4);
     return rng.int(lo, hi);
+  }
+
+  /** Find owning placed room for a world door tile. */
+  function roomForDoor(door) {
+    if (!door) return null;
+    return placed.find((p) => (p.doors || []).some((d) => d.wx === door.wx && d.wy === door.wy)) || null;
   }
 
   function carveCell(x, y) {
@@ -593,7 +692,9 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   function connectDoors(da, db) {
-    const width = hallwayWidth();
+    const ra = roomForDoor(da);
+    const rb = roomForDoor(db);
+    const width = hallwayWidth(isCrossWing(ra, rb));
     const maxLen = R.hallwayMaxLength ?? 16;
     const dist = Math.max(Math.abs(db.wx - da.wx), Math.abs(db.wy - da.wy));
     // Cap hallway length by inserting midpoints along an L path when doors are far apart.
@@ -812,8 +913,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         reliquary: true,
       });
     }
-    if (SPECIAL_BY_BIOME[biome.id]?.includes(p.roomType) || QUEST_HELPERS[biome.id]?.includes(p.roomType)) {
-      rooms.special.push({ id: p.id, type: p.roomType, x: p.x, y: p.y, w: p.w, h: p.h, spots: p.spots });
+    if (
+      SPECIAL_BY_BIOME[biomeKey]?.includes(p.roomType)
+      || QUEST_HELPERS[biomeKey]?.includes(p.roomType)
+      || p.roomType === 'landmark'
+    ) {
+      rooms.special.push({
+        id: p.id, type: p.roomType, x: p.x, y: p.y, w: p.w, h: p.h, spots: p.spots,
+        wingId: p.wingId, landmarkName: p.landmarkName || null,
+      });
     }
   }
 
@@ -1148,14 +1256,17 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   let hatchCell = null;
   const hatchForbidden = new Set(['spawn', 'waypoint', 'foreman_office', 'heart_tree', 'reliquary', 'vault', 'breach', 'boss', 'armory', 'arcane_shrine', 'supply_locker']);
   if (hatchPrefs.length) {
-    const pick = hatchPrefs.find((h) => !hatchForbidden.has(h.room.roomType)) || hatchPrefs[0];
+    const pick = hatchPrefs.find((h) => !hatchForbidden.has(h.room.roomType) && h.room.wingId === 'sanctum')
+      || hatchPrefs.find((h) => !hatchForbidden.has(h.room.roomType))
+      || hatchPrefs[0];
     hatchCell = [pick.x, pick.y];
   } else if (hatchRoom && !hatchForbidden.has(hatchRoom.roomType)) {
     const qx = hatchRoom.spots.quest?.[0];
     hatchCell = qx ? [qx.x, qx.y] : [hatchRoom.x + Math.floor(hatchRoom.w / 2), hatchRoom.y + Math.floor(hatchRoom.h / 2)];
   } else {
-    // Prefer dedicated hatch room type, else normal rooms only.
-    const normals = placed.filter((p) => p.roomType === 'normal');
+    // Prefer sanctum normals for deep hatch, else any normal / hatch room.
+    const sanctumNormals = placed.filter((p) => p.roomType === 'normal' && p.wingId === 'sanctum');
+    const normals = sanctumNormals.length ? sanctumNormals : placed.filter((p) => p.roomType === 'normal');
     const hatchHosts = placed.filter((p) => p.roomType === 'hatch');
     const host = (normals.length ? rng.pick(normals) : null)
       || (hatchHosts.length ? rng.pick(hatchHosts) : null);
@@ -1281,7 +1392,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   };
 
   // Quest data before containers so we can keep loot off quest interactables.
-  const quests = buildQuestData(biome.id, placed, rng, { pickWalkInRoom, pickWalkGlobal, walkOk });
+  const quests = buildQuestData(questBiomeKey, placed, rng, { pickWalkInRoom, pickWalkGlobal, walkOk });
   // Snap special-room altar center onto reachable floor for quest spacing.
   for (const p of placed) {
     if (p.roomType !== 'offering_altar') continue;
@@ -1697,7 +1808,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     if (rng.chance(vetChance)) e.elite = true;
   }
   // Bespoke biome elites: 1-2 per raid in non-spawn rooms (scaled by raid tier eliteMul)
-  const biomeElites = BIOME_ELITES[biome.id] || [];
+  const biomeElites = BIOME_ELITES[biomeKey] || BIOME_ELITES[questBiomeKey] || [];
   if (biomeElites.length) {
     const excludedRooms = new Set(['spawn', 'vault', 'armory', 'arcane_shrine', 'supply_locker', 'boss']);
     const candidates = placed.filter((p) => !excludedRooms.has(p.roomType));
@@ -1745,7 +1856,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   // Prefer floor lore near biome-tagged special rooms (and turrets / boss when tagged).
-  const lorePrefs = LORE.filter((l) => l.map === biome.id && l.room).map((l) => l.room);
+  const lorePrefs = LORE.filter((l) => (l.map === biomeKey || l.map === questBiomeKey || l.map === biome.id) && l.room).map((l) => l.room);
   const prefOrder = [];
   for (const rt of lorePrefs) {
     if (!prefOrder.includes(rt)) prefOrder.push(rt);
@@ -1930,7 +2041,56 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   sealShortHallwayStubs(grid, W, H, roomMask, placed, 18);
   sealHallwayDeadEnds(grid, W, H, roomMask);
   sealIsolatedHallCells(grid, W, H, roomMask);
+  ensureMinHallwayWidth(grid, W, H, roomMask, doorOpen, 3);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  // One more stub pass after thicken — observatory maps are large enough that
+  // width expand can recreate short edge alcoves.
+  sealShortHallwayStubs(grid, W, H, roomMask, placed, 22);
+  sealHallwayDeadEnds(grid, W, H, roomMask);
+  sealIsolatedHallCells(grid, W, H, roomMask);
   reassertLockedDoors();
+
+  // Drop doorway records whose outward tile is no longer walkable after stub sealing.
+  // (Validators treat those as orphan doors even when the room stays reachable.)
+  {
+    const walk = (x, y) => inb(x, y) && isWalk(grid[idx(x, y)]);
+    const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+    for (const p of placed) {
+      if (p.roomType === 'vault' || p.roomType === 'armory'
+        || p.roomType === 'arcane_shrine' || p.roomType === 'supply_locker') {
+        continue;
+      }
+      // Breach / reliquary: ensure jammed mouths have approach floor; drop edge-facing
+      // orphans that cannot be approached (map border / solid rock).
+      if (p.roomType === 'breach' || p.roomType === 'reliquary') {
+        const kept = [];
+        for (const d of p.doors || []) {
+          const [dx, dy] = dirs[d.dir] || [0, -1];
+          let ox = d.wx + dx;
+          let oy = d.wy + dy;
+          if (!walk(ox, oy)) {
+            for (let step = 0; step < 6; step++) {
+              if (!inb(ox, oy) || ox <= 1 || oy <= 1 || ox >= W - 2 || oy >= H - 2) break;
+              if (roomMask[idx(ox, oy)] && !doorOpen[idx(ox, oy)]) break;
+              if (grid[idx(ox, oy)] === T.VAULT_DOOR) break;
+              grid[idx(ox, oy)] = T.FLOOR;
+              doorOpen[idx(ox, oy)] = 1;
+              if (walk(ox + dx, oy + dy) || step === 5) break;
+              ox += dx;
+              oy += dy;
+            }
+          }
+          if (walk(d.wx, d.wy) && walk(d.wx + dx, d.wy + dy)) kept.push(d);
+        }
+        p.doors = kept;
+        continue;
+      }
+      p.doors = (p.doors || []).filter((d) => {
+        const [dx, dy] = dirs[d.dir] || [0, -1];
+        return walk(d.wx, d.wy) && walk(d.wx + dx, d.wy + dy);
+      });
+    }
+  }
 
   // Keep vault/breach metadata in sync with the final sealed spans (sprites + open/breach clear all tiles).
   for (const v of rooms.vaults) {
@@ -1960,16 +2120,25 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     generator: null,
     portalSpots: [],
     containers, props, enemies, lore, quests,
+    wings: wingLayout ? {
+      spawnSide: wingLayout.spawnSide,
+      bands: wingLayout.bands,
+      labels: Object.fromEntries(Object.entries(WING_META).map(([k, v]) => [k, v.wingName])),
+    } : null,
     placedRooms: placed.map((p) => ({
       id: p.id, type: p.roomType, x: p.x, y: p.y, w: p.w, h: p.h,
       weaponEligible: p.weaponEligible,
       altarSpot: p.altarSpot || null,
       spots: p.spots || null,
       doors: (p.doors || []).map((d) => ({ x: d.wx, y: d.wy, dir: d.dir })),
+      wingId: p.wingId || null,
+      wingName: p.wingName || (p.wingId && WING_META[p.wingId]?.wingName) || null,
+      landmarkName: p.landmarkName || null,
     })),
     miasmaOrigin: { x: miasmaOrigin[0], y: miasmaOrigin[1] },
     seed,
     genMode: 'rooms',
+    biomeId: biomeKey,
   };
 }
 

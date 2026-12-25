@@ -1,6 +1,6 @@
 /**
- * Playwright: load mines/roots/tombs raids and verify maps play with zero
- * console/page errors. Confirms post-mapgen rooms mode loads cleanly.
+ * Playwright: load foundry/conservatory/catacombs/observatory/training raids
+ * and verify maps play with zero console/page errors. Confirms winged mapgen.
  *
  * Env: SCORMA_URL (default http://127.0.0.1:4173/scorma-crawler/?debug=1)
  */
@@ -17,7 +17,7 @@ try {
 
 const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:4173/scorma-crawler/?debug=1';
 const PREVIEW_PORT = 4173;
-const BIOMES = ['mines', 'roots', 'tombs', 'training'];
+const BIOMES = ['foundry', 'conservatory', 'catacombs', 'observatory', 'training'];
 
 function isNoise(msg) {
   const s = String(msg || '');
@@ -166,16 +166,26 @@ async function main() {
       const glowCount = raid?.glowSprites?.length ?? 0;
       const maxParticles = 120;
       const maxGlow = 40;
-      // Sample a few frames of timing while moving.
+      const placed = raid?.level?.placedRooms || [];
+      const wings = new Set(placed.map((p) => p.wingId).filter(Boolean));
+      const landmarks = placed.filter((p) => p.type === 'landmark' || p.landmarkName).length;
+      const boss = placed.find((p) => p.type === 'boss');
+      const hatch = (raid?.level?.extracts || []).find((e) => e.type === 'hatch');
       const t0 = performance.now();
       return {
         alive: !!raid?.me && (raid.me.hp == null || raid.me.hp > 0),
         genMode: raid?.level?.genMode || null,
-        rooms: raid?.level?.placedRooms?.length || 0,
+        rooms: placed.length,
         spawns: raid?.level?.spawns?.length || 0,
         extracts: raid?.level?.extracts?.length || 0,
-        tinyRooms: (raid?.level?.placedRooms || []).filter((p) => p.w <= 5 && p.h <= 5).length,
+        tinyRooms: placed.filter((p) => p.w <= 5 && p.h <= 5).length,
         training: !!raid?.training,
+        wingCount: wings.size,
+        landmarks,
+        bossWing: boss?.wingId || null,
+        hasHatch: !!hatch,
+        hasWingHud: typeof raid?.wingHudText === 'string',
+        hasWingLabels: !!(raid?.level?.wings?.labels),
         layers,
         particleCount,
         glowCount,
@@ -196,6 +206,10 @@ async function main() {
       if (live.rooms < 10) throw new Error(`${biome}: too few placed rooms (${live.rooms})`);
       if (live.tinyRooms) throw new Error(`${biome}: found ${live.tinyRooms} ≤5×5 placed rooms`);
       if (!live.extracts) throw new Error(`${biome}: missing extracts`);
+      if (live.wingCount < 3) throw new Error(`${biome}: expected 3 wings, got ${live.wingCount}`);
+      if (live.landmarks < 4) throw new Error(`${biome}: expected ≥4 landmarks, got ${live.landmarks}`);
+      if (!live.hasWingLabels) throw new Error(`${biome}: missing level.wings labels`);
+      if (!live.hasHatch) throw new Error(`${biome}: missing hatch (deep extract)`);
     }
     if (!live.spawns) throw new Error(`${biome}: missing spawns`);
     for (const [k, ok] of Object.entries(live.layers)) {

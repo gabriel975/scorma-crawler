@@ -64,7 +64,7 @@ export const RaidMapBuilder = {
     const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: lvl.w, height: lvl.h });
     // Prefer biome-specific sheet (training now bakes its own); fall back to mines.
     const prefer = `tiles_${this.biome.id}`;
-    const tileKey = this.textures.exists(prefer) ? prefer : 'tiles_mines';
+    const tileKey = this.textures.exists(prefer) ? prefer : (this.textures.exists('tiles_foundry') ? 'tiles_foundry' : 'tiles_mines');
     const tiles = map.addTilesetImage(tileKey, tileKey, TILE, TILE, 0, 0);
     const ground = map.createBlankLayer('ground', tiles).setDepth(DEPTH_GROUND);
     const fog = map.createBlankLayer('fog', tiles).setDepth(DEPTH_FOG);

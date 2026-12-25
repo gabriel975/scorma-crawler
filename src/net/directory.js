@@ -28,7 +28,7 @@ export function normalizeRoomEntry(partial = {}, now = Date.now(), maxPlayers = 
   return {
     code,
     hostName: String(partial.hostName || 'Crawler').slice(0, 24),
-    map: String(partial.map || 'mines').slice(0, 32),
+    map: String(partial.map || 'foundry').slice(0, 32),
     players,
     maxPlayers,
     locked: !!partial.locked,

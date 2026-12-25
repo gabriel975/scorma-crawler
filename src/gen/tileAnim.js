@@ -1,7 +1,9 @@
 // @ts-check
 import { TILE } from '../config.js';
 import { TILE_ANIM_FPS } from '../scenes/raid/constants.js';
-import { WATER_FRAMES, MIASMA_FRAMES, ANIM_FRAME_SETS } from './tileIndices.js';
+import {
+  WATER_FRAMES, MIASMA_FRAMES, SLAG_FRAMES, LAVA_FRAMES, VOID_FRAMES, ANIM_FRAME_SETS,
+} from './tileIndices.js';
 
 /**
  * Lightweight frame-cycling for ground-layer liquid tiles.
@@ -61,12 +63,18 @@ export class TileAnimator {
   scanFromGround(w, h) {
     const water0 = WATER_FRAMES[0];
     const miasma0 = MIASMA_FRAMES[0];
+    const slag0 = SLAG_FRAMES[0];
+    const lava0 = LAVA_FRAMES[0];
+    const void0 = VOID_FRAMES[0];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const t = this.ground.getTileAt(x, y);
         if (!t) continue;
         if (t.index === water0 || WATER_FRAMES.includes(t.index)) this.register(x, y, WATER_FRAMES);
         else if (t.index === miasma0 || MIASMA_FRAMES.includes(t.index)) this.register(x, y, MIASMA_FRAMES);
+        else if (t.index === slag0 || SLAG_FRAMES.includes(t.index)) this.register(x, y, 'slag');
+        else if (t.index === lava0 || LAVA_FRAMES.includes(t.index)) this.register(x, y, 'lava');
+        else if (t.index === void0 || VOID_FRAMES.includes(t.index)) this.register(x, y, 'void');
       }
     }
   }

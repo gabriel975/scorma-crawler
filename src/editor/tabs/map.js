@@ -28,7 +28,7 @@ const CONTAINER_KINDS = ['ammo', 'main_small', 'main_big', 'weapon'];
 export function renderMapTab(root) {
   clear(root);
   let mode = 'level';
-  let biomeId = 'mines';
+  let biomeId = 'foundry';
   let seed = 12345;
   let hasBoss = false;
   let brush = T.FLOOR;
@@ -36,7 +36,7 @@ export function renderMapTab(root) {
   let placeMode = null; // null = brush; 'erase_marker' | 'door' | 'spawn' | … = markers
   let enemyType = ENEMY_TYPES[0] || 'zombie';
   let propKind = 'barrel';
-  let previewBiomeId = 'mines';
+  let previewBiomeId = 'foundry';
   let room = blankRoom(12, 10);
   const canvas = el('canvas', { class: 'ed-preview' });
   const nameIn = textInput('custom_map', () => {});
@@ -279,7 +279,7 @@ export function renderMapTab(root) {
         ),
         el('h3', {}, 'Biome weights'),
         ...BIOME_LIST.map((b) => fieldRow(b.id, numInput(room.biomeWeights?.[b.id] ?? 1, (n) => {
-          room.biomeWeights = room.biomeWeights || { mines: 1, roots: 1, tombs: 1 };
+          room.biomeWeights = room.biomeWeights || { foundry: 1, conservatory: 1, catacombs: 1, observatory: 1 };
           room.biomeWeights[b.id] = n;
         }, { min: 0, max: 10, step: 0.1 }))),
       );
@@ -436,7 +436,7 @@ function blankRoom(w, h) {
   return {
     name: 'room', roomType: 'normal', w, h, grid,
     doors: [], containers: [], props: [], enemies: [], spawns: [], exits: [],
-    biomeWeights: { mines: 1, roots: 1, tombs: 1 },
+    biomeWeights: { foundry: 1, conservatory: 1, catacombs: 1, observatory: 1 },
     countMin: 0, countMax: 2,
     allowRotate: true, allowFlip: true,
   };
@@ -452,7 +452,7 @@ function serializeRoom(room) {
     enemies: room.enemies || [],
     spawns: room.spawns || [],
     exits: room.exits || [],
-    biomeWeights: room.biomeWeights || { mines: 1, roots: 1, tombs: 1 },
+    biomeWeights: room.biomeWeights || { foundry: 1, conservatory: 1, catacombs: 1, observatory: 1 },
     countMin: room.countMin ?? 0,
     countMax: room.countMax ?? 2,
     allowRotate: room.allowRotate !== false,
@@ -473,7 +473,7 @@ function serialize(level, biomeId, hasBoss, seed) {
     containers: level.containers, props: level.props, enemies: level.enemies, lore: level.lore,
     miasmaOrigin: level.miasmaOrigin,
     seed: seed ?? level.seed,
-    biomeId: biomeId || level.biomeId || 'mines',
+    biomeId: biomeId || level.biomeId || 'foundry',
     hasBoss: !!(hasBoss ?? level.hasBoss),
   };
 }
@@ -518,7 +518,7 @@ function bindPaint(canvas, fn) {
   canvas.onpointermove = (e) => { if (e.buttons === 1) fn(e); };
 }
 
-function drawRoom(canvas, room, scale, biomeId = 'mines') {
+function drawRoom(canvas, room, scale, biomeId = 'foundry') {
   canvas.width = room.w * scale;
   canvas.height = room.h * scale;
   const ctx = canvas.getContext('2d');

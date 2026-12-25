@@ -10,7 +10,7 @@ const sprites = await import('../src/gen/sprites.js');
 
 const SEEDS = 300;
 const ROOM_COUNTS = [16, 20, 30];
-const BIOME_IDS = ['mines', 'roots', 'tombs'];
+const BIOME_IDS = ['foundry', 'conservatory', 'catacombs'];
 const blocksReach = (t) => t === T.WALL || t === T.VAULT_DOOR;
 const isFloor = (t) => t === T.FLOOR || t === T.RUBBLE || t === T.PAD || t === T.WATER || t === T.VAULT_FLOOR;
 
@@ -90,8 +90,8 @@ for (const rc of ROOM_COUNTS) {
       if (sampleBad.length < 8) sampleBad.push({ seed, reason: `reachable=${reachable}`, n: pods.length });
     }
     if (rc === 20) {
-      checkQuestFloor(lvl, 'roots', seen);
-      checkContainers(lvl, 'roots');
+      checkQuestFloor(lvl, 'conservatory', seen);
+      checkContainers(lvl, 'conservatory');
     }
   }
   report.pods[rc] = { seeds: SEEDS, totalPods, wallPods, fewReachable, sampleBad };
@@ -155,7 +155,7 @@ function checkContainers(lvl, biomeId) {
   }
 }
 
-for (const biomeId of ['mines', 'tombs']) {
+for (const biomeId of ['foundry', 'catacombs']) {
   process.stderr.write(`${biomeId}…\n`);
   for (let seed = 1; seed <= SEEDS; seed++) {
     const lvl = generateLevel({
@@ -179,9 +179,9 @@ for (const biomeId of BIOME_IDS) {
     if (!lvl.quests) { missing++; continue; }
     const q = lvl.quests;
     let ok = true;
-    if (biomeId === 'mines' && (q.switches?.length || 0) < 3) ok = false;
-    if (biomeId === 'roots' && ((q.pods?.length || 0) < 3 || !q.heartTree)) ok = false;
-    if (biomeId === 'tombs' && ((q.seals?.length || 0) < 3 || !q.plaque)) ok = false;
+    if ((biomeId === 'mines' || biomeId === 'foundry') && (q.switches?.length || 0) < 3) ok = false;
+    if ((biomeId === 'roots' || biomeId === 'conservatory') && ((q.pods?.length || 0) < 3 || !q.heartTree)) ok = false;
+    if ((biomeId === 'tombs' || biomeId === 'catacombs') && ((q.seals?.length || 0) < 3 || !q.plaque)) ok = false;
     if (!ok) {
       incomplete++;
       if (samples.length < 3) samples.push({ seed, pods: q.pods?.length, switches: q.switches?.length, seals: q.seals?.length });

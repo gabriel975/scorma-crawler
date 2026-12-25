@@ -1,4 +1,5 @@
 // @ts-check
+import { LANDMARK_TEMPLATES_RAW } from './landmarks.js';
 /**
  * Hand-authored ROOM TEMPLATE library for the rooms-default dungeon generator.
  *
@@ -31,10 +32,27 @@
 
 export const RT = { FLOOR: 0, WALL: 1, WATER: 2, EMPTY: 255 };
 
-const ALL_BIOMES = { mines: 1, roots: 1, tombs: 1 };
-const MINES = { mines: 1, roots: 0, tombs: 0 };
-const ROOTS = { mines: 0, roots: 1, tombs: 0 };
-const TOMBS = { mines: 0, roots: 0, tombs: 1 };
+// Canonical biomes + legacy aliases (mines/roots/tombs) for pickTemplate until PR4.
+const ALL_BIOMES = {
+  foundry: 1, conservatory: 1, catacombs: 1, observatory: 1,
+  mines: 1, roots: 1, tombs: 1,
+};
+const MINES = {
+  foundry: 1, conservatory: 0, catacombs: 0, observatory: 0,
+  mines: 1, roots: 0, tombs: 0,
+};
+const ROOTS = {
+  foundry: 0, conservatory: 1, catacombs: 0, observatory: 0,
+  mines: 0, roots: 1, tombs: 0,
+};
+const TOMBS = {
+  foundry: 0, conservatory: 0, catacombs: 1, observatory: 0,
+  mines: 0, roots: 0, tombs: 1,
+};
+const OBSERVATORY = {
+  foundry: 0, conservatory: 0, catacombs: 0, observatory: 1,
+  mines: 0, roots: 0, tombs: 0,
+};
 
 // ---------------------------------------------------------------------------
 // Grid builders
@@ -621,13 +639,53 @@ const TEMPLATES_RAW = [
       containers: [{ x: 5, y: 8, kind: 'chest' }],
       weaponEligible: false,
     }),
-    biomeWeights: ALL_BIOMES,
+    // Standard arena for foundry/conservatory/catacombs — observatory uses boss_observatory_19.
+    biomeWeights: {
+      foundry: 1, conservatory: 1, catacombs: 1, observatory: 0,
+      mines: 1, roots: 1, tombs: 1,
+    },
     countMin: 0, countMax: 1,
     allowRotate: true, allowFlip: true,
     tags: ['boss', 'arena'],
   },
+  // Observatory Archon arena — 19×19 playable sanctum (PR2 base; PR4 upgrades encounter).
+  {
+    id: 'boss_observatory_19',
+    name: 'Archon Arena',
+    roomType: 'boss',
+    w: 19, h: 19,
+    grid: (() => {
+      const g = rectRoom(19, 19);
+      // corner cover pillars — center clear for boss fight
+      g[3 * 19 + 3] = RT.WALL;
+      g[3 * 19 + 15] = RT.WALL;
+      g[15 * 19 + 3] = RT.WALL;
+      g[15 * 19 + 15] = RT.WALL;
+      g[6 * 19 + 6] = RT.WALL;
+      g[6 * 19 + 12] = RT.WALL;
+      g[12 * 19 + 6] = RT.WALL;
+      g[12 * 19 + 12] = RT.WALL;
+      return g;
+    })(),
+    doors: [
+      { x: 9, y: 0, dir: 'n' },
+      { x: 9, y: 18, dir: 's' },
+      { x: 0, y: 9, dir: 'w' },
+      { x: 18, y: 9, dir: 'e' },
+    ],
+    spots: emptySpots({
+      quest: [{ x: 9, y: 9, tag: 'boss' }],
+      props: [{ x: 4, y: 4 }, { x: 14, y: 4 }, { x: 4, y: 14 }, { x: 14, y: 14 }],
+      containers: [{ x: 9, y: 15, kind: 'chest' }],
+      weaponEligible: false,
+    }),
+    biomeWeights: OBSERVATORY,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: false,
+    tags: ['boss', 'arena', 'observatory'],
+  },
 
-  // ===== mines specials =====
+  // ===== mines / foundry specials =====
   {
     id: 'ammo_depot',
     name: 'Ammo Depot',
@@ -1087,19 +1145,27 @@ export function normalizeTemplate(t) {
       Array.isArray(s) ? [s[0] | 0, s[1] | 0] : [s.x | 0, s.y | 0]
     )),
     biomeWeights: {
-      mines: t.biomeWeights?.mines ?? 1,
-      roots: t.biomeWeights?.roots ?? 1,
-      tombs: t.biomeWeights?.tombs ?? 1,
+      foundry: t.biomeWeights?.foundry ?? t.biomeWeights?.mines ?? 1,
+      conservatory: t.biomeWeights?.conservatory ?? t.biomeWeights?.roots ?? 1,
+      catacombs: t.biomeWeights?.catacombs ?? t.biomeWeights?.tombs ?? 1,
+      observatory: t.biomeWeights?.observatory ?? 0,
+      // Legacy aliases until PR4 save migration.
+      mines: t.biomeWeights?.mines ?? t.biomeWeights?.foundry ?? 1,
+      roots: t.biomeWeights?.roots ?? t.biomeWeights?.conservatory ?? 1,
+      tombs: t.biomeWeights?.tombs ?? t.biomeWeights?.catacombs ?? 1,
     },
     countMin: t.countMin ?? 0,
     countMax: t.countMax ?? 1,
     allowRotate: t.allowRotate !== false,
     allowFlip: t.allowFlip !== false,
     tags: Array.isArray(t.tags) ? t.tags.slice() : [],
+    wing: t.wing || null,
+    landmarkName: t.landmarkName || null,
+    biome: t.biome || null,
   };
 }
 
-export const ROOM_TEMPLATES = TEMPLATES_RAW.map((t) => normalizeTemplate(t));
+export const ROOM_TEMPLATES = [...TEMPLATES_RAW, ...LANDMARK_TEMPLATES_RAW].map((t) => normalizeTemplate(t));
 
 /** Templates with positive weight for the given biome id. */
 export function templatesForBiome(biomeId) {

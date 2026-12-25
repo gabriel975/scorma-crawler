@@ -7,7 +7,7 @@ import { showLobby } from './ui/lobby.js';
 import { showResult } from './ui/result.js';
 import { clearNet } from './net/net.js';
 import { randomSeed } from './systems/rng.js';
-import { BIOMES } from './data/biomes.js';
+import { BIOMES, getBiome } from './data/biomes.js';
 import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
 } from './data/raidModifiers.js';
@@ -54,7 +54,7 @@ export const app = {
     const mods = resolveRaidMods(setup);
     const hasBoss = training ? false : Math.random() < bossChanceWithTier(baseBossChance(biomeId), mods);
     this.startRaid({
-      biome: BIOMES[biomeId],
+      biome: getBiome(biomeId),
       seed,
       hasBoss,
       tier: setup.tier,

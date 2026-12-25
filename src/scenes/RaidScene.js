@@ -68,7 +68,7 @@ export default class RaidScene extends Phaser.Scene {
     this.solo = !this.net;
     const rawBiome = typeof cfg.biome === 'string' ? BIOMES[cfg.biome] : cfg.biome;
     const resolvedId = resolveDeployMapId(rawBiome?.id || (typeof cfg.biome === 'string' ? cfg.biome : null));
-    this.biome = rawBiome?.palette ? rawBiome : (BIOMES[resolvedId] || BIOMES.mines);
+    this.biome = rawBiome?.palette ? rawBiome : (BIOMES[resolvedId] || BIOMES.foundry);
     this.training = !!cfg.training || this.biome.id === 'training';
     this.trainingMonsters = !!cfg.trainingMonsters;
     this.trainingFriendlyFire = !!cfg.trainingFriendlyFire;
@@ -149,6 +149,9 @@ export default class RaidScene extends Phaser.Scene {
     this.hazardLevel = 0;
     this.hazardText = '';
     this.objectiveText = '';
+    this.wingHudText = '';
+    this._lastWingId = null;
+    this._lastLandmarkName = null;
     this.generatorOn = false;
     this.spawnCounter = 0;
     this.pickupCounter = 0;
@@ -432,6 +435,7 @@ export default class RaidScene extends Phaser.Scene {
     this.updateVisibility();
     this.drawBars();
     this.objectiveText = questHudText(this.quest) || '';
+    this.updateWingHud(me);
     this.hud.update(me, this);
     this.syncCrosshair(dt, input);
     this.netTick();
@@ -440,6 +444,37 @@ export default class RaidScene extends Phaser.Scene {
       this.drawMiasma();
     }
     this.cleanupTemp();
+  }
+
+  /** Detect wing / landmark entry for minimap label + subtle banner. */
+  updateWingHud(me) {
+    if (!me || this.training || !this.level?.placedRooms?.length) {
+      this.wingHudText = '';
+      return;
+    }
+    const tx = Math.floor((me.x || 0) / TILE);
+    const ty = Math.floor((me.y || 0) / TILE);
+    let room = null;
+    for (const p of this.level.placedRooms) {
+      if (tx >= p.x && tx < p.x + p.w && ty >= p.y && ty < p.y + p.h) {
+        room = p;
+        break;
+      }
+    }
+    const wingId = room?.wingId || null;
+    const landmark = room?.landmarkName || null;
+    if (wingId && wingId !== this._lastWingId) {
+      this._lastWingId = wingId;
+      const name = room.wingName || ({ outer: 'Outer Wing', inner: 'Inner Wing', sanctum: 'Sanctum' }[wingId] || wingId);
+      this.hud?.message?.(name, 'big');
+    }
+    if (landmark && landmark !== this._lastLandmarkName) {
+      this._lastLandmarkName = landmark;
+      this.hud?.message?.(landmark, '');
+    }
+    if (landmark) this.wingHudText = landmark;
+    else if (wingId) this.wingHudText = room?.wingName || wingId;
+    else this.wingHudText = '';
   }
 
   /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */

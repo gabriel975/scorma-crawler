@@ -137,22 +137,32 @@ function paintRockTop(ctx, i, p, rng, biomeId) {
   ctx.fillStyle = p.wallTop;
   ctx.fillRect(i * TILE, 0, TILE, TILE);
   // Subtle material grain — brick / root / sandstone by biome.
-  if (biomeId === 'mines' || biomeId === 'training') {
+  if (biomeId === 'foundry' || biomeId === 'mines' || biomeId === 'training') {
     ctx.fillStyle = withAlpha(p.wall, '40');
     for (let row = 0; row < 4; row++) {
       const y = 2 + row * 4;
       ctx.fillRect(i * TILE + (row % 2) * 4, y, 7, 1);
       ctx.fillRect(i * TILE + 8 + (row % 2) * 3, y, 6, 1);
     }
-  } else if (biomeId === 'roots') {
+  } else if (biomeId === 'conservatory' || biomeId === 'roots') {
     ctx.fillStyle = withAlpha(p.wallEdge, '55');
     for (let k = 0; k < 5; k++) {
       const x = rng.int(2, 12);
       ctx.fillRect(i * TILE + x, rng.int(1, 12), 1, rng.int(3, 6));
       ctx.fillRect(i * TILE + x + 1, rng.int(2, 10), 1, rng.int(2, 4));
     }
+  } else if (biomeId === 'observatory') {
+    // brass / panel rivets
+    ctx.fillStyle = withAlpha(p.accent || p.wallEdge, '44');
+    for (let k = 0; k < 8; k++) {
+      ctx.fillRect(i * TILE + rng.int(1, 13), rng.int(1, 13), 2, 1);
+    }
+    ctx.fillStyle = withAlpha(p.wallEdge, '55');
+    for (let k = 0; k < 4; k++) {
+      ctx.fillRect(i * TILE + rng.int(2, 12), rng.int(2, 12), 1, 1);
+    }
   } else {
-    // tombs / default: sandstone flecks
+    // catacombs / tombs: stone flecks
     ctx.fillStyle = withAlpha(p.wallEdge, '33');
     for (let k = 0; k < 10; k++) {
       ctx.fillRect(i * TILE + rng.int(0, 14), rng.int(0, 14), rng.int(1, 3), 1);
@@ -190,16 +200,21 @@ function paintWallFace(ctx, i, p, rng, biomeId) {
   ctx.fillStyle = withAlpha(p.wallEdge, '66');
   ctx.fillRect(i * TILE, 5, TILE, 1);
   // Material streaks on the face
-  if (biomeId === 'mines' || biomeId === 'training') {
+  if (biomeId === 'foundry' || biomeId === 'mines' || biomeId === 'training') {
     ctx.fillStyle = withAlpha(p.wallTop, '66');
     for (let row = 0; row < 3; row++) {
       ctx.fillRect(i * TILE + 1, 7 + row * 3, 6, 1);
       ctx.fillRect(i * TILE + 9, 8 + row * 3, 5, 1);
     }
-  } else if (biomeId === 'roots') {
+  } else if (biomeId === 'conservatory' || biomeId === 'roots') {
     ctx.fillStyle = withAlpha(p.accent, '55');
     for (let k = 0; k < 4; k++) {
       ctx.fillRect(i * TILE + rng.int(2, 12), rng.int(6, 13), 1, rng.int(2, 4));
+    }
+  } else if (biomeId === 'observatory') {
+    ctx.fillStyle = withAlpha(p.accent || '#d8b25a', '66');
+    for (let k = 0; k < 5; k++) {
+      ctx.fillRect(i * TILE + rng.int(1, 13), rng.int(6, 13), rng.int(2, 3), 1);
     }
   } else {
     ctx.fillStyle = withAlpha(p.wallTop, '55');
@@ -397,13 +412,16 @@ function bakeTileset(scene, biome) {
   paintLiquidFrame(ctx, TILE_IDX.MIASMA_1, miasma, 1, '#e0c0ff33');
   paintLiquidFrame(ctx, TILE_IDX.MIASMA_2, miasma, 2, '#e0c0ff33');
   paintLiquidFrame(ctx, TILE_IDX.MIASMA_3, miasma, 3, '#e0c0ff33');
-  // PR2 liquid hooks
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, '#3a3428', 0, '#c08a3a33');
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, '#3a3428', 1, '#c08a3a33');
-  paintLiquidFrame(ctx, TILE_IDX.LAVA_0, '#5a1810', 0, '#ff6a2033');
-  paintLiquidFrame(ctx, TILE_IDX.LAVA_1, '#5a1810', 1, '#ff6a2033');
-  paintLiquidFrame(ctx, TILE_IDX.VOID_0, '#12101a', 0, '#6a50c033');
-  paintLiquidFrame(ctx, TILE_IDX.VOID_1, '#12101a', 1, '#6a50c033');
+  // Biome liquid hooks (slag / lava / void) — prefer palette accents.
+  const slag = p.slag || p.miasma || '#c2410c';
+  const lava = p.lava || '#ff4d1a';
+  const voidC = p.void || p.miasma || '#6a3cff';
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, '#3a3428', 0, withAlpha(slag, '33'));
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, '#3a3428', 1, withAlpha(slag, '33'));
+  paintLiquidFrame(ctx, TILE_IDX.LAVA_0, '#5a1810', 0, withAlpha(lava, '33'));
+  paintLiquidFrame(ctx, TILE_IDX.LAVA_1, '#5a1810', 1, withAlpha(lava, '33'));
+  paintLiquidFrame(ctx, TILE_IDX.VOID_0, '#12101a', 0, withAlpha(voidC, '33'));
+  paintLiquidFrame(ctx, TILE_IDX.VOID_1, '#12101a', 1, withAlpha(voidC, '33'));
   // decal motifs (transparent bg)
   paintDecalTile(ctx, TILE_IDX.DECAL_BORDER, 'border', p);
   paintDecalTile(ctx, TILE_IDX.DECAL_CORNER, 'corner', p);
@@ -568,6 +586,28 @@ export function bakeAllTextures(scene) {
       '....................',
       '....................',
     ],
+    rift_sentinel: [
+      '......00000000......',
+      '.....0uuuuuuuu0.....',
+      '....0uuvvvvvvuu0....',
+      '....0uvv1111vvu0....',
+      '....0uvv1pp1vvu0....',
+      '....0uuvvvvvvuu0....',
+      '..0000vvvvvvvv0000..',
+      '.0ttt0vv0mmmm0vv0tt0',
+      '.0t0t0vvmpppmvv0t0t0',
+      '.0ttt0vv0mmmm0vv0tt0',
+      '.0vvv0vvvvvvvv0vvv0.',
+      '.0vpv0vvvuuuuvv0vpv0',
+      '.0vvv0vvvvvvvv0vvv0.',
+      '..000.0vvvvvv0.000..',
+      '......0vvv00vvv0....',
+      '......0pvv0.0vvp0...',
+      '.....0ppvv0.0vvpp0..',
+      '.....0tttt0.0tttt0..',
+      '.....000000.000000..',
+      '....................',
+    ],
   };
   for (const [k, rows] of Object.entries(eliteSprites)) {
     const en = normalize(rows);
@@ -577,6 +617,8 @@ export function bakeAllTextures(scene) {
   bakeSprite(scene, 'e_drill_colossus', S.DRILL_COLOSSUS);
   bakeSprite(scene, 'e_rootmother', S.ROOTMOTHER);
   bakeSprite(scene, 'e_tomb_lich', S.TOMB_LICH);
+  // Observatory Archon placeholder reuses drill colossus silhouette until PR4 art.
+  bakeSprite(scene, 'e_observatory_archon', S.DRILL_COLOSSUS);
 
   // Projectiles
   bakeSprite(scene, 'bullet', S.BULLET);

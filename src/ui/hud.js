@@ -54,8 +54,14 @@ export class Hud {
     this.miniCtx = this.mini.getContext('2d');
     this.mapCanvas = document.createElement('canvas');
     this.modsEl = h('div.hud-mods', { style: { display: 'none' } }, '');
+    this.wingEl = h('div.hud-wing', {
+      style: {
+        display: 'none', color: '#c8c4b8', fontSize: '11px', letterSpacing: '0.5px',
+        textShadow: '1px 1px 0 #000', marginTop: '2px',
+      },
+    }, '');
     this.objEl = h('div.small', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
-    root.appendChild(h('div.hud-tl', this.mini, this.modsEl, this.objEl));
+    root.appendChild(h('div.hud-tl', this.mini, this.modsEl, this.wingEl, this.objEl));
     this.squad = h('div.squad');
     root.appendChild(this.squad);
 
@@ -271,6 +277,16 @@ export class Hud {
     }
     this.hazardEl.textContent = raid.hazardText || '';
     this.objEl.textContent = raid.objectiveText || '';
+    if (this.wingEl) {
+      const label = raid.wingHudText || '';
+      if (label) {
+        this.wingEl.style.display = '';
+        this.wingEl.textContent = label;
+      } else {
+        this.wingEl.style.display = 'none';
+        this.wingEl.textContent = '';
+      }
+    }
 
     this.updateBoss(raid.boss, raid.bossVisible);
 
@@ -378,6 +394,29 @@ export class Hud {
     }
     for (const o of raid.remotePlayers()) if (!o.dead && !o.extracted && (o.team === p.team || raid.revealRivals)) dot(o.x / 16, o.y / 16, TEAM_COLORS[(o.team || 1) - 1], 2 * zoom);
     if (raid.boss && raid.bossVisible) dot(raid.boss.x / 16, raid.boss.y / 16, '#e03b3b', 3 * zoom);
+    // Wing zone labels (big map always; minimap when zoomed/large enough).
+    if (zoom >= 2 || size >= 140) {
+      const wings = lvl.wings?.labels || { outer: 'Outer Wing', inner: 'Inner Wing', sanctum: 'Sanctum' };
+      const bands = lvl.wings?.bands;
+      if (bands) {
+        ctx.save();
+        ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.globalAlpha = zoom >= 2 ? 0.85 : 0.55;
+        for (const [id, label] of Object.entries(wings)) {
+          const b = bands[id];
+          if (!b) continue;
+          const cx = ((b.x0 + b.x1) / 2) * scale;
+          const cy = ((b.y0 + b.y1) / 2) * scale;
+          ctx.fillStyle = '#000';
+          ctx.fillText(label, cx + 1, cy + 1);
+          ctx.fillStyle = id === 'sanctum' ? '#e8c070' : id === 'inner' ? '#a8c8d8' : '#b8b0a0';
+          ctx.fillText(label, cx, cy);
+        }
+        ctx.restore();
+      }
+    }
     const px = p.x / 16;
     const py = p.y / 16;
     ctx.fillStyle = '#fff';

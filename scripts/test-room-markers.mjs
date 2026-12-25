@@ -100,7 +100,8 @@ test('clearMarkersAt also clears exits / quest', () => {
 });
 
 test('propKindsForBiome uses biome propSet', () => {
-  assert.deepEqual(propKindsForBiome('mines'), BIOMES.mines.propSet);
+  assert.deepEqual(propKindsForBiome('foundry'), BIOMES.foundry.propSet);
+  assert.deepEqual(propKindsForBiome('mines'), BIOMES.foundry.propSet); // legacy alias
   assert.ok(propKindsForBiome(null).includes('barrel'));
   assert.ok(propKindsForBiome(null).includes('mushroom'));
 });
@@ -119,12 +120,15 @@ test('tileColorsFromPalette uses biome floors', () => {
 });
 
 test('palette themes match brief', () => {
-  // Mines cool gray
-  assert.match(BIOMES.mines.palette.floor[0], /^#[45]/i);
-  // Roots greenish
-  assert.ok(BIOMES.roots.palette.floor[0].toLowerCase().includes('3') || BIOMES.roots.palette.floor[0].startsWith('#3'));
-  // Tombs sand/tan — warm mid tones
-  assert.match(BIOMES.tombs.palette.floor[0], /^#[89a]/i);
+  // Foundry / legacy mines — dark industrial
+  assert.match(BIOMES.foundry.palette.floor[0], /^#[23]/i);
+  assert.equal(BIOMES.mines.palette.accent, BIOMES.foundry.palette.accent);
+  // Conservatory / legacy roots — greenish
+  assert.match(BIOMES.conservatory.palette.floor[0], /^#[23]/i);
+  assert.ok(BIOMES.conservatory.palette.floorDetail.toLowerCase().includes('a') || BIOMES.conservatory.palette.accent.startsWith('#7'));
+  // Catacombs / legacy tombs — purple-stone
+  assert.match(BIOMES.catacombs.palette.floor[0], /^#[23]/i);
+  assert.match(BIOMES.catacombs.palette.accent, /^#c/i);
 });
 
 console.log(`\n${passed} tests passed`);

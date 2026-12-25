@@ -35,8 +35,21 @@ export const KIT_TYPES = {
 
 export const CROWBAR_ID = 'melee_crowbar';
 export const NAKED_BAG_SLOTS = 10;
-export const MAP_NAMES = { mines: 'Collapsing Mines', roots: 'Overgrown Roots', tombs: 'Ancient Tombs' };
+export const MAP_NAMES = {
+  foundry: 'Sunken Foundry',
+  conservatory: 'Blighted Conservatory',
+  catacombs: 'Obsidian Catacombs',
+  observatory: 'Shattered Observatory',
+  mines: 'Sunken Foundry',
+  roots: 'Blighted Conservatory',
+  tombs: 'Obsidian Catacombs',
+  training: 'Training Ground',
+};
 export const MAP_BOSS_KEYS = {
+  foundry: 'Drill Colossus Key',
+  conservatory: 'Rootmother Key',
+  catacombs: 'Tomb Lich Key',
+  observatory: 'Archon Key',
   mines: 'Drill Colossus Key',
   roots: 'Rootmother Key',
   tombs: 'Tomb Lich Key',

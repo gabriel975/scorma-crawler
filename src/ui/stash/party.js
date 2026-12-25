@@ -279,7 +279,7 @@ export function applyParty(proto) {
     return {
       code: net.code,
       hostName: save.data.name || net.name || 'Crawler',
-      map: this.biome || 'mines',
+      map: this.biome || 'foundry',
       players: Math.max(1, net.roster?.length || 1),
       locked: !!(net.locked || this.partyStarted),
     };

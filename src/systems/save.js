@@ -83,7 +83,7 @@ function defaults() {
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
     settings: { sound: true, shake: true },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
-    selectedMap: 'mines',
+    selectedMap: 'foundry',
     selectedTier: 'standard',
     selectedMutators: [],
     traderDay: -1,
@@ -121,7 +121,7 @@ export function sanitizeItem(raw) {
   const item = { ...raw, id, qty: Math.max(1, raw.qty | 0) };
   if (id === 'kit_basic') item.id = 'kit_basic';
   if (def.type === 'key') {
-    if (id === 'key_boss' && !item.map) item.map = raw.map || 'mines';
+    if (id === 'key_boss' && !item.map) item.map = raw.map || 'foundry';
     if (id === 'key_master') item.uses = Math.max(0, item.uses != null ? item.uses : 3);
   }
   if (def.type === 'gun') {

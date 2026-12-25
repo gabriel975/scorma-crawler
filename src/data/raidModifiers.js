@@ -20,7 +20,10 @@ export const MUTATORS = [
   { id: 'volatile', name: 'Volatile', bonus: 0.12, desc: 'Non-boss enemies explode on death, hurting nearby crawlers.' },
 ];
 
-export const BASE_BOSS_CHANCE = { mines: 0.30, roots: 0.35, tombs: 0.40 };
+export const BASE_BOSS_CHANCE = {
+  foundry: 0.30, conservatory: 0.35, catacombs: 0.40, observatory: 0.50,
+  mines: 0.30, roots: 0.35, tombs: 0.40,
+};
 export const MAX_TOTAL_REWARD_MUL = 2.0;
 export const MAX_SCORE_BONUS = 0.5;
 
