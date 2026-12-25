@@ -26,6 +26,7 @@ const STYLE = {
   breach: { border: TILE_IDX.DECAL_HAZARD, corner: TILE_IDX.DECAL_HAZARD, motif: TILE_IDX.DECAL_HAZARD, fillEvery: 3 },
   waypoint: { border: TILE_IDX.DECAL_BORDER, corner: TILE_IDX.DECAL_CORNER, motif: TILE_IDX.DECAL_MOTIF_A, fillEvery: 0 },
   hatch: { border: TILE_IDX.DECAL_BORDER, corner: TILE_IDX.DECAL_CORNER, motif: TILE_IDX.DECAL_MOTIF_B, fillEvery: 0 },
+  landmark: { border: TILE_IDX.DECAL_GOLD, corner: TILE_IDX.DECAL_CORNER, motif: TILE_IDX.DECAL_RING, fillEvery: 4 },
   normal: { border: TILE_IDX.DECAL_BORDER, corner: TILE_IDX.DECAL_CORNER, motif: TILE_IDX.DECAL_MOTIF_A, fillEvery: 0 },
 };
 
@@ -39,9 +40,13 @@ export function decalStyleForRoom(type) {
   // Keyed / landmark fallbacks
   if (/armory|forge|boiler/i.test(type)) return STYLE.armory;
   if (/shrine|reliquary|crypt|altar/i.test(type)) return STYLE.arcane_shrine;
-  if (/grotto|nest|root|overgrown/i.test(type)) return STYLE.glowshroom_grotto;
+  if (/grotto|nest|root|overgrown|spore|planter|irrigation|atrium|blight/i.test(type)) return STYLE.glowshroom_grotto;
+  if (/vault|gantry|conveyor|boiler|loading|automaton|slag/i.test(type)) return STYLE.armory;
+  if (/orrery|star|archive|lens|arrival|archon/i.test(type)) return STYLE.arcane_shrine;
+  if (/ossuary|pilgrim|throne|lava|cult|runic/i.test(type)) return STYLE.reliquary;
   if (/vault/i.test(type)) return STYLE.vault;
   if (/boss|arena/i.test(type)) return STYLE.boss;
+  if (/landmark/i.test(type)) return STYLE.landmark;
   return STYLE.normal;
 }
 

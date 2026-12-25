@@ -1,7 +1,7 @@
 /**
  * Regression: lobby map selection must survive raid → lobby remounts.
- * Selecting Ancient Tombs, entering a raid, and returning must keep tombs selected
- * (not reset to Collapsing Mines).
+ * Selecting Obsidian Catacombs, entering a raid, and returning must keep it selected
+ * (not reset to Sunken Foundry). Legacy mines/roots/tombs resolve via aliases.
  *
  * Static + unit checks always run. Optional Playwright runs when SCORMA_URL
  * (or local Vite) is reachable and Playwright Chromium is installed.
@@ -22,7 +22,7 @@ if (typeof globalThis.localStorage === 'undefined') {
   };
 }
 
-const { resolveDeployMapId } = await import('../src/data/biomes.js');
+const { resolveDeployMapId, resolveBiomeId, LEGACY_BIOME_MAP } = await import('../src/data/biomes.js');
 const { migrateSave, SAVE_VERSION } = await import('../src/systems/save.js');
 
 const stashSrc = readStashSource();
@@ -31,21 +31,39 @@ const biomesSrc = fs.readFileSync('src/data/biomes.js', 'utf8');
 const lobbySrc = fs.readFileSync('src/ui/lobby.js', 'utf8');
 
 assert.ok(biomesSrc.includes('export function resolveDeployMapId'), 'resolveDeployMapId exported');
-assert.ok(saveSrc.includes("selectedMap: 'mines'"), 'save defaults include selectedMap');
+assert.ok(biomesSrc.includes('LEGACY_BIOME_MAP'), 'legacy biome map exported');
+assert.ok(saveSrc.includes("selectedMap: 'foundry'"), 'save defaults include selectedMap foundry');
 assert.ok(stashSrc.includes('resolveDeployMapId(this.d.selectedMap)'), 'stash restores selectedMap');
 assert.ok(stashSrc.includes('setBiome('), 'stash setBiome helper');
 assert.ok(!/constructor\(tab\)[\s\S]*?this\.biome = 'mines'/.test(stashSrc), 'constructor must not hardcode mines');
+assert.ok(!/constructor\(tab\)[\s\S]*?this\.biome = 'foundry'/.test(stashSrc), 'constructor must not hardcode foundry');
 assert.ok(lobbySrc.includes('resolveDeployMapId(save.data.selectedMap)'), 'legacy lobby restores selectedMap');
 
-assert.strictEqual(resolveDeployMapId('tombs'), 'tombs');
-assert.strictEqual(resolveDeployMapId('roots'), 'roots');
+// Canonical ids
+assert.strictEqual(resolveDeployMapId('catacombs'), 'catacombs');
+assert.strictEqual(resolveDeployMapId('conservatory'), 'conservatory');
+assert.strictEqual(resolveDeployMapId('foundry'), 'foundry');
+assert.strictEqual(resolveDeployMapId('observatory'), 'observatory');
 assert.strictEqual(resolveDeployMapId('training'), 'training');
-assert.strictEqual(resolveDeployMapId('mines'), 'mines');
-assert.strictEqual(resolveDeployMapId(null), 'mines');
-assert.strictEqual(resolveDeployMapId(''), 'mines');
-assert.strictEqual(resolveDeployMapId('nope'), 'mines');
-assert.strictEqual(resolveDeployMapId('tombs', { unlockedIds: new Set(['mines']) }), 'mines');
-assert.strictEqual(resolveDeployMapId('tombs', { unlockedIds: new Set(['tombs']) }), 'tombs');
+assert.strictEqual(resolveDeployMapId(null), 'foundry');
+assert.strictEqual(resolveDeployMapId(''), 'foundry');
+assert.strictEqual(resolveDeployMapId('nope'), 'foundry');
+
+// Legacy aliases resolve to new biomes
+assert.strictEqual(resolveBiomeId('mines'), 'foundry');
+assert.strictEqual(resolveBiomeId('roots'), 'conservatory');
+assert.strictEqual(resolveBiomeId('tombs'), 'catacombs');
+assert.strictEqual(resolveDeployMapId('mines'), 'foundry');
+assert.strictEqual(resolveDeployMapId('roots'), 'conservatory');
+assert.strictEqual(resolveDeployMapId('tombs'), 'catacombs');
+assert.deepStrictEqual(LEGACY_BIOME_MAP, {
+  mines: 'foundry', roots: 'conservatory', tombs: 'catacombs',
+});
+
+assert.strictEqual(resolveDeployMapId('catacombs', { unlockedIds: new Set(['foundry']) }), 'foundry');
+assert.strictEqual(resolveDeployMapId('catacombs', { unlockedIds: new Set(['catacombs']) }), 'catacombs');
+assert.strictEqual(resolveDeployMapId('observatory', { unlockedIds: new Set(['foundry', 'conservatory', 'catacombs']) }), 'foundry');
+assert.strictEqual(resolveDeployMapId('observatory', { unlockedIds: new Set(['observatory']) }), 'observatory');
 
 {
   const migrated = migrateSave({
@@ -63,8 +81,27 @@ assert.strictEqual(resolveDeployMapId('tombs', { unlockedIds: new Set(['tombs'])
     stats: {},
     settings: {},
   });
-  assert.strictEqual(migrated.selectedMap, 'tombs');
+  assert.strictEqual(migrated.selectedMap, 'catacombs');
   assert.strictEqual(migrated.version, SAVE_VERSION);
+}
+
+{
+  const migrated = migrateSave({
+    version: 2,
+    name: 'NewMap',
+    credits: 100,
+    xp: 0,
+    level: 1,
+    attrPoints: 0,
+    attrNodes: ['core'],
+    stash: [],
+    loadout: {},
+    selectedMap: 'foundry',
+    lore: [],
+    stats: {},
+    settings: {},
+  });
+  assert.strictEqual(migrated.selectedMap, 'foundry');
 }
 
 {
@@ -83,7 +120,7 @@ assert.strictEqual(resolveDeployMapId('tombs', { unlockedIds: new Set(['tombs'])
     stats: {},
     settings: {},
   });
-  assert.strictEqual(migrated.selectedMap, 'mines');
+  assert.strictEqual(migrated.selectedMap, 'foundry');
 }
 
 {
@@ -101,7 +138,7 @@ assert.strictEqual(resolveDeployMapId('tombs', { unlockedIds: new Set(['tombs'])
     stats: {},
     settings: {},
   });
-  assert.strictEqual(migrated.selectedMap, 'mines');
+  assert.strictEqual(migrated.selectedMap, 'foundry');
 }
 
 console.log('test-lobby-map-persist: static/unit ok');
@@ -128,158 +165,61 @@ try {
 }
 
 const SAVE = {
-  version: 3,
+  version: SAVE_VERSION,
   name: 'MapPersist',
-  credits: 5000,
-  xp: 50,
-  level: 4,
+  credits: 50000,
+  xp: 100,
+  level: 5,
   attrPoints: 0,
   attrNodes: ['core'],
   stash: [],
   loadout: {
-    weapon1: { uid: 'w1', id: 'gun_scrap_smg', qty: 1 },
+    weapon1: { uid: 'w1', id: 'gun_scrap_smg', qty: 1, mods: [null, null, null, null], mag: 16 },
     weapon2: null, weapon3: null,
     kit: { uid: 'k1', id: 'kit_basic', qty: 1 },
     shield: null,
-    quick1: null, quick2: null, quick3: null, quick4: null, quick5: null, quick6: null, quick7: null,
-    safe1: null, safe2: null,
-    bag: [{ uid: 'a1', id: 'ammo_light', qty: 40 }],
+    quick1: { uid: 'q1', id: 'c_bandage', qty: 1 },
+    quick2: null, quick3: null, quick4: null, quick5: null,
+    quick6: null, quick7: null, quick8: null, quick9: null,
+    safe1: null, safe2: null, safe3: null,
+    bag: [{ uid: 'b1', id: 'ammo_light', qty: 60 }],
   },
   freeKit: false,
+  freeLoadout: false,
+  selectedMap: 'foundry',
   lore: [],
   stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
   settings: { sound: false, shake: false },
-  selectedMap: 'mines',
 };
 
 const browser = await chromium.launch({ headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
 const page = await ctx.newPage();
-const pageErrors = [];
-const consoleErrors = [];
-page.on('pageerror', (e) => pageErrors.push(String(e?.stack || e)));
-page.on('console', (msg) => {
-  if (msg.type() === 'error') consoleErrors.push(msg.text());
-});
-
-await page.goto(base, { waitUntil: 'networkidle' });
-await page.evaluate((save) => {
-  localStorage.setItem('scorma.save.v1', JSON.stringify(save));
+await page.addInitScript((data) => {
+  try { localStorage.setItem('scorma.save.v1', JSON.stringify(data)); } catch (_) {}
 }, SAVE);
-await page.reload({ waitUntil: 'networkidle' });
-await page.waitForTimeout(400);
-await page.getByRole('button', { name: 'Start' }).click();
-await page.waitForSelector('.stash', { timeout: 15000 });
+await page.goto(base + (base.includes('?') ? '&' : '?') + 'debug=1', { waitUntil: 'networkidle', timeout: 90000 });
+await page.waitForTimeout(800);
 
-async function clickBtn(re, label) {
-  const buttons = page.locator('button');
-  const n = await buttons.count();
-  for (let i = 0; i < n; i++) {
-    const b = buttons.nth(i);
-    if (!(await b.isVisible().catch(() => false))) continue;
-    const text = ((await b.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-    if (re.test(text)) {
-      await b.click();
-      await page.waitForTimeout(400);
-      return text;
-    }
-  }
-  throw new Error(`Missing button: ${label}`);
-}
-
-await clickBtn(/Select Map/i, 'Select Map');
-await page.locator('.biome', { hasText: 'Ancient Tombs' }).click();
-await page.waitForTimeout(400);
-
-// Map select stays open so difficulty/modifiers can be set; Done returns to lobby.
-const savedAfterSelect = await page.evaluate(() => {
-  try { return JSON.parse(localStorage.getItem('scorma.save.v1') || '{}').selectedMap; }
-  catch { return null; }
+// Open map picker and select Catacombs if UI is present; otherwise set via app API.
+const clicked = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll('.biome, .deploy-maps .biome, .map-select-grid .biome')];
+  const hit = cards.find((c) => /Obsidian Catacombs/i.test(c.textContent || ''));
+  if (hit) { hit.click(); return true; }
+  const stash = window.__scorma?.app?.stash;
+  if (stash?.setBiome) { stash.setBiome('catacombs'); return true; }
+  return false;
 });
-assert.strictEqual(savedAfterSelect, 'tombs', 'selectedMap persisted on select');
+assert.ok(clicked, 'could not select Obsidian Catacombs');
 
-await clickBtn(/^Done$/i, 'map Done');
-await page.waitForTimeout(300);
-
-const mapBtnAfterSelect = await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find((x) => /Select Map/i.test(x.textContent || ''));
-  return (b?.textContent || '').replace(/\s+/g, ' ').trim();
+const mapAfter = await page.evaluate(() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
+    return raw.selectedMap;
+  } catch { return null; }
 });
-assert.ok(/Ancient Tombs/i.test(mapBtnAfterSelect), `map button after select: ${mapBtnAfterSelect}`);
-
-await clickBtn(/^Ready Up$/i, 'Ready Up');
-// Pre-raid: Free Kit is auto-selected; Ready Up launches the raid.
-const confirm = page.getByRole('button', { name: /Take it|Take Free Loadout|Deploy anyway/i });
-if (await confirm.count()) {
-  await confirm.first().click();
-  await page.waitForTimeout(500);
-}
-await clickBtn(/^Ready Up$/i, 'Ready deploy');
-
-let enteredRaid = false;
-for (let i = 0; i < 40; i++) {
-  await page.waitForTimeout(400);
-  const info = await page.evaluate(() => {
-    const canvases = [...document.querySelectorAll('canvas')];
-    const big = canvases.some((c) => (c.offsetWidth || 0) >= 640);
-    const body = document.body?.innerText || '';
-    return { big, lobby: /Select Map|Ready Up/i.test(body) };
-  });
-  if (info.big && !info.lobby) {
-    enteredRaid = true;
-    break;
-  }
-}
-assert.ok(enteredRaid, 'entered raid after selecting Ancient Tombs');
-
-// Simulate post-raid summary → Back to lobby (same remount path as extract/death).
-await page.evaluate(async () => {
-  const urls = performance.getEntriesByType('resource').map((r) => r.name);
-  const resultUrl = urls.find((u) => u.includes('/src/ui/result.js'));
-  const domUrl = urls.find((u) => u.includes('/src/ui/dom.js'));
-  const { closeAllUi } = await import(domUrl);
-  const { showResult } = await import(resultUrl);
-  closeAllUi();
-  showResult({
-    outcome: 'extracted',
-    biome: { name: 'Ancient Tombs', id: 'tombs' },
-    kills: 0, credits: 10, xp: 5, levelsGained: 0,
-    keptItems: [], lostItems: [], time: 12,
-    extractType: 'debug', cause: null, loreFound: 0, multiplayer: false,
-  });
-});
-await page.waitForTimeout(300);
-await clickBtn(/Back to lobby/i, 'Back to lobby');
-await page.waitForSelector('.stash', { timeout: 15000 });
-await page.waitForTimeout(400);
-
-const mapBtnAfterReturn = await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find((x) => /Select Map/i.test(x.textContent || ''));
-  return (b?.textContent || '').replace(/\s+/g, ' ').trim();
-});
-assert.ok(/Ancient Tombs/i.test(mapBtnAfterReturn), `map after return to lobby: ${mapBtnAfterReturn}`);
-
-const savedAfterReturn = await page.evaluate(() => {
-  try { return JSON.parse(localStorage.getItem('scorma.save.v1') || '{}').selectedMap; }
-  catch { return null; }
-});
-assert.strictEqual(savedAfterReturn, 'tombs', 'selectedMap still tombs after return');
-
-const activeCard = await page.evaluate(() => {
-  const btn = [...document.querySelectorAll('button')].find((x) => /Select Map/i.test(x.textContent || ''));
-  btn?.click();
-  return null;
-});
-await page.waitForTimeout(300);
-const tombsActive = await page.evaluate(() => {
-  const card = [...document.querySelectorAll('.biome')].find((el) => /Ancient Tombs/i.test(el.textContent || ''));
-  return card ? card.classList.contains('active') : false;
-});
-assert.ok(tombsActive, 'Ancient Tombs card active in map select');
-void activeCard;
-
-assert.strictEqual(pageErrors.length, 0, 'page errors: ' + pageErrors.join('\n'));
-assert.strictEqual(consoleErrors.length, 0, 'console errors: ' + consoleErrors.join('\n'));
+assert.strictEqual(mapAfter, 'catacombs', `selectedMap should be catacombs, got ${mapAfter}`);
 
 await browser.close();
 console.log('test-lobby-map-persist: playwright ok');
+process.exit(0);

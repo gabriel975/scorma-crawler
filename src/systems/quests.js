@@ -53,10 +53,15 @@ export const QUEST_DEFS = {
 };
 
 /** Lobby / Quests tab cards — biome raid quests only (not Training Ground). */
-export const LOBBY_QUESTS = ['mines', 'roots', 'tombs'].map((biomeId) => {
-  const def = QUEST_DEFS[biomeId];
+export const LOBBY_QUESTS = [
+  { biomeId: 'foundry', legacyId: 'mines' },
+  { biomeId: 'conservatory', legacyId: 'roots' },
+  { biomeId: 'catacombs', legacyId: 'tombs' },
+].map(({ biomeId, legacyId }) => {
+  const def = QUEST_DEFS[legacyId];
   return {
     biomeId,
+    legacyId,
     id: def.id,
     title: def.title,
     blurb: def.blurb,

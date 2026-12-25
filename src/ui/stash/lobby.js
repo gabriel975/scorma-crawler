@@ -37,7 +37,10 @@ import {
   edgeEndpoints, respecCreditCost,
 } from '../skillTreeLogic.js';
 import { LORE } from '../../data/lore.js';
-import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../../data/biomes.js';
+import {
+  BIOMES, DEPLOY_MAPS, resolveDeployMapId, isDeployMapUnlocked,
+} from '../../data/biomes.js';
+import { DEBUG } from '../../config.js';
 import { TIER_NAMES, TIERS, TIER_INDEX, OPEN_ROOMS_ENABLED } from '../../config.js';
 import { iconUrl, spriteUrl } from '../../gen/textures.js';
 import { PLAYER } from '../../gen/sprites.js';
@@ -412,10 +415,16 @@ export function applyLobby(proto) {
     };
     const cards = h('div.map-select-grid');
     for (const m of DEPLOY_MAPS) {
+      const locked = m.id === 'observatory' && !isDeployMapUnlocked(m.id, this.d?.raidTiers, { debug: DEBUG });
       cards.appendChild(h('div.biome', {
-        cls: this.biome === m.id ? 'active' : '',
+        cls: [this.biome === m.id ? 'active' : '', locked ? 'locked' : ''].filter(Boolean).join(' '),
         onClick: () => {
           if (net && !net.isHost) return;
+          if (locked) {
+            toast('Clear Catacombs Standard to unlock the Shattered Observatory (or use ?debug=1)');
+            // Still allow in DEBUG / testing paths via setBiome unlocked set.
+            if (!DEBUG) return;
+          }
           this.setBiome(m.id);
           sfx.play('ui');
           if (net?.isHost) {
@@ -427,7 +436,7 @@ export function applyLobby(proto) {
           // Selecting a map keeps the screen open; the sidebar shows its difficulty & modifiers.
           this.render();
         },
-      }, h('div.bn', m.name), h('div.bd', m.blurb)));
+      }, h('div.bn', locked ? `${m.name} (Locked)` : m.name), h('div.bd', locked ? 'Unlock by clearing Catacombs Standard.' : m.blurb)));
     }
     wrap.appendChild(cards);
     if (this.biome === 'training') {
@@ -640,16 +649,21 @@ export function applyLobby(proto) {
     const hostControls = !party || net?.isHost;
     const cards = h('div.deploy-maps');
     for (const m of DEPLOY_MAPS) {
+      const locked = m.id === 'observatory' && !isDeployMapUnlocked(m.id, this.d?.raidTiers, { debug: DEBUG });
       const card = h('div.biome', {
-        cls: this.biome === m.id ? 'active' : '',
+        cls: [this.biome === m.id ? 'active' : '', locked ? 'locked' : ''].filter(Boolean).join(' '),
         onClick: () => {
           if (party && !net?.isHost) return;
+          if (locked && !DEBUG) {
+            toast('Clear Catacombs Standard to unlock the Shattered Observatory');
+            return;
+          }
           this.setBiome(m.id);
           sfx.play('ui');
           if (party && net?.isHost) net.broadcast({ t: 'biome', biome: this.biome });
           this.render();
         },
-      }, h('div.bn', m.name), h('div.bd', m.blurb));
+      }, h('div.bn', locked ? `${m.name} (Locked)` : m.name), h('div.bd', locked ? 'Unlock by clearing Catacombs Standard.' : m.blurb));
       cards.appendChild(card);
     }
     col.appendChild(cards);

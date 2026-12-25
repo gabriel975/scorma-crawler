@@ -12,7 +12,7 @@ import {
 } from '../src/gen/rooms.js';
 import { BIOMES } from '../src/data/biomes.js';
 
-const BIOME_IDS = ['mines', 'roots', 'tombs'];
+const BIOME_IDS = ['foundry', 'conservatory', 'catacombs', 'observatory'];
 const SEEDS_PER_BIOME = 40;
 
 let checked = 0;

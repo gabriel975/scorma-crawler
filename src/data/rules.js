@@ -111,7 +111,10 @@ export const RULES_DEFAULTS = {
     darkEndAt: 600,
   },
   hazard: {
-    startByBiome: { mines: 300, roots: 270, tombs: 210 },
+    startByBiome: {
+      foundry: 300, conservatory: 270, catacombs: 210, observatory: 180,
+      mines: 300, roots: 270, tombs: 210,
+    },
     levelInterval: 25,
     miasmaTilesPerLevel: 3,
     miasmaTick: 0.5,

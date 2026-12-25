@@ -568,11 +568,13 @@ export class Enemy {
       foreman_mech: 'laser',
       sporeweaver: 'iceshard',
       dread_knight: 'voidbolt',
+      rift_sentinel: 'voidbolt',
       cult_gunner: 'bullet',
       cult_caster: 'voidbolt',
       tomb_lich: 'voidbolt',
       drill_colossus: 'laser',
       rootmother: 'iceshard',
+      observatory_archon: 'voidbolt',
     }[this.type] || 'bullet';
     const dmg = (opts.dmg || this.dmg || def.dmg) * s.dmgScale;
     s.spawnEnemyProjectile({

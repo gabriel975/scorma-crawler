@@ -21,7 +21,10 @@ const TIER_CURVES = {
   boss: [0, 0, 20, 45, 30, 5],
 };
 
-const MAP_QUALITY = { mines: 0, roots: 0.12, tombs: 0.25 };
+const MAP_QUALITY = {
+  foundry: 0, conservatory: 0.12, catacombs: 0.25, observatory: 0.4,
+  mines: 0, roots: 0.12, tombs: 0.25,
+};
 
 const byType = {};
 function pool(type) {
@@ -235,6 +238,10 @@ const MAT_LEGENDARY = ['mat_titan', 'mat_relic'];
 
 function materialItem(rng, biome, quality = 0, mul = 1) {
   const bias = {
+    foundry: { mat_scrap: 18, mat_circuit: 10, mat_scrap_parts: 12, mat_volatile_oil: 8 },
+    conservatory: { mat_fiber: 18, mat_bone: 10, mat_kevlar: 6, quest_heart_seed: quality >= 1 ? 4 : 2 },
+    catacombs: { mat_bone: 16, mat_arcane_dust: 12, mat_rune_stone: 8, mat_crystal: 6 },
+    observatory: { mat_alloy: 14, mat_circuit: 12, mat_void: 8, mat_crystal: 8 },
     mines: { mat_scrap: 18, mat_circuit: 10, mat_scrap_parts: 12, mat_volatile_oil: 8 },
     roots: { mat_fiber: 18, mat_bone: 10, mat_kevlar: 6, quest_heart_seed: quality >= 1 ? 4 : 2 },
     tombs: { mat_bone: 16, mat_arcane_dust: 12, mat_rune_stone: 8, mat_crystal: 6 },
@@ -533,7 +540,7 @@ export function rollEnemyDrop(rng, type, {
 
 export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null } = {}) {
   const items = [];
-  const key = safeMake('key_boss', 1, { map: biome?.id || 'mines' }) || safeMake('key_vault', 1, { map: biome?.id || 'mines' });
+  const key = safeMake('key_boss', 1, { map: biome?.id || 'foundry' }) || safeMake('key_vault', 1, { map: biome?.id || 'foundry' });
   if (key) items.push(key);
   const g1 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });
   const g2 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });

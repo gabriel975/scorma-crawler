@@ -141,6 +141,14 @@ export const ENEMIES = {
     codex: 'Elite undead. Soaks bullets and lunges with a wide cleave. Fire and nature melt it.',
     drops: ['mat_bone', 'mat_alloy', 'mat_void'],
   },
+  rift_sentinel: {
+    name: 'Rift Sentinel', family: 'machines', hp: 300, speed: 48, dmg: 20, size: 22, xp: 120, def: 80,
+    see: 200, fov: 140, hear: 0.8, atk: 'ranged', atkRange: 190, atkRate: 0.85, projSpeed: 240,
+    element: 'void', burst: 2, knockResist: 0.7, elite: true,
+    desc: 'Brass-and-void automaton that fires void lances through fractured space.',
+    codex: 'Elite machine. Heavy armor; void lances track briefly. Lightning shorts its core.',
+    drops: ['mat_alloy', 'mat_circuit', 'mat_void'],
+  },
   // Stationary practice target for the Training Ground (no XP / drops).
   target_dummy: {
     name: 'Target Dummy', family: 'machines', hp: 500, speed: 0, dmg: 0, size: 16, xp: 0,
@@ -153,6 +161,11 @@ export const ENEMIES = {
 };
 
 export const BIOME_ELITES = {
+  foundry: ['foreman_mech'],
+  conservatory: ['sporeweaver'],
+  catacombs: ['dread_knight'],
+  observatory: ['rift_sentinel'],
+  // Legacy aliases until PR4.
   mines: ['foreman_mech'],
   roots: ['sporeweaver'],
   tombs: ['dread_knight'],
@@ -162,28 +175,45 @@ export const BOSSES = {
   drill_colossus: {
     name: 'Drill Colossus', family: 'machines', hp: 1400, speed: 55, dmg: 34, size: 44, xp: 600, def: 120, knockResist: 1,
     see: 260, fov: 360, hear: 2, atk: 'boss', atkRange: 40,
-    desc: 'The mine\'s last excavator, still digging for something that was never ore.',
+    desc: 'The Foundry\'s last excavator, still digging for something that was never ore.',
     codex: 'Charges in straight lines and launches scrap drones. Weak to lightning; shoot the glowing core between charges.',
     phases: ['charge', 'drones', 'spin'],
+    flavor: 'foundry_excavator',
   },
   rootmother: {
     name: 'Rootmother', family: 'beasts', hp: 1200, speed: 45, dmg: 28, size: 44, xp: 600, def: 15, knockResist: 1,
     weak: { fire: 2.0 },
     see: 240, fov: 360, hear: 2, atk: 'boss', atkRange: 44,
-    desc: 'The Roots have a heart and it is hungry.',
+    desc: 'The Conservatory has a Blight Heart and it is hungry.',
     codex: 'Erupts roots under you and calls hounds. Burn her: fire does double. Keep moving when the ground trembles.',
     phases: ['roots', 'hounds', 'slam'],
+    flavor: 'blight_heart',
   },
   tomb_lich: {
     name: 'Tomb Lich', family: 'undead', hp: 1100, speed: 40, dmg: 30, size: 32, xp: 600, def: 90, bulletSoak: 0.5, knockResist: 1,
     see: 280, fov: 360, hear: 2, atk: 'boss', atkRange: 220,
-    desc: 'Crowned in bone, patient as dust.',
+    desc: 'Obsidian-crowned, patient as dust.',
     codex: 'Teleports, hurls void volleys and raises the dead. Fire and nature burn through it; bullets do half.',
     phases: ['volley', 'raise', 'blink'],
+    flavor: 'obsidian_lich',
+  },
+  // PR2 placeholder — PR4 upgrades into the full 3-phase Aethelgard encounter.
+  observatory_archon: {
+    name: 'Observatory Archon', family: 'machines', hp: 2000, speed: 50, dmg: 36, size: 48, xp: 800, def: 100, knockResist: 1,
+    see: 280, fov: 360, hear: 2, atk: 'boss', atkRange: 48,
+    desc: 'A brass colossus wreathed in broken starlight. The lens still turns.',
+    codex: 'Placeholder Archon. Charges, fires void lances, and summons rift drones. Lightning bites deepest.',
+    phases: ['charge', 'drones', 'spin'],
+    dropsBossKey: true,
   },
 };
 
-export const BOSS_MINIONS = { drill_colossus: 'drone', rootmother: 'hound', tomb_lich: 'zombie' };
+export const BOSS_MINIONS = {
+  drill_colossus: 'drone',
+  rootmother: 'hound',
+  tomb_lich: 'zombie',
+  observatory_archon: 'drone',
+};
 
 export function enemyDef(type) {
   return ENEMIES[type] || BOSSES[type];

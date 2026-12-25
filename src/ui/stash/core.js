@@ -37,7 +37,10 @@ import {
   edgeEndpoints, respecCreditCost,
 } from '../skillTreeLogic.js';
 import { LORE } from '../../data/lore.js';
-import { BIOMES, DEPLOY_MAPS, resolveDeployMapId } from '../../data/biomes.js';
+import {
+  BIOMES, DEPLOY_MAPS, resolveDeployMapId, unlockedDeployMapIds,
+} from '../../data/biomes.js';
+import { DEBUG } from '../../config.js';
 import { TIER_NAMES, TIERS, TIER_INDEX, OPEN_ROOMS_ENABLED } from '../../config.js';
 import { iconUrl, spriteUrl } from '../../gen/textures.js';
 import { PLAYER } from '../../gen/sprites.js';
@@ -133,7 +136,9 @@ export function applyCore(proto) {
   },
 
   setBiome(id, { persist = true } = {}) {
-    const next = resolveDeployMapId(id);
+    const unlocked = unlockedDeployMapIds(this.d?.raidTiers, { debug: DEBUG });
+    // Keep testing/dev easy: DEBUG unlocks all; otherwise resolveDeployMapId gates observatory.
+    const next = resolveDeployMapId(id, { unlockedIds: unlocked });
     this.biome = next;
     if (!liveNet?.connected || liveNet.isHost) this.syncRaidTierForBiome();
     if (persist) {

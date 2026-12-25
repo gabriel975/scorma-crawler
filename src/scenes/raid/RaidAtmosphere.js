@@ -194,44 +194,62 @@ export function updateGlowSprites(sprites, time) {
  * @param {object} biome
  */
 function hazeColor(biome) {
-  const id = biome?.id || 'mines';
-  if (id === 'roots') return { color: 0x1a2a18, alpha: 0.28 };
-  if (id === 'tombs') return { color: 0x2a2218, alpha: 0.26 };
-  if (id === 'training') return { color: 0x14161a, alpha: 0.18 };
-  return { color: 0x12151a, alpha: 0.22 };
+  const id = biome?.id || 'foundry';
+  if (id === 'conservatory' || id === 'roots') return { color: 0x1a2a18, alpha: 0.28 };
+  if (id === 'catacombs' || id === 'tombs') return { color: 0x1a1020, alpha: 0.28 };
+  if (id === 'observatory') return { color: 0x0a0c18, alpha: 0.3 };
+  if (id === 'training') return { color: 0x14100e, alpha: 0.18 };
+  // foundry / mines
+  return { color: 0x1a100c, alpha: 0.24 };
 }
 
 /**
  * @param {object} biome
  */
 function particleStyle(biome) {
-  const id = biome?.id || 'mines';
-  if (id === 'roots') {
+  const id = biome?.id || 'foundry';
+  if (id === 'conservatory' || id === 'roots') {
+    // Drifting spores
     return {
-      color: 0x8fd36b,
+      color: 0xb6e35a,
       alphaMin: 0.15, alphaMax: 0.4,
       scaleMin: 1.2, scaleMax: 2.4,
       vxMin: -6, vxMax: 6, vyMin: -10, vyMax: -2,
       lifeMin: 4, lifeMax: 9,
     };
   }
-  if (id === 'tombs') {
+  if (id === 'catacombs' || id === 'tombs') {
+    // Drifting ash + rune glow sparks
     return {
-      color: 0xc8b090,
+      color: 0xa090b0,
+      sparkColor: 0xc04ad4,
+      sparkChance: 0.18,
       alphaMin: 0.12, alphaMax: 0.35,
       scaleMin: 1, scaleMax: 2,
       vxMin: -8, vxMax: 4, vyMin: 4, vyMax: 14,
       lifeMin: 3, lifeMax: 7,
     };
   }
-  // mines / training — dust + occasional warm spark
+  if (id === 'observatory') {
+    // Twinkling star motes
+    return {
+      color: 0xd8b25a,
+      sparkColor: 0x6a3cff,
+      sparkChance: 0.35,
+      alphaMin: 0.15, alphaMax: 0.5,
+      scaleMin: 0.8, scaleMax: 1.8,
+      vxMin: -3, vxMax: 3, vyMin: -4, vyMax: 4,
+      lifeMin: 4, lifeMax: 10,
+    };
+  }
+  // foundry / mines / training — embers
   return {
     color: 0x9a9aa0,
-    sparkColor: 0xffb060,
-    sparkChance: 0.15,
+    sparkColor: 0xff7a2a,
+    sparkChance: 0.22,
     alphaMin: 0.1, alphaMax: 0.32,
     scaleMin: 1, scaleMax: 2.2,
-    vxMin: -4, vxMax: 10, vyMin: -6, vyMax: 4,
+    vxMin: -4, vxMax: 10, vyMin: -8, vyMax: 2,
     lifeMin: 3.5, lifeMax: 8,
   };
 }

@@ -78,7 +78,7 @@ function setPath(obj, path, value) {
 
 export function renderGenTab(root) {
   clear(root);
-  let biomeId = 'mines';
+  let biomeId = 'foundry';
   let seed = 12345;
   let hasBoss = false;
   let lastWarning = null;

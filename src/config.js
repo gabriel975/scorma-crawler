@@ -40,7 +40,11 @@ export const TIER_COLORS = {
 export const TIER_INDEX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, special: 5 };
 
 /** Map quality scaling for Rare+ drop weights (then normalize to 100%). */
-export const MAP_QUALITY = { mines: 0, roots: 0.12, tombs: 0.25 };
+export const MAP_QUALITY = {
+  foundry: 0, conservatory: 0.12, catacombs: 0.25, observatory: 0.4,
+  // Legacy aliases until PR4.
+  mines: 0, roots: 0.12, tombs: 0.25,
+};
 
 // Currency display uses the coin icon in credits(); bare numbers elsewhere (no ₡ glyph).
 export const CREDIT = '';

@@ -1,6 +1,7 @@
 import { Rng } from '../systems/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { resolveGen } from '../data/genParams.js';
+import { legacyQuestBiomeId } from '../data/biomes.js';
 import { generateRoomsLevel, buildCaveQuests } from './rooms.js';
 
 // Tile kinds stored in the level grid.
@@ -286,7 +287,7 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     carveLine(best.a[0], best.a[1], best.b[0], best.b[1], G.corridor.radius);
   }
 
-  const patchKind = biome.id === 'roots' ? T.WATER : T.RUBBLE;
+  const patchKind = (biome.id === 'roots' || biome.id === 'conservatory') ? T.WATER : T.RUBBLE;
   const P = G.patches;
   for (let i = 0; i < P.count; i++) {
     const c = pickFloor(([x, y]) => grid[idx(x, y)] === T.FLOOR && openness(x, y, P.opennessR) > P.opennessMin && !reserved.some(([rx, ry, rw, rh]) => x >= rx - 1 && x < rx + rw + 1 && y >= ry - 1 && y < ry + rh + 1));
@@ -470,7 +471,7 @@ export function generateLevel({ seed, biome, hasBoss, players = 1, genOverrides 
     const c = pickFloor((c) => walkOk(c[0], c[1]) && !avoid.has(`${c[0]},${c[1]}`), 600);
     return c ? { x: c[0], y: c[1] } : null;
   };
-  const quests = buildCaveQuests(biome.id, rng, {
+  const quests = buildCaveQuests(legacyQuestBiomeId(biome.id) || biome.id, rng, {
     pickWalkInRoom: () => null,
     pickWalkGlobal,
     walkOk,

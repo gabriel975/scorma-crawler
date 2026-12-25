@@ -25,12 +25,17 @@ if (typeof globalThis.localStorage === 'undefined') {
 const { SAVE_VERSION, migrateSave } = await import('../src/systems/save.js');
 
 // 1. Bespoke biome elites, BIOME_ELITES, and shield definitions
-for (const id of ['foreman_mech', 'sporeweaver', 'dread_knight']) {
+for (const id of ['foreman_mech', 'sporeweaver', 'dread_knight', 'rift_sentinel']) {
   const def = ENEMIES[id];
   assert.ok(def, `Missing bespoke elite definition: ${id}`);
   assert.strictEqual(def.elite, true, `${id} must have elite: true`);
   assert.ok(def.hp > 0 && def.xp > 0 && def.dmg > 0, `${id} must have positive stats`);
 }
+assert.deepStrictEqual(BIOME_ELITES.foundry, ['foreman_mech']);
+assert.deepStrictEqual(BIOME_ELITES.conservatory, ['sporeweaver']);
+assert.deepStrictEqual(BIOME_ELITES.catacombs, ['dread_knight']);
+assert.deepStrictEqual(BIOME_ELITES.observatory, ['rift_sentinel']);
+// Legacy aliases
 assert.deepStrictEqual(BIOME_ELITES.mines, ['foreman_mech']);
 assert.deepStrictEqual(BIOME_ELITES.roots, ['sporeweaver']);
 assert.deepStrictEqual(BIOME_ELITES.tombs, ['dread_knight']);
@@ -50,12 +55,16 @@ assert.strictEqual(ENEMIES.sporeweaver.def, 0, 'sporeweaver has 0 def');
 assert.ok(BOSSES.drill_colossus.def >= 120, 'drill_colossus defines def');
 assert.ok(BOSSES.tomb_lich.def >= 90, 'tomb_lich defines def');
 
-// 2. All 3 bosses = 600 XP invariant & rootmother fire 2x weakness
+// 2. Core 3 bosses = 600 XP; Observatory Archon (PR2 placeholder) = 800 XP
 const bossIds = Object.keys(BOSSES);
-assert.strictEqual(bossIds.length, 3, 'Expected 3 bosses');
-for (const id of bossIds) {
+assert.strictEqual(bossIds.length, 4, 'Expected 4 bosses (3 legacy + observatory_archon)');
+for (const id of ['drill_colossus', 'rootmother', 'tomb_lich']) {
   assert.strictEqual(BOSSES[id].xp, 600, `Boss ${id} must grant exactly 600 XP`);
 }
+assert.ok(BOSSES.observatory_archon, 'observatory_archon placeholder boss exists');
+assert.strictEqual(BOSSES.observatory_archon.xp, 800, 'Archon placeholder grants 800 XP');
+assert.ok(ENEMIES.rift_sentinel?.elite, 'Rift Sentinel elite exists');
+assert.ok((BIOME_ELITES.observatory || []).includes('rift_sentinel'), 'observatory elites include rift_sentinel');
 assert.strictEqual(damageMultiplier('rootmother', 'fire', false), 2, 'rootmother must take 2x fire damage');
 assert.strictEqual(damageMultiplier('rootmother', 'ice', false), 1.5, 'rootmother keeps beast ice weakness');
 
@@ -229,7 +238,7 @@ assert.strictEqual((appliedFlags.boss >> 2) & 3, 2, 'netFlags bossPhase bits set
 assert.strictEqual((appliedFlags.boss & 16) !== 0, true, 'netFlags coreExposed bit set');
 
 // 7. Room generation spawning 1-2 bespoke elites + veterans across mines, roots, and tombs
-for (const biomeId of ['mines', 'roots', 'tombs']) {
+for (const biomeId of ['foundry', 'conservatory', 'catacombs', 'observatory']) {
   const biome = BIOMES[biomeId];
   const bespokeSet = new Set(BIOME_ELITES[biomeId]);
   let totalVeterans = 0;
