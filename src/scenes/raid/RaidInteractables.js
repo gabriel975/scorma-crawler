@@ -7,7 +7,7 @@ import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
-import { TILE_IDX } from '../../gen/textures.js';
+import { TILE_IDX, WATER_FRAMES } from '../../gen/textures.js';
 import { Vision } from '../../systems/vision.js';
 import { Effects } from '../../systems/effects.js';
 import { Rng, hashString } from '../../systems/rng.js';
@@ -51,6 +51,7 @@ import {
 import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.js';
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
+  DEPTH_MIASMA_HAZARD,
 } from './constants.js';
 import {
   applyMendingHotToTarget, mendingPulseNetPayload, MENDING_PULSE_RADIUS,
@@ -609,7 +610,7 @@ export const RaidInteractables = {
     }
     this.miasmaDist = dist;
     this.miasma = new Uint8Array(lvl.w * lvl.h);
-    this.miasmaGfx = this.add.graphics().setDepth(4900);
+    this.miasmaGfx = this.add.graphics().setDepth(DEPTH_MIASMA_HAZARD);
     this.waterSeeds = [];
     for (let i = 0; i < lvl.grid.length; i++) if (lvl.grid[i] === T.WATER) this.waterSeeds.push(i);
     this.hazardStart = RULES.hazard.startByBiome[this.biome.id] ?? 300;
@@ -641,6 +642,7 @@ export const RaidInteractables = {
           if (lvl.grid[j] === T.FLOOR) {
             lvl.grid[j] = T.WATER;
             this.ground.putTileAt(TILE_IDX.WATER, nx, ny, false);
+            this.tileAnim?.register?.(nx, ny, WATER_FRAMES);
             next.push(j);
           }
         }
