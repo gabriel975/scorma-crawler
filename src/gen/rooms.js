@@ -40,12 +40,13 @@ const FOUNDRY_SPECIALS = ['ammo_depot', 'collapsed_shaft', 'foreman_office'];
 const CONSERVATORY_SPECIALS = ['nest_chamber', 'glowshroom_grotto', 'overgrown_armory', 'heart_tree'];
 const CATACOMBS_SPECIALS = ['crypt_candles', 'offering_altar', 'reliquary'];
 
+// Observatory dials/chart are placed via buildQuestData walk fallbacks so the
+// 19×19 Archon boss arena is never crowded out of the sanctum wing.
 const SPECIAL_BY_BIOME = {
   foundry: FOUNDRY_SPECIALS,
   conservatory: CONSERVATORY_SPECIALS,
   catacombs: CATACOMBS_SPECIALS,
   observatory: [],
-  // Legacy aliases until PR4.
   mines: FOUNDRY_SPECIALS,
   roots: CONSERVATORY_SPECIALS,
   tombs: CATACOMBS_SPECIALS,
@@ -76,6 +77,9 @@ const SPECIAL_TYPE_BIOMES = {
   power_switch: ['mines', 'foundry'],
   seal_plate: ['tombs', 'catacombs'],
   plaque: ['tombs', 'catacombs'],
+  orrery_dial: ['observatory'],
+  star_chart: ['observatory'],
+  fractured_archive: ['observatory'],
   landmark: ['foundry', 'conservatory', 'catacombs', 'observatory', 'mines', 'roots', 'tombs'],
 };
 
@@ -2710,7 +2714,7 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
     return walk.pickWalkInRoom(p, pref) || walk.pickWalkGlobal(avoid);
   };
 
-  if (biomeId === 'mines') {
+  if (biomeId === 'mines' || biomeId === 'foundry') {
     const switches = placed.filter((p) => p.roomType === 'power_switch').slice(0, 3);
     while (switches.length < 3) {
       const n = placed.find((p) => p.roomType === 'normal' && !switches.includes(p));
@@ -2731,7 +2735,7 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
     const reward = foreman ? take(snapRoom(foreman)) : (walk ? take(walk.pickWalkGlobal(avoid)) : null);
     return {
       id: 'mines_ore',
-      title: 'Restart the Ore Line',
+      title: 'Restart the Furnace Line',
       steps: 3,
       progress: 0,
       switches: switchSpots,
@@ -2739,7 +2743,7 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
       rewardRoomId: foreman?.id || null,
     };
   }
-  if (biomeId === 'roots') {
+  if (biomeId === 'roots' || biomeId === 'conservatory') {
     const heart = placed.find((p) => p.roomType === 'heart_tree');
     const nests = placed.filter((p) => p.roomType === 'nest_chamber');
     const needed = 3;
@@ -2794,7 +2798,7 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
       nestRoomIds: nests.map((n) => n.id),
     };
   }
-  if (biomeId === 'tombs') {
+  if (biomeId === 'tombs' || biomeId === 'catacombs') {
     const seals = placed.filter((p) => p.roomType === 'seal_plate').slice(0, 3);
     const plaque = placed.find((p) => p.roomType === 'plaque');
     const reliq = placed.find((p) => p.roomType === 'reliquary');
@@ -2826,6 +2830,51 @@ export function buildQuestData(biomeId, placed, rng, walk = null) {
       plaque: plaqueSpot ? { ...plaqueSpot, order } : null,
       reliquaryInner: reliqSpot
         ? { x: reliqSpot.x, y: reliqSpot.y, roomId: reliq.id }
+        : null,
+    };
+  }
+  if (biomeId === 'observatory') {
+    const dials = placed.filter((p) => p.roomType === 'orrery_dial').slice(0, 3);
+    const chart = placed.find((p) => p.roomType === 'star_chart');
+    const archive = placed.find((p) => p.roomType === 'fractured_archive')
+      || placed.find((p) => p.roomType === 'landmark' && /archive/i.test(p.landmarkId || p.id || ''));
+    const symbols = [0, 1, 2];
+    rng.shuffle(symbols);
+    const order = [0, 1, 2];
+    rng.shuffle(order);
+    const dialSpots = [];
+    for (let i = 0; i < Math.min(3, dials.length); i++) {
+      const spot = take(snapRoom(dials[i]));
+      if (spot) dialSpots.push({ id: 'dial' + i, x: spot.x, y: spot.y, symbol: symbols[i] });
+    }
+    while (dialSpots.length < 3 && walk) {
+      const spot = take(walk.pickWalkGlobal(avoid));
+      if (!spot) break;
+      dialSpots.push({
+        id: 'dial' + dialSpots.length,
+        x: spot.x,
+        y: spot.y,
+        symbol: symbols[dialSpots.length] ?? dialSpots.length % 3,
+      });
+    }
+    let chartSpot = chart ? take(snapRoom(chart)) : null;
+    if (!chartSpot && walk) chartSpot = take(walk.pickWalkGlobal(avoid));
+    const archiveSpot = archive ? take(snapRoom(archive)) : (walk ? take(walk.pickWalkGlobal(avoid)) : null);
+    return {
+      id: 'observatory_orrery',
+      title: 'Align the Orrery',
+      steps: 3,
+      progress: 0,
+      seals: dialSpots,
+      dials: dialSpots,
+      order,
+      pressed: [],
+      plaque: chartSpot ? { ...chartSpot, order } : null,
+      reliquaryInner: archiveSpot
+        ? { x: archiveSpot.x, y: archiveSpot.y, roomId: archive?.id || null }
+        : null,
+      archiveVault: archiveSpot
+        ? { x: archiveSpot.x, y: archiveSpot.y, roomId: archive?.id || null }
         : null,
     };
   }

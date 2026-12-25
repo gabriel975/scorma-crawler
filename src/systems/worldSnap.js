@@ -2,6 +2,7 @@
 import { serializeQuest, applyQuestSnapshot } from './quests.js';
 import { resolveRaidMods } from '../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from './loot.js';
+import { serializeArchonArena, applyArchonArenaSnap, createArchonArenaState } from '../scenes/raid/RaidBossArena.js';
 
 /**
  * Compact multiplayer world snapshot for host migration.
@@ -125,6 +126,8 @@ export function buildWorldSnapshot(scene) {
           coreExposed: !!scene.boss.coreExposed,
         }
       : null,
+    // Phase 5 PR4 — Archon phase / arena / conduits / safe ring
+    archonArena: serializeArchonArena(scene.archonArena),
     // Phase 5 PR3 — map interactivity for late joiners / host transfer
     cover: scene.getCoverSnap?.() || [],
     explosives: scene.getExplosiveSnap?.() || [],
@@ -251,6 +254,20 @@ export function applyWorldSnapshot(scene, snap) {
     rp.dead = !!r.dead;
     rp.downed = !!r.downed;
     rp.extracted = !!r.extracted;
+  }
+
+  // Phase 5 PR4 Archon arena
+  if (snap.archonArena) {
+    scene.archonArena = applyArchonArenaSnap(scene.archonArena || createArchonArenaState({
+      cx: snap.archonArena.arena?.cx,
+      cy: snap.archonArena.arena?.cy,
+    }), snap.archonArena);
+    if (scene.boss && snap.archonArena.phase) {
+      scene.boss.bossPhase = snap.archonArena.phase;
+    }
+    if (snap.archonArena.safeRingRadius != null) {
+      scene.applyArchonSafeRing?.(snap.archonArena.safeRingRadius);
+    }
   }
 
   // Phase 5 PR3 interactivity

@@ -1,11 +1,33 @@
 import { TILE } from '../config.js';
-import { enemyDef, FAMILIES, BOSS_MINIONS } from '../data/enemies.js';
+import { enemyDef, FAMILIES, BOSS_MINIONS, resolveBossType, BOSSES } from '../data/enemies.js';
 import { findPath, canSpendPathBudget } from '../systems/pathfind.js';
 import { sfx } from '../systems/sfx.js';
+import {
+  isArchonBossType,
+  archonNextPhase,
+  beginArchonTransition,
+  tickArchonArena,
+  ARCHON_CADENCE,
+  ARCHON_SPEED,
+  createArchonArenaState,
+} from '../scenes/raid/RaidBossArena.js';
 
 const FLANK_OFFSET_RAD = (50 * Math.PI) / 180; // ±50° flank offset
 const FLANK_RADIUS = 55;
 const BOSS_CADENCE = [3.8, 3.8, 3.0, 2.3]; // indexed by bossPhase (1..3)
+
+function archonBossBusy(ability, phase) {
+  switch (ability) {
+    case 'orrery_sweep': return phase >= 2 ? 3.2 : 4.2;
+    case 'astrolabe_volley': return 1.8;
+    case 'starlance': return 1.6;
+    case 'gravity_tear': return 2.4;
+    case 'rift_step': return 1.8;
+    case 'collapse_burst': return 3.2;
+    case 'gravity_orrery': return 5.2;
+    default: return 1.65;
+  }
+}
 
 // @ts-check
 export class Enemy {
@@ -13,9 +35,9 @@ export class Enemy {
     const { id, type, x, y, hp, remote = false, nest = false } = data;
     this.scene = scene;
     this.id = id;
-    this.type = type;
-    const baseDef = enemyDef(type);
-    this.isBoss = !!scene.bossTypes?.[type];
+    this.type = resolveBossType(type) || type;
+    const baseDef = enemyDef(this.type);
+    this.isBoss = !!(scene.bossTypes?.[this.type] || scene.bossTypes?.[type] || BOSSES[this.type]);
     this.remote = remote;
     this.nest = !!nest;
 
@@ -575,6 +597,7 @@ export class Enemy {
       drill_colossus: 'laser',
       rootmother: 'iceshard',
       observatory_archon: 'voidbolt',
+      aethelgard: 'voidbolt',
     }[this.type] || 'bullet';
     const dmg = (opts.dmg || this.dmg || def.dmg) * s.dmgScale;
     s.spawnEnemyProjectile({
@@ -627,13 +650,42 @@ export class Enemy {
     this.restoreBaseTint();
   }
 
+  ensureArchonArena() {
+    const s = this.scene;
+    if (!s || !isArchonBossType(this.type)) return null;
+    if (!s.archonArena) {
+      const cx = Math.floor(this.x / TILE);
+      const cy = Math.floor(this.y / TILE);
+      s.archonArena = createArchonArenaState({ cx, cy });
+    }
+    return s.archonArena;
+  }
+
   checkBossPhaseTransition() {
     if (!this.isBoss || this.dead || this.hp <= 0 || this.maxHp <= 0) return;
+    const s = this.scene;
     const hpFrac = this.hp / this.maxHp;
+
+    if (isArchonBossType(this.type)) {
+      const arena = this.ensureArchonArena();
+      if (!arena || arena.transitioning || arena.invulnT > 0) return;
+      const next = archonNextPhase(hpFrac, this.bossPhase);
+      if (next <= this.bossPhase) return;
+      beginArchonTransition(arena, next);
+      this.bossPhase = next;
+      // Clamp HP so a single burst cannot carry past the threshold into the next phase.
+      if (next === 2) this.hp = Math.min(this.hp, this.maxHp * 0.65);
+      if (next === 3) this.hp = Math.min(this.hp, this.maxHp * 0.30);
+      s.onBossPhaseChange?.(this, next);
+      s.onArchonPhaseEnter?.(this, next, arena);
+      s.telegraphRing?.(this.x, this.y, 14, 96, 0.7);
+      if (this.visible) sfx.play('roar', { vol: 0.65 });
+      return;
+    }
+
     const targetPhase = hpFrac <= 0.30 ? 3 : hpFrac <= 0.65 ? 2 : 1;
     if (targetPhase > this.bossPhase) {
       this.bossPhase = targetPhase;
-      const s = this.scene;
       s.onBossPhaseChange?.(this, targetPhase);
       s.telegraphRing?.(this.x, this.y, 14, 96, 0.7);
       if (this.visible) sfx.play('roar', { vol: 0.65 });
@@ -655,6 +707,11 @@ export class Enemy {
   }
 
   bossAbilityList() {
+    if (isArchonBossType(this.type)) {
+      if (this.bossPhase >= 3) return ['rift_step', 'collapse_burst', 'gravity_orrery'];
+      if (this.bossPhase >= 2) return ['orrery_sweep', 'gravity_tear', 'starlance'];
+      return ['starlance', 'orrery_sweep', 'astrolabe_volley'];
+    }
     if (this.type === 'rootmother' && this.bossPhase >= 2) return ['roots', 'thorns', 'hounds', 'slam'];
     if (this.type === 'tomb_lich' && this.bossPhase >= 3) return ['volley', 'blink', 'void_nova', 'raise'];
     return this.def.phases || [];
@@ -664,6 +721,17 @@ export class Enemy {
     const s = this.scene;
     const t = this.target;
     this.checkBossPhaseTransition();
+
+    if (isArchonBossType(this.type)) {
+      const arena = this.ensureArchonArena();
+      if (arena) {
+        arena.phase = this.bossPhase;
+        const { events } = tickArchonArena(arena, dt);
+        for (const ev of events) s.handleArchonArenaEvent?.(this, ev, arena);
+        // Phase-scaled move speed for Archon.
+        if (this.def) this.def.speed = ARCHON_SPEED[this.bossPhase] || this.def.speed;
+      }
+    }
 
     if (this.coreExposedT > 0) {
       this.coreExposedT -= dt;
@@ -692,21 +760,28 @@ export class Enemy {
         this.sprite.body.setVelocity(Math.cos(a) * this.speed, Math.sin(a) * this.speed);
       } else if (d > 200) this.navigate(t.x, t.y, dt, 1);
       else this.sprite.body.setVelocity(0, 0);
+    } else if (isArchonBossType(this.type) && this.bossPhase >= 3) {
+      // Hovering core — slow drift toward target between rift steps.
+      if (d > 40) this.navigate(t.x, t.y, dt, 0.7);
+      else this.sprite.body.setVelocity(0, 0);
     } else if (d > this.def.atkRange) this.navigate(t.x, t.y, dt, 1);
     else this.sprite.body.setVelocity(0, 0);
     this.facing = Math.atan2(t.y - this.y, t.x - this.x);
-    if (this.type === 'drill_colossus') this.sprite.setRotation(this.facing);
+    if (this.type === 'drill_colossus' || isArchonBossType(this.type)) this.sprite.setRotation(this.facing);
     this.animate(this.sprite.body.speed > 5);
     if (this.bossTimer <= 0) {
       const phases = this.bossAbilityList();
       if (!phases.length) return;
-      this.bossTimer = BOSS_CADENCE[this.bossPhase] || 3.8;
+      const cadence = isArchonBossType(this.type)
+        ? (ARCHON_CADENCE[this.bossPhase] || 3.8)
+        : (BOSS_CADENCE[this.bossPhase] || 3.8);
+      this.bossTimer = cadence;
       this.bossAbilityIdx = (this.bossAbilityIdx + 1) % phases.length;
       this.currentPhase = phases[this.bossAbilityIdx];
       // range-aware substitutions
       if (this.type === 'tomb_lich' && this.currentPhase === 'blink' && d > 170) this.currentPhase = 'volley';
       if (this.type === 'rootmother' && this.currentPhase === 'slam' && d > 75) this.currentPhase = this.bossPhase >= 2 ? 'thorns' : 'roots';
-      this.bossBusy = this.currentPhase === 'spin' ? 2.1 : this.currentPhase === 'volley' ? 2.0 : 1.65;
+      this.bossBusy = archonBossBusy(this.currentPhase, this.bossPhase);
       this.bossStep = 0;
       this.bossStart = true;
       this._coreOpenedForAct = false;
@@ -980,6 +1055,240 @@ export class Enemy {
             this.fireAt(t, { angle: (i / 8) * Math.PI * 2, speed: 155, dmg: 15, element: 'void', spread: 0 });
           }
           if (this.visible) sfx.play('void', { vol: 0.7 });
+        }
+        break;
+      }
+      // ---- Aethelgard (Shattered Archon) ----
+      case 'starlance': {
+        if (start) {
+          this.lanceDir = Math.atan2(t.y - this.y, t.x - this.x);
+          this.lanceT = 0.9;
+          this.lanceFired = false;
+          this.sprite.setTint(0xffe08a);
+          s.telegraphLine?.(this.x, this.y, this.lanceDir, 260, this.lanceT);
+          if (this.visible) sfx.play('roar', { vol: 0.45 });
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.lanceT -= dt;
+        if (this.lanceT <= 0 && !this.lanceFired) {
+          this.lanceFired = true;
+          this.restoreBaseTint();
+          this.fireAt(t, {
+            angle: this.lanceDir, speed: 420, dmg: 30, element: 'void',
+            spread: 0, range: 280, texture: 'voidbolt',
+          });
+          if (this.visible) sfx.play('void', { vol: 0.65 });
+        }
+        break;
+      }
+      case 'orrery_sweep': {
+        this.sprite.body.setVelocity(0, 0);
+        if (start) {
+          this.orreryAcc = 0;
+          this.orreryAngle = Math.atan2(t.y - this.y, t.x - this.x);
+          this.sprite.setTint(0xffd35a);
+          const lap = this.bossPhase >= 2 ? 3.0 : 4.0;
+          this.orreryLap = lap;
+          s.telegraphRing?.(this.x, this.y, 40, 140, 0.6);
+          if (this.visible) sfx.play('roar', { vol: 0.4 });
+        }
+        this.orreryAcc = (this.orreryAcc || 0) + dt;
+        const lap = this.orreryLap || 4;
+        this.orreryAngle = (this.orreryAngle || 0) + (Math.PI * 2 * dt) / lap;
+        if (this.orreryAcc > 0.22) {
+          this.orreryAcc = 0;
+          this.fireAt(t, {
+            angle: this.orreryAngle, speed: 200, dmg: 22, element: 'void',
+            spread: 0, range: 160, texture: 'voidbolt',
+          });
+        }
+        if (this.bossBusy <= 0.05) this.restoreBaseTint();
+        break;
+      }
+      case 'astrolabe_volley': {
+        if (start) {
+          this.volleyWindup = 0.7;
+          this.volleyFired = false;
+          this.sprite.setTint(0xa8c8ff);
+          s.telegraphRing?.(this.x, this.y, 20, 90, this.volleyWindup);
+          if (this.visible) sfx.play('roar', { vol: 0.4 });
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.volleyWindup -= dt;
+        if (this.volleyWindup <= 0 && !this.volleyFired) {
+          this.volleyFired = true;
+          this.restoreBaseTint();
+          // 8 radial bolts with two adjacent safe gaps (~90° wedge).
+          const safeStart = Math.floor(Math.random() * 8);
+          const safe = new Set([safeStart, (safeStart + 1) % 8]);
+          for (let i = 0; i < 8; i++) {
+            if (safe.has(i)) continue;
+            this.fireAt(t, {
+              angle: (i / 8) * Math.PI * 2, speed: 180, dmg: 18, element: 'void',
+              spread: 0, range: 0, texture: 'voidbolt',
+            });
+          }
+        }
+        break;
+      }
+      case 'gravity_tear': {
+        if (start) {
+          this.tearX = t.x;
+          this.tearY = t.y;
+          this.tearT = 1.2;
+          this.tearPulled = false;
+          this.sprite.setTint(0x9b6bff);
+          s.telegraphCircle?.(this.tearX, this.tearY, 64, this.tearT);
+          if (this.visible) sfx.play('void', { vol: 0.5 });
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.tearT -= dt;
+        for (const p of s.livePlayers()) {
+          const d = Math.hypot(p.x - this.tearX, p.y - this.tearY);
+          if (d < 120 && d > 4) {
+            const a = Math.atan2(this.tearY - p.y, this.tearX - p.x);
+            const pull = 90 * dt;
+            if (p.sprite?.body) {
+              p.sprite.body.setVelocity(
+                (p.sprite.body.velocity.x || 0) + Math.cos(a) * pull,
+                (p.sprite.body.velocity.y || 0) + Math.sin(a) * pull,
+              );
+            }
+          }
+        }
+        if (this.tearT <= 0 && !this.tearPulled) {
+          this.tearPulled = true;
+          this.restoreBaseTint();
+          s.fx?.ring?.(this.tearX, this.tearY, 64, 0x9b6bff, 320, 0.8);
+          for (const p of s.livePlayers()) {
+            if (Math.hypot(p.x - this.tearX, p.y - this.tearY) < 64) {
+              s.hurtPlayer(p, 28 * s.dmgScale, { element: 'void', source: this.type });
+            }
+          }
+        }
+        break;
+      }
+      case 'rift_step': {
+        if (start) {
+          const arena = this.ensureArchonArena();
+          const anchors = arena?.anchors || [];
+          if (anchors.length) {
+            arena.anchorIndex = ((arena.anchorIndex | 0) + 1) % anchors.length;
+            const a = anchors[arena.anchorIndex];
+            this.blinkDest = { x: a.x * TILE + 8, y: a.y * TILE + 8 };
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const c = s.randomNearbyFloor(this.x + Math.cos(ang) * 80, this.y + Math.sin(ang) * 80, 3);
+            this.blinkDest = c ? { x: c[0] * TILE + 8, y: c[1] * TILE + 8 } : { x: this.x, y: this.y };
+          }
+          this.blinkT = 0.45;
+          this.blinkDone = false;
+          this.sprite.setTint(0xffe08a);
+          s.telegraphRing?.(this.blinkDest.x, this.blinkDest.y, 8, 28, this.blinkT);
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.blinkT -= dt;
+        if (this.blinkT <= 0 && !this.blinkDone) {
+          this.blinkDone = true;
+          this.restoreBaseTint();
+          s.fx?.particles?.(this.x, this.y, { count: 14, color: 0xffe08a, speed: 80, life: 400 });
+          if (this.blinkDest) this.sprite.setPosition(this.blinkDest.x, this.blinkDest.y);
+          s.fx?.particles?.(this.x, this.y, { count: 14, color: 0xffe08a, speed: 80, life: 400 });
+          if (this.visible) sfx.play('blink');
+          this.lanceDir = Math.atan2(t.y - this.y, t.x - this.x);
+          s.telegraphLine?.(this.x, this.y, this.lanceDir, 260, 0.35);
+          s.time?.delayedCall?.(350, () => {
+            if (this.dead || !this.target) return;
+            this.fireAt(this.target, {
+              angle: this.lanceDir, speed: 420, dmg: 30, element: 'void',
+              spread: 0, range: 280, texture: 'voidbolt',
+            });
+          });
+        }
+        break;
+      }
+      case 'collapse_burst': {
+        if (start) {
+          this.collapseAcc = 0;
+          this.collapseRing = 0;
+          this.collapseSafe = Math.random() * Math.PI * 2;
+          this.sprite.setTint(0xff6b6b);
+          s.telegraphRing?.(this.x, this.y, 20, 60, 0.5);
+          if (this.visible) sfx.play('roar', { vol: 0.55 });
+        }
+        this.sprite.body.setVelocity(0, 0);
+        this.collapseAcc = (this.collapseAcc || 0) + dt;
+        this.collapseSafe = (this.collapseSafe || 0) + dt * 1.2;
+        if (this.collapseAcc > 0.85 && this.collapseRing < 3) {
+          this.collapseAcc = 0;
+          this.collapseRing++;
+          const r = 40 + this.collapseRing * 36;
+          s.fx?.ring?.(this.x, this.y, r, 0xff6b6b, 280, 0.75);
+          const wedge = 0.55;
+          for (const p of s.livePlayers()) {
+            const d = Math.hypot(p.x - this.x, p.y - this.y);
+            if (Math.abs(d - r) > 18) continue;
+            let ang = Math.atan2(p.y - this.y, p.x - this.x) - this.collapseSafe;
+            while (ang > Math.PI) ang -= Math.PI * 2;
+            while (ang < -Math.PI) ang += Math.PI * 2;
+            if (Math.abs(ang) < wedge) continue;
+            s.hurtPlayer(p, 32 * s.dmgScale, { element: 'void', source: this.type });
+          }
+        }
+        if (this.bossBusy <= 0.05) this.restoreBaseTint();
+        break;
+      }
+      case 'gravity_orrery': {
+        if (start) {
+          this.comboStage = 0;
+          this.tearX = t.x;
+          this.tearY = t.y;
+          this.tearT = 1.2;
+          this.tearPulled = false;
+          this.sprite.setTint(0x9b6bff);
+          s.telegraphCircle?.(this.tearX, this.tearY, 64, this.tearT);
+        }
+        this.sprite.body.setVelocity(0, 0);
+        if (this.comboStage === 0) {
+          this.tearT -= dt;
+          for (const p of s.livePlayers()) {
+            const d = Math.hypot(p.x - this.tearX, p.y - this.tearY);
+            if (d < 120 && d > 4) {
+              const a = Math.atan2(this.tearY - p.y, this.tearX - p.x);
+              const pull = 90 * dt;
+              if (p.sprite?.body) {
+                p.sprite.body.setVelocity(
+                  (p.sprite.body.velocity.x || 0) + Math.cos(a) * pull,
+                  (p.sprite.body.velocity.y || 0) + Math.sin(a) * pull,
+                );
+              }
+            }
+          }
+          if (this.tearT <= 0 && !this.tearPulled) {
+            this.tearPulled = true;
+            s.fx?.ring?.(this.tearX, this.tearY, 64, 0x9b6bff, 320, 0.8);
+            for (const p of s.livePlayers()) {
+              if (Math.hypot(p.x - this.tearX, p.y - this.tearY) < 64) {
+                s.hurtPlayer(p, 28 * s.dmgScale, { element: 'void', source: this.type });
+              }
+            }
+            this.comboStage = 1;
+            this.orreryAcc = 0;
+            this.orreryAngle = 0;
+            this.orreryLap = 3.0;
+            this.sprite.setTint(0xffd35a);
+          }
+        } else {
+          this.orreryAcc = (this.orreryAcc || 0) + dt;
+          this.orreryAngle = (this.orreryAngle || 0) + (Math.PI * 2 * dt) / (this.orreryLap || 3);
+          if (this.orreryAcc > 0.22) {
+            this.orreryAcc = 0;
+            this.fireAt(t, {
+              angle: this.orreryAngle, speed: 200, dmg: 22, element: 'void',
+              spread: 0, range: 160, texture: 'voidbolt',
+            });
+          }
+          if (this.bossBusy <= 0.05) this.restoreBaseTint();
         }
         break;
       }

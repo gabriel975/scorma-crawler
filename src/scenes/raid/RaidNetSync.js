@@ -55,9 +55,12 @@ import {
 import {
   applyMendingHotToTarget, MENDING_PULSE_RADIUS,
 } from '../../systems/armorHooks.js';
+import { applyArchonArenaSnap, createArchonArenaState } from './RaidBossArena.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidNetSync = {
+  _archonSnapApi: { applyArchonArenaSnap, createArchonArenaState },
+
   applyRosterNames(roster) {
     if (!roster?.length) return;
     for (const r of roster) {
@@ -314,7 +317,24 @@ export const RaidNetSync = {
       case 'bossPhase': {
         const b = (m.id && this.enemies.get(m.id)) || this.boss;
         if (b) b.bossPhase = m.phase;
-        this.onBossPhaseChange(b || { def: { name: m.name || 'Boss' } }, m.phase, true);
+        if (m.arena || m.conduits || m.safeRingRadius != null) {
+          const { applyArchonArenaSnap, createArchonArenaState } = this._archonSnapApi
+            || {};
+          if (applyArchonArenaSnap) {
+            this.archonArena = applyArchonArenaSnap(this.archonArena || createArchonArenaState({
+              cx: m.arena?.cx, cy: m.arena?.cy,
+            }), {
+              phase: m.phase,
+              transitioning: !!m.transitioning,
+              arena: m.arena,
+              conduits: m.conduits,
+              safeRingRadius: m.safeRingRadius,
+              anchorIndex: m.anchorIndex,
+            });
+            if (m.safeRingRadius != null) this.applyArchonSafeRing?.(m.safeRingRadius);
+          }
+        }
+        this.onBossPhaseChange(b || { def: { name: m.name || 'Boss' }, type: b?.type }, m.phase, true);
         break;
       }
       case 'explode': this.explode(m.x, m.y, m.r, m.dmg, m.from, m.el, true); break;

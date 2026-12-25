@@ -9,7 +9,17 @@ import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, ARMOR_SLOTS, isQuickUseItem } fro
 import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/armor.js';
 import { makeItem } from '../data/items.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
+
+/** Remap pre–Phase 5 biome ids for selectedMap / raidTiers / bestScores. */
+const BIOME_MIGRATE_V6 = {
+  mines: 'foundry',
+  roots: 'conservatory',
+  tombs: 'catacombs',
+};
+
+const LEGACY_STORY_QUEST_RE = /^(mines|roots|tombs)_\d+$/;
+const LEGACY_LORE_RE = /^l\d\d$/;
 
 const SCRAP_BY_SLOT = {
   helmet: 'armor_scrap_helmet',
@@ -403,10 +413,84 @@ export function migrateSave(data) {
   // Class loadout presets — additive; legacy saves get [].
   if (!Array.isArray(data.loadoutPresets)) data.loadoutPresets = [];
 
+  // Phase 5 PR4 — world reset: remap biomes, purge legacy story quests + lore.
+  // Preserves stash, loadout, armor, gems, blueprints, skills, credits, level, XP,
+  // stash upgrades, loadout presets, and daily contracts.
+  if (ver < 6) {
+    migrateWorldResetV6(data);
+  }
+
   data.selectedMap = resolveDeployMapId(data.selectedMap);
   if (typeof data.selectedTier !== 'string') data.selectedTier = 'standard';
   if (!Array.isArray(data.selectedMutators)) data.selectedMutators = [];
   data.version = SAVE_VERSION;
+  return data;
+}
+
+/** SAVE_VERSION 5 → 6: biome remap + story/lore reset. */
+export function migrateWorldResetV6(data) {
+  if (!data || typeof data !== 'object') return data;
+
+  // selectedMap
+  const sm = data.selectedMap;
+  if (sm === 'training') {
+    data.selectedMap = 'training';
+  } else if (BIOME_MIGRATE_V6[sm]) {
+    data.selectedMap = BIOME_MIGRATE_V6[sm];
+  } else if (sm === 'foundry' || sm === 'conservatory' || sm === 'catacombs' || sm === 'observatory') {
+    // already canonical
+  } else {
+    data.selectedMap = 'foundry';
+  }
+
+  // raidTiers — remap biome keys; observatory starts at Standard (absent = 0)
+  const oldTiers = data.raidTiers && typeof data.raidTiers === 'object' ? data.raidTiers : {};
+  const nextTiers = {};
+  for (const [k, v] of Object.entries(oldTiers)) {
+    const nk = BIOME_MIGRATE_V6[k] || k;
+    if (nk === 'observatory') continue; // start Standard
+    const prev = nextTiers[nk];
+    nextTiers[nk] = prev == null ? v : Math.max(prev | 0, v | 0);
+  }
+  data.raidTiers = nextTiers;
+
+  // bestScores — keys are `${biome}:${tier}` or similar biome-prefixed
+  const oldScores = data.bestScores && typeof data.bestScores === 'object' ? data.bestScores : {};
+  const nextScores = {};
+  for (const [k, v] of Object.entries(oldScores)) {
+    let nk = k;
+    for (const [from, to] of Object.entries(BIOME_MIGRATE_V6)) {
+      if (k === from || k.startsWith(`${from}:`) || k.startsWith(`${from}_`)) {
+        nk = k.replace(from, to);
+        break;
+      }
+    }
+    const prev = nextScores[nk];
+    nextScores[nk] = prev == null ? v : Math.max(Number(prev) || 0, Number(v) || 0);
+  }
+  data.bestScores = nextScores;
+
+  // questProgress / questClaimed — drop legacy mines_N / roots_N / tombs_N; keep dailies
+  if (!data.questProgress || typeof data.questProgress !== 'object') data.questProgress = {};
+  else {
+    const qp = {};
+    for (const [id, val] of Object.entries(data.questProgress)) {
+      if (LEGACY_STORY_QUEST_RE.test(id)) continue;
+      qp[id] = val;
+    }
+    data.questProgress = qp;
+  }
+  if (!Array.isArray(data.questClaimed)) data.questClaimed = [];
+  else {
+    data.questClaimed = data.questClaimed.filter((id) => typeof id === 'string' && !LEGACY_STORY_QUEST_RE.test(id));
+  }
+
+  // lore — purge legacy l01–l24; new pages start undiscovered
+  if (!Array.isArray(data.lore)) data.lore = [];
+  else {
+    data.lore = data.lore.filter((id) => typeof id === 'string' && !LEGACY_LORE_RE.test(id));
+  }
+
   return data;
 }
 

@@ -148,6 +148,7 @@ export const RULES_DEFAULTS = {
     minesSwitches: 3,
     rootsSeeds: 3,
     tombsSeals: 3,
+    observatoryDials: 3,
     heartbloomChance: 0.12,
     heartbloomHealPerSec: 2,
     heartbloomDuration: 60,

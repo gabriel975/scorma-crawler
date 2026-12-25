@@ -330,7 +330,11 @@ export class Hud {
     this.bossName.textContent = boss.def?.name || boss.type || 'BOSS';
     const phase = Math.max(1, Math.min(3, boss.bossPhase || 1));
     const phaseCol = phase >= 3 ? '#ff4d4d' : phase === 2 ? '#ff9248' : '#ffd35a';
-    this.bossPhaseBadge.textContent = `PHASE ${phase}`;
+    const archonNames = { 1: 'Intact Sanctum', 2: 'Shield Conduits', 3: 'Fractured Citadel' };
+    const isArchon = boss.type === 'aethelgard' || boss.type === 'observatory_archon';
+    this.bossPhaseBadge.textContent = isArchon
+      ? (archonNames[phase] || `PHASE ${phase}`)
+      : `PHASE ${phase}`;
     this.bossPhaseBadge.style.color = phaseCol;
     this.bossPhaseBadge.style.borderColor = phaseCol;
     this.bossCoreTag.style.display = boss.coreExposed ? '' : 'none';

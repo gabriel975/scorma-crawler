@@ -37,7 +37,7 @@ await page.evaluate(() => {
         { uid: 'b2', id: 'c_flare', qty: 1 },
       ],
     },
-    freeKit: false, lore: ['l01'],
+    freeKit: false, lore: ['f01'],
     stats: { raids: 2, extractions: 1, deaths: 1, kills: 10, bossKills: 0, creditsEarned: 500 },
     settings: { sound: false, shake: true }, traderDay: -1, traderStock: null,
   }));

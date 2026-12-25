@@ -28,6 +28,14 @@ import { RULES, takeContainerLootXp } from '../../data/rules.js';
 import { createQuestState, questHudText, applyQuestEvent, serializeQuest, applyQuestSnapshot } from '../../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../../editor/store.js';
 import { Player } from '../../entities/Player.js';
+import {
+  isArchonBossType,
+  archonBodyDamageMul,
+  archonPhaseNetPayload,
+  archonPhaseName,
+  onArchonConduitBroken,
+  ARCHON_CONDUIT_HP,
+} from './RaidBossArena.js';
 import { RemotePlayer } from '../../entities/RemotePlayer.js';
 import { Enemy } from '../../entities/Enemy.js';
 import { Projectile } from '../../entities/Projectile.js';
@@ -56,6 +64,8 @@ import { lifestealHealAmount } from '../../systems/armorHooks.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidCombatLoop = {
+  _archonArenaApi: { archonBodyDamageMul },
+
   noise(x, y, radius, quiet = false, fromNet = false) {
     if (!fromNet) this.noiseVisual(x, y, radius, 0xffffff, quiet ? 250 : 500);
     if (this.isAuthority) {
@@ -114,7 +124,11 @@ export const RaidCombatLoop = {
     if (e.dead) return;
     if (!this.isAuthority) {
       // Predict visuals locally; the host resolves the hit.
-      const mult = damageMultiplier(e.type, info.element, info.isBullet) * (e.coreExposed ? 1.5 : 1);
+      let mult = damageMultiplier(e.type, info.element, info.isBullet) * (e.coreExposed ? 1.5 : 1);
+      if (e.isBoss && this.archonArena && (e.type === 'aethelgard' || e.type === 'observatory_archon')) {
+        const { archonBodyDamageMul } = this._archonArenaApi || {};
+        if (archonBodyDamageMul) mult *= archonBodyDamageMul(this.archonArena);
+      }
       this.enemyHitVisual(e, Math.round(info.amount * mult), mult, info.crit, info.angle, info.element, mult === 0);
       if (info.from === this.myId && !info.status && mult > 0 && (info.amount || 0) > 0) this.crosshair?.pulseHit?.();
       this.net.send({ t: 'hit', id: e.id, amount: info.amount, element: info.element, isBullet: !!info.isBullet, ap: info.ap || 0, knock: info.knock || 0, angle: info.angle || 0, crit: !!info.crit, burn: info.burn || 0, slow: info.slow || 0, stun: info.stun || 0 });
@@ -126,8 +140,19 @@ export const RaidCombatLoop = {
       this.ev('ehit', { id: e.id, amount: 0, mult: 0, crit: false, angle: info.angle, el: info.element, imm: true });
       return;
     }
+    // Archon transition invuln / phase-2 shield (host-authoritative).
+    let archonMul = 1;
+    if (e.isBoss && this.archonArena && (e.type === 'aethelgard' || e.type === 'observatory_archon')) {
+      archonMul = (this._archonArenaApi?.archonBodyDamageMul?.(this.archonArena) ?? 1);
+      if (archonMul <= 0) {
+        this.enemyHitVisual(e, 0, 0, false, info.angle, info.element, true);
+        this.ev('ehit', { id: e.id, amount: 0, mult: 0, crit: false, angle: info.angle, el: info.element, imm: true });
+        return;
+      }
+    }
     let amount = armorReduce(e.type, info.amount * mult, info.isBullet, info.ap || 0, e);
     if (info.status) amount = info.amount * mult;
+    if (archonMul !== 1) amount *= archonMul;
     if (e.coreExposed) amount *= 1.5;
     const attackerP = info.from === this.myId ? this.me : this.remote.get(info.from);
     if (attackerP?.local) amount *= keystoneDamageMul(attackerP, e);
@@ -233,11 +258,14 @@ export const RaidCombatLoop = {
       this.fx.number(e.x, e.y, 'RESET', '#8d899c');
       return;
     }
+    if (e.isArchonConduit) {
+      this.notifyArchonConduitKilled?.(e);
+    }
     this.ev('die', { id: e.id, from, el: element });
-    if (this.mods?.volatile && !e.isBoss) this.volatileBlast(e);
+    if (this.mods?.volatile && !e.isBoss && !e.isArchonConduit) this.volatileBlast(e);
     const def = e.def;
     if (!this.training) {
-      const xp = e.isBoss ? 600 : (e.xp ?? def.xp);
+      const xp = e.isBoss ? (e.xp ?? def?.xp ?? 600) : (e.xp ?? def.xp);
       if (from === this.myId) this.creditKill(e.type, xp);
       else if (from && this.remote.has(from)) this.net.sendTo(from, { t: 'kill', type: e.type, xp });
     }
@@ -251,13 +279,18 @@ export const RaidCombatLoop = {
     const killer = from === this.myId ? this.me : this.remote.get(from);
     const luck = (killer?.stats?.luck ?? killer?.luck ?? 0) + (this.mods?.lootLuckBonus || 0);
     if (e.isBoss) {
-      const drop = rollBossDrop(this.hostRng, this.biome, luck, { unlockedBlueprints: save.data?.unlockedBlueprints });
+      const drop = rollBossDrop(this.hostRng, this.biome, luck, {
+        unlockedBlueprints: save.data?.unlockedBlueprints,
+        bossType: e.type,
+      });
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + Math.cos(i) * 16, y: e.y + Math.sin(i) * 16, item: it }));
       this.spawnPickup({ x: e.x, y: e.y + 10, credits: drop.credits });
       this.hud.message('BOSS DEFEATED', 'big');
       this.ev('msg', { text: 'BOSS DEFEATED', cls: 'big' });
       save.data.stats.bossKills++;
       this.bossKilled = true;
+      this.bossKillType = e.type;
+      this.archonArena = null;
       this.boss = null;
     } else {
       const drop = rollEnemyDrop(this.hostRng, e.type, {
@@ -271,7 +304,7 @@ export const RaidCombatLoop = {
       drop.items.forEach((it, i) => this.spawnPickup({ x: e.x + (i - 0.5) * 10, y: e.y + 4, item: it }));
       if (drop.credits) this.spawnPickup({ x: e.x, y: e.y - 4, credits: drop.credits });
       // Overgrown Roots nest enemies drop Heart Seeds on every raid, not only the Roots quest.
-      if (e.nest && this.biome?.id === 'roots') {
+      if (e.nest && (this.biome?.id === 'roots' || this.biome?.id === 'conservatory')) {
         const chance = RULES.quests?.nestSeedDropChance ?? 0.35;
         if (this.hostRng.chance(chance)) {
           this.spawnPickup({ x: e.x, y: e.y - 8, item: makeItem('quest_heart_seed') });
@@ -906,15 +939,148 @@ export const RaidCombatLoop = {
   onBossPhaseChange(boss, phase, fromNet = false) {
     const name = boss?.def?.name || boss?.name || 'Boss';
     const p = Math.max(1, Math.min(3, phase | 0));
-    this.hud?.message?.(`${name} enters Phase ${p}!`, 'big red');
-    this.hud?.log?.(`${name} enters Phase ${p}!`);
+    const phaseLabel = isArchonBossType(boss?.type) ? archonPhaseName(p) : `Phase ${p}`;
+    this.hud?.message?.(`${name} enters ${phaseLabel}!`, 'big red');
+    this.hud?.log?.(`${name} enters ${phaseLabel}!`);
     if (save.data?.settings?.shake) this.fx.shake(0.012, 260);
     sfx.play('roar', { vol: 0.75 });
     if (!fromNet && this.isAuthority) {
-      this.ev('bossPhase', { id: boss?.id || null, name, phase: p });
+      if (isArchonBossType(boss?.type) && this.archonArena) {
+        this.ev('bossPhase', archonPhaseNetPayload(boss, this.archonArena));
+      } else {
+        this.ev('bossPhase', { id: boss?.id || null, name, phase: p });
+      }
     }
-  }
+  },
+
+  /** Host: apply Archon arena transform + spawn phase adds/conduits. */
+  onArchonPhaseEnter(boss, phase, arena) {
+    if (!this.isAuthority || !arena) return;
+    this._archonArenaApi = { archonBodyDamageMul };
+    if (phase === 2) {
+      this.spawnArchonConduits?.(arena);
+      this.spawnArchonAdds?.(3);
+      this.hud?.message?.('Shield Conduits rise — break them!', 'big');
+    } else if (phase === 3) {
+      this.clearArchonConduits?.();
+      this.applyArchonSafeRing?.(arena.safeRingRadius);
+      this.hud?.message?.('The Citadel fractures — stay on the core!', 'big red');
+    }
+  },
+
+  handleArchonArenaEvent(boss, ev, arena) {
+    if (!ev || !this.isAuthority) return;
+    if (ev.kind === 'spawnAdds') this.spawnArchonAdds?.(ev.count || 2);
+    if (ev.kind === 'safeRingShrink') this.applyArchonSafeRing?.(ev.radius);
+    if (ev.kind === 'fissureTick') this.applyArchonFissureTick?.(ev.dmg || 6);
+    if (ev.kind === 'transitionEnd') {
+      // Re-broadcast settled arena state for late joiners mid-transition.
+      if (boss) this.ev('bossPhase', archonPhaseNetPayload(boss, arena));
+    }
+  },
+
+  spawnArchonAdds(count = 2) {
+    if (!this.isAuthority || !this.boss) return;
+    const type = 'rift_sentinel';
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const c = this.randomNearbyFloor?.(
+        this.boss.x + Math.cos(a) * 40,
+        this.boss.y + Math.sin(a) * 40,
+        3,
+      );
+      if (c) this.spawnEnemy?.(type, c[0] * TILE + 8, c[1] * TILE + 8);
+    }
+  },
+
+  spawnArchonConduits(arena) {
+    if (!arena?.conduits?.length) return;
+    this.archonConduitEnemies = this.archonConduitEnemies || new Map();
+    for (const c of arena.conduits) {
+      if (c.dead) continue;
+      const wx = c.tx * TILE + 8;
+      const wy = c.ty * TILE + 8;
+      const id = c.id;
+      if (this.archonConduitEnemies.has(id)) continue;
+      // Stationary turret-like props using golem body as stand-in (no AI attack).
+      const e = this.spawnEnemy?.('golem', wx, wy);
+      if (!e) continue;
+      e.archonConduitId = id;
+      e.isArchonConduit = true;
+      e.maxHp = ARCHON_CONDUIT_HP;
+      e.hp = ARCHON_CONDUIT_HP;
+      e.def = { ...e.def, speed: 0, dmg: 0, atkRate: 99, see: 0 };
+      e.dmg = 0;
+      e.xp = 40;
+      e.sprite?.body?.setVelocity?.(0, 0);
+      this.archonConduitEnemies.set(id, e.id);
+    }
+  },
+
+  clearArchonConduits() {
+    if (!this.archonConduitEnemies) return;
+    for (const eid of this.archonConduitEnemies.values()) {
+      const e = this.enemies?.get?.(eid);
+      if (e && !e.dead) {
+        e.dead = true;
+        e.sprite?.destroy?.();
+        this.enemies.delete(eid);
+      }
+    }
+    this.archonConduitEnemies.clear();
+  },
+
+  applyArchonSafeRing(radiusTiles) {
+    if (!this.level || !this.archonArena?.arena) return;
+    const { cx, cy } = this.archonArena.arena;
+    const half = Math.floor((radiusTiles || 9) / 2);
+    this.archonSafeHalf = half;
+    // Mark void outside safe ring (visual + hazard handled in fissure/safe tick).
+    this.archonVoidTiles = this.archonVoidTiles || new Set();
+    this.archonVoidTiles.clear();
+    const arenaHalf = Math.floor((this.archonArena.arena.size || 19) / 2);
+    for (let dy = -arenaHalf; dy <= arenaHalf; dy++) {
+      for (let dx = -arenaHalf; dx <= arenaHalf; dx++) {
+        if (Math.abs(dx) <= half && Math.abs(dy) <= half) continue;
+        const tx = cx + dx;
+        const ty = cy + dy;
+        this.archonVoidTiles.add(`${tx},${ty}`);
+      }
+    }
+  },
+
+  applyArchonFissureTick(dmg) {
+    if (!this.archonArena?.arena) return;
+    const { cx, cy } = this.archonArena.arena;
+    // Two void fissures split the arena (horizontal + vertical strips through center).
+    for (const p of this.livePlayers?.() || []) {
+      const tx = Math.floor(p.x / TILE);
+      const ty = Math.floor(p.y / TILE);
+      const onFissure = tx === cx || ty === cy;
+      const onVoid = this.archonVoidTiles?.has?.(`${tx},${ty}`);
+      if (onFissure || onVoid) {
+        this.hurtPlayer?.(p, dmg * (this.dmgScale || 1), { element: 'void', source: 'archon_fissure' });
+      }
+    }
+  },
+
+  /** Called from killEnemy when an Archon conduit dies. */
+  notifyArchonConduitKilled(e) {
+    if (!e?.isArchonConduit || !this.archonArena) return;
+    const res = onArchonConduitBroken(this.archonArena, e.archonConduitId);
+    if (res.spawnedAdds) this.spawnArchonAdds?.(res.spawnedAdds);
+    if (this.archonArena.conduitsAlive <= 0) {
+      this.hud?.message?.('Archon shield shattered!', 'big');
+    } else {
+      this.hud?.message?.('Conduit destroyed — shield flickers!', '');
+    }
+    if (this.isAuthority && this.boss) {
+      this.ev('bossPhase', archonPhaseNetPayload(this.boss, this.archonArena));
+    }
+  },
 };
+
+// Eager bind for client prediction in damageEnemy.
 
 function enemyDefFreeze(e) {
   return e.isBoss ? 8 : e.def.hp > 150 ? 6 : 4;

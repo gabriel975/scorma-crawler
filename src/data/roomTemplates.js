@@ -1050,6 +1050,75 @@ const TEMPLATES_RAW = [
     allowRotate: true, allowFlip: true,
     tags: ['tombs', 'quest', 'plaque'],
   },
+
+  // ===== Observatory quest helpers (Phase 5 PR4) =====
+  {
+    id: 'orrery_dial',
+    name: 'Orrery Dial Chamber',
+    roomType: 'orrery_dial',
+    w: 8, h: 8,
+    grid: rectRoom(8, 8),
+    doors: [
+      { x: 3, y: 0, dir: 'n' },
+      { x: 4, y: 7, dir: 's' },
+      { x: 0, y: 4, dir: 'w' },
+      { x: 7, y: 3, dir: 'e' },
+    ],
+    spots: emptySpots({
+      quest: [{ x: 3, y: 3, tag: 'orrery_dial' }, { x: 4, y: 4, tag: 'orrery_dial' }],
+      props: [{ x: 1, y: 1 }, { x: 6, y: 1 }, { x: 1, y: 6 }, { x: 6, y: 6 }],
+      weaponEligible: false,
+    }),
+    biomeWeights: OBSERVATORY,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['observatory', 'quest'],
+  },
+  {
+    id: 'star_chart',
+    name: 'Star Chart Hall',
+    roomType: 'star_chart',
+    w: 9, h: 6,
+    grid: rectRoom(9, 6),
+    doors: [
+      { x: 0, y: 2, dir: 'w' },
+      { x: 8, y: 3, dir: 'e' },
+      { x: 4, y: 0, dir: 'n' },
+    ],
+    spots: emptySpots({
+      quest: [{ x: 4, y: 2, tag: 'star_chart' }],
+      props: [{ x: 2, y: 1 }, { x: 6, y: 1 }, { x: 2, y: 4 }, { x: 6, y: 4 }],
+      containers: [{ x: 7, y: 4, kind: 'crate' }],
+      weaponEligible: false,
+    }),
+    biomeWeights: OBSERVATORY,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['observatory', 'quest', 'star_chart'],
+  },
+  {
+    id: 'fractured_archive',
+    name: 'Fractured Archive',
+    roomType: 'fractured_archive',
+    w: 10, h: 9,
+    grid: rectRoom(10, 9),
+    doors: [
+      { x: 4, y: 0, dir: 'n' },
+      { x: 5, y: 8, dir: 's' },
+      { x: 0, y: 4, dir: 'w' },
+      { x: 9, y: 4, dir: 'e' },
+    ],
+    spots: emptySpots({
+      quest: [{ x: 5, y: 4, tag: 'archive_vault' }],
+      containers: [{ x: 2, y: 2, kind: 'chest' }, { x: 7, y: 6, kind: 'crate' }],
+      props: [{ x: 1, y: 1 }, { x: 8, y: 1 }, { x: 1, y: 7 }, { x: 8, y: 7 }],
+      weaponEligible: true,
+    }),
+    biomeWeights: OBSERVATORY,
+    countMin: 0, countMax: 1,
+    allowRotate: true, allowFlip: true,
+    tags: ['observatory', 'special', 'loot'],
+  },
 ];
 
 // Apply door FLOOR tiles onto every template grid at build time.

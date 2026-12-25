@@ -55,18 +55,20 @@ assert.strictEqual(ENEMIES.sporeweaver.def, 0, 'sporeweaver has 0 def');
 assert.ok(BOSSES.drill_colossus.def >= 120, 'drill_colossus defines def');
 assert.ok(BOSSES.tomb_lich.def >= 90, 'tomb_lich defines def');
 
-// 2. Core 3 bosses = 600 XP; Observatory Archon (PR2 placeholder) = 800 XP
+// 2. Core 3 bosses = 600 XP; Aethelgard (PR4) = 1200 XP
 const bossIds = Object.keys(BOSSES);
-assert.strictEqual(bossIds.length, 4, 'Expected 4 bosses (3 legacy + observatory_archon)');
+assert.strictEqual(bossIds.length, 4, 'Expected 4 bosses (3 biome + aethelgard)');
 for (const id of ['drill_colossus', 'rootmother', 'tomb_lich']) {
   assert.strictEqual(BOSSES[id].xp, 600, `Boss ${id} must grant exactly 600 XP`);
 }
-assert.ok(BOSSES.observatory_archon, 'observatory_archon placeholder boss exists');
-assert.strictEqual(BOSSES.observatory_archon.xp, 800, 'Archon placeholder grants 800 XP');
+assert.ok(BOSSES.aethelgard, 'aethelgard endgame boss exists');
+assert.strictEqual(BOSSES.aethelgard.xp, 1200, 'Aethelgard grants 1200 XP');
+assert.strictEqual(BOSSES.aethelgard.hp, 2000);
 assert.ok(ENEMIES.rift_sentinel?.elite, 'Rift Sentinel elite exists');
 assert.ok((BIOME_ELITES.observatory || []).includes('rift_sentinel'), 'observatory elites include rift_sentinel');
 assert.strictEqual(damageMultiplier('rootmother', 'fire', false), 2, 'rootmother must take 2x fire damage');
 assert.strictEqual(damageMultiplier('rootmother', 'ice', false), 1.5, 'rootmother keeps beast ice weakness');
+assert.strictEqual(damageMultiplier('aethelgard', 'lightning', false), 1.7);
 
 // 3. Elite loot drops: guaranteed Uncommon+, Epic BP drops in raid, 0 BP in Training Ground
 const TIER_IDX = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
@@ -261,9 +263,9 @@ assert.strictEqual(xpForLevel(1), Math.round(85 * Math.pow(1, 1.18)), 'XP curve 
 assert.strictEqual(xpForLevel(10), Math.round(85 * Math.pow(10, 1.18)), 'XP curve lvl 10');
 assert.strictEqual(RECIPES.length, 297, 'Total recipes must remain 297 after armor/gem recipes');
 assert.strictEqual(RECIPES.filter((r) => recipeRequiresBlueprint(r)).length, 115, 'BP-gated recipes must remain 115');
-assert.strictEqual(SAVE_VERSION, 5, 'Save version must be 5');
+assert.strictEqual(SAVE_VERSION, 6, 'Save version must be 6');
 const migrated = migrateSave({ version: 3, credits: 500, stash: [], xp: 100, level: 2 });
-assert.strictEqual(migrated.version, 5, 'v3 save migrates to v5');
+assert.strictEqual(migrated.version, SAVE_VERSION, 'v3 save migrates to current SAVE_VERSION');
 assert.strictEqual(migrated.credits, 500, 'migrated save preserves credits');
 assert.ok(Array.isArray(migrated.unlockedBlueprints), 'migrated save initializes unlockedBlueprints');
 

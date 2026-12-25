@@ -29,39 +29,46 @@ import { makeItem } from '../data/items.js';
 
 /** Metadata per biome for titles / HUD labels. */
 export const QUEST_DEFS = {
-  mines: {
+  foundry: {
     id: 'mines_ore',
-    title: 'Ore Line',
-    hud: 'Ore Line',
+    title: 'Furnace Line',
+    hud: 'Furnace Line',
     steps: () => RULES.quests?.minesSwitches ?? 3,
-    blurb: 'Find and flip the power switches to restart the Ore Line. Completing it unlocks a reward cache in the mines.',
+    blurb: 'Find and flip the power switches to restart the Furnace Line. Completing it unlocks a reward cache in the Foundry.',
   },
-  roots: {
+  conservatory: {
     id: 'roots_heart',
     title: 'Feed the Heart',
     hud: 'Feed the Heart',
     steps: () => RULES.quests?.rootsSeeds ?? 3,
     blurb: 'Gather Heart Seeds from nest chambers and plant them at the Heart Tree to wake the grove.',
   },
-  tombs: {
+  catacombs: {
     id: 'tombs_seals',
     title: 'Light the Seals',
     hud: 'Light the Seals',
     steps: () => RULES.quests?.tombsSeals ?? 3,
     blurb: 'Read the plaque, then press the seal plates in the correct order to open the reliquary vault.',
   },
+  observatory: {
+    id: 'observatory_orrery',
+    title: 'Align the Orrery',
+    hud: 'Align the Orrery',
+    steps: () => RULES.quests?.observatoryDials ?? 3,
+    blurb: 'Read the star chart, then align the orrery dials in the correct order to open the archive vault.',
+  },
 };
+// Legacy biome keys (pre–SAVE_VERSION 6) share the same defs.
+QUEST_DEFS.mines = QUEST_DEFS.foundry;
+QUEST_DEFS.roots = QUEST_DEFS.conservatory;
+QUEST_DEFS.tombs = QUEST_DEFS.catacombs;
 
 /** Lobby / Quests tab cards — biome raid quests only (not Training Ground). */
-export const LOBBY_QUESTS = [
-  { biomeId: 'foundry', legacyId: 'mines' },
-  { biomeId: 'conservatory', legacyId: 'roots' },
-  { biomeId: 'catacombs', legacyId: 'tombs' },
-].map(({ biomeId, legacyId }) => {
-  const def = QUEST_DEFS[legacyId];
+export const LOBBY_QUESTS = ['foundry', 'conservatory', 'catacombs', 'observatory'].map((biomeId) => {
+  const def = QUEST_DEFS[biomeId];
   return {
     biomeId,
-    legacyId,
+    legacyId: biomeId === 'foundry' ? 'mines' : biomeId === 'conservatory' ? 'roots' : biomeId === 'catacombs' ? 'tombs' : null,
     id: def.id,
     title: def.title,
     blurb: def.blurb,
@@ -127,7 +134,7 @@ export function createQuestState(level, biomeId) {
     complete: !!(src?.complete),
   };
 
-  if (id === 'mines_ore' || key === 'mines') {
+  if (id === 'mines_ore' || key === 'mines' || key === 'foundry') {
     state.switches = (src?.switches || []).map((s, i) => ({
       id: s.id ?? `sw_${i}`,
       x: s.x,
@@ -139,7 +146,7 @@ export function createQuestState(level, biomeId) {
     state.rewardClaimed = !!src?.rewardClaimed;
     state.progress = state.switches.filter((s) => s.on).length;
     state.complete = state.progress >= state.steps && state.steps > 0;
-  } else if (id === 'roots_heart' || key === 'roots') {
+  } else if (id === 'roots_heart' || key === 'roots' || key === 'conservatory') {
     state.seedsNeeded = src?.seedsNeeded ?? (RULES.quests?.rootsSeeds ?? 3);
     state.seedsHeld = src?.seedsHeld ?? 0;
     state.heartTree = src?.heartTree ? { x: src.heartTree.x, y: src.heartTree.y } : null;
@@ -154,7 +161,7 @@ export function createQuestState(level, biomeId) {
     state.steps = state.seedsNeeded;
     state.progress = state.planted;
     state.complete = state.planted >= state.seedsNeeded;
-  } else if (id === 'tombs_seals' || key === 'tombs') {
+  } else if (id === 'tombs_seals' || key === 'tombs' || key === 'catacombs') {
     state.seals = (src?.seals || []).map((s, i) => ({
       id: s.id ?? `seal_${i}`,
       x: s.x,
@@ -166,6 +173,23 @@ export function createQuestState(level, biomeId) {
     state.pressed = Array.isArray(src?.pressed) ? src.pressed.slice() : [];
     state.plaque = src?.plaque ? { x: src.plaque.x, y: src.plaque.y } : null;
     state.reliquaryInner = src?.reliquaryInner ?? null;
+    state.vaultUnlocked = !!src?.vaultUnlocked;
+    state.progress = state.pressed.length;
+    state.complete = state.pressed.length >= state.order.length && state.order.length > 0;
+  } else if (id === 'observatory_orrery' || key === 'observatory') {
+    // Same interaction model as seals — dials + star chart order.
+    state.seals = (src?.seals || src?.dials || []).map((s, i) => ({
+      id: s.id ?? `dial_${i}`,
+      x: s.x,
+      y: s.y,
+      symbol: s.symbol ?? i,
+      lit: !!s.lit,
+    }));
+    state.dials = state.seals;
+    state.order = Array.isArray(src?.order) ? src.order.slice() : state.seals.map((s) => s.symbol);
+    state.pressed = Array.isArray(src?.pressed) ? src.pressed.slice() : [];
+    state.plaque = src?.plaque ? { x: src.plaque.x, y: src.plaque.y } : null;
+    state.reliquaryInner = src?.reliquaryInner ?? src?.archiveVault ?? null;
     state.vaultUnlocked = !!src?.vaultUnlocked;
     state.progress = state.pressed.length;
     state.complete = state.pressed.length >= state.order.length && state.order.length > 0;
@@ -187,7 +211,7 @@ export function questHudText(state) {
     progress = state.switches.filter((s) => s.on).length;
   } else if (state.id === 'roots_heart') {
     progress = state.planted ?? 0;
-  } else if (state.id === 'tombs_seals') {
+  } else if (state.id === 'tombs_seals' || state.id === 'observatory_orrery') {
     progress = (state.pressed || []).length;
   }
   return `${label} ${Math.min(progress, steps)}/${steps}`;
@@ -256,7 +280,7 @@ function applyMinesSwitch(state, event, ctx) {
     state.complete = true;
     state.rewardClaimed = true;
     state.progress = state.steps;
-    out.messages.push('Ore line restored — reward cart unlocked.');
+    out.messages.push('Furnace line restored — reward cart unlocked.');
     if (state.rewardSpot) {
       out.rewardContainers.push({
         x: state.rewardSpot.x,
@@ -369,9 +393,12 @@ function applySealPress(state, event, ctx) {
     if (state.pressed.length >= state.order.length) {
       state.complete = true;
       state.vaultUnlocked = true;
-      out.messages.push('Seals aligned — reliquary vault opens.');
+      const isOrrery = state.id === 'observatory_orrery';
+      out.messages.push(isOrrery
+        ? 'Orrery aligned — archive vault opens.'
+        : 'Seals aligned — reliquary vault opens.');
       const unlock = {
-        type: 'reliquary_inner',
+        type: isOrrery ? 'archive_vault' : 'reliquary_inner',
         target: state.reliquaryInner,
       };
       if (state.reliquaryInner && typeof state.reliquaryInner === 'object' && state.reliquaryInner.x != null) {
@@ -388,22 +415,23 @@ function applySealPress(state, event, ctx) {
           kind: 'chest',
           questReward: true,
           questId: state.id,
-          label: 'reliquary_vault',
+          label: isOrrery ? 'archive_vault' : 'reliquary_vault',
         });
       }
     }
   } else {
-    // Wrong order: reset and wake the dead
+    // Wrong order: reset and wake the dead / rift
     state.pressed = [];
     state.progress = 0;
     for (const s of state.seals) s.lit = false;
-    out.messages.push('Wrong seal — the order resets.');
+    const isOrrery = state.id === 'observatory_orrery';
+    out.messages.push(isOrrery ? 'Wrong dial — the sky forgets.' : 'Wrong seal — the order resets.');
     const noiseR = RULES.quests?.sealWrongNoise ?? 350;
     out.noise.push({
       x: seal.x,
       y: seal.y,
       r: noiseR,
-      kind: 'seal_wake',
+      kind: isOrrery ? 'orrery_wake' : 'seal_wake',
       wake: true,
     });
   }
@@ -433,6 +461,7 @@ export function applyQuestEvent(state, event, ctx = {}) {
     case 'seed_pickup':
       return applySeedPickup(next, event, ctx);
     case 'seal_press':
+    case 'dial_press':
       return applySealPress(next, event, ctx);
     default:
       return emptyResult(next);

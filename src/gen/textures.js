@@ -618,6 +618,7 @@ export function bakeAllTextures(scene) {
   bakeSprite(scene, 'e_rootmother', S.ROOTMOTHER);
   bakeSprite(scene, 'e_tomb_lich', S.TOMB_LICH);
   // Observatory Archon placeholder reuses drill colossus silhouette until PR4 art.
+  bakeSprite(scene, 'e_aethelgard', S.DRILL_COLOSSUS);
   bakeSprite(scene, 'e_observatory_archon', S.DRILL_COLOSSUS);
 
   // Projectiles

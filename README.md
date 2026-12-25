@@ -3,9 +3,13 @@
 Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `2.16.0`
+**Version:** `3.0.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### Phase 5 / v3.0.0
+
+Arcane-industrial **world reset**: four biomes (**Sunken Foundry**, **Overgrown Conservatory**, **Obsidian Catacombs**, **Shattered Observatory**) with winged mapgen, landmarks, traps/cover/hazards, and a multi-stage endgame boss — **Aethelgard, the Shattered Archon**. Story tracks, biome quests, and journal lore were rewritten for the new maps; existing saves migrate to `SAVE_VERSION` 6 (gear, skills, credits, XP, and tiers carry over; legacy Mines/Roots/Tombs quests and `l01`–`l24` lore reset).
 
 ## Controls
 
@@ -31,7 +35,7 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 ## How to play
 
 1. **Title → Stash.** Take the Free Kit (10 bag slots, kept on extract, or trade it in at the Trader for any Common loadout), or build a loadout from your stash.
-2. **Select Map → Difficulty & Modifiers.** Choose Collapsing Mines, Overgrown Roots, Ancient Tombs, or Training Ground. Standard, Hardened, and Nightmare tiers unlock per map by clearing the previous tier; up to 2 optional **mutators** unlock per map+difficulty once you clear that tier on that map. Your map, difficulty, and mutators persist between raids.
+2. **Select Map → Difficulty & Modifiers.** Choose Sunken Foundry, Overgrown Conservatory, Obsidian Catacombs, Shattered Observatory, or Training Ground. Standard, Hardened, and Nightmare tiers unlock per map by clearing the previous tier; up to 2 optional **mutators** unlock per map+difficulty once you clear that tier on that map. Your map, difficulty, and mutators persist between raids.
 3. **Multiplayer.** Host a room or join with a 5-character code. Everyone sees the selected map, difficulty, and mutators in the lobby (only the host can change them). When leaving as host, you can either **Close room** or **Transfer & Leave** to hand host to another player.
 4. **In the raid:** manage noise and light, open containers, force jammed doors, unlock vaults with map-specific keys, complete the biome quest, use **Field Craft** (always open beside your inventory; higher cost / lower yield than stash crafting), and extract via **waypoint** or **escape hatch** (needs a Hatch Key). Equipped armor starts at full durability, flares reveal enemies in their radius, and pure-heal items (bandages, medkits) cannot be used at full health.
 5. **Extract** to keep bag loot (auto-stashed) and equipped gear. **Die** and everything drops except the Safe Pocket.
@@ -42,11 +46,12 @@ Solo deaths are instant at 0 HP. Squads can revive downed teammates; rivals on o
 ### Quests
 
 - **Daily Contracts:** 3 rotating contracts per day (shown in the top-left of the lobby and in the **Quests** tab). Clicking a lobby contract jumps straight to it in the Quests tab.
-- **Story Quests:** 15 multi-raid quests across 3 biome tracks (Mines / Roots / Tombs, 5 quests each).
+- **Story Quests:** 20 multi-raid quests across 4 biome tracks (Foundry / Conservatory / Catacombs / Observatory, 5 quests each). Observatory finale: defeat Aethelgard.
 - **In-Raid Biome Quests:**
-  - **Mines — Restart the Ore Line:** flip 3 power switches (loud). Reward cart appears in the Foreman’s Office.
-  - **Roots — Feed the Heart:** collect 3 Heart Seeds (nests/pods), plant them at the Heart Tree. Reward pod; rarely (~12%) includes **Heartbloom** (2 HP/s for 60s).
-  - **Tombs — Light the Seals:** press 3 seal plates in the order shown on a plaque. Wrong press wakes enemies and resets. Correct order unlocks the Reliquary inner vault.
+  - **Foundry — Restart the Furnace Line:** flip 3 power switches (loud). Reward cart appears in the Foreman’s Office.
+  - **Conservatory — Feed the Heart:** collect 3 Heart Seeds (nests/pods), plant them at the Heart Tree. Reward pod; rarely (~12%) includes **Heartbloom** (2 HP/s for 60s).
+  - **Catacombs — Light the Seals:** press 3 seal plates in the order shown on a plaque. Wrong press wakes enemies and resets. Correct order unlocks the Reliquary inner vault.
+  - **Observatory — Align the Orrery:** align 3 orrery dials in the star-chart order. Wrong dial wakes the rift; correct order opens the Archive vault.
 
 ### Containers
 
