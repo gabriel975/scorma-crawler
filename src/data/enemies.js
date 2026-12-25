@@ -197,14 +197,16 @@ export const BOSSES = {
     phases: ['volley', 'raise', 'blink'],
     flavor: 'obsidian_lich',
   },
-  // PR2 placeholder — PR4 upgrades into the full 3-phase Aethelgard encounter.
-  observatory_archon: {
-    name: 'Observatory Archon', family: 'machines', hp: 2000, speed: 50, dmg: 36, size: 48, xp: 800, def: 100, knockResist: 1,
-    see: 280, fov: 360, hear: 2, atk: 'boss', atkRange: 48,
-    desc: 'A brass colossus wreathed in broken starlight. The lens still turns.',
-    codex: 'Placeholder Archon. Charges, fires void lances, and summons rift drones. Lightning bites deepest.',
-    phases: ['charge', 'drones', 'spin'],
+  // Phase 5 PR4 — multi-stage endgame boss (Archon Sanctum).
+  aethelgard: {
+    name: 'Aethelgard, the Shattered Archon', family: 'machines', hp: 2000, speed: 44, dmg: 38, size: 52, xp: 1200, def: 100, knockResist: 1,
+    see: 280, fov: 360, hear: 2, atk: 'boss', atkRange: 52,
+    desc: 'A brass colossus shattered across its own sanctum. Starlight bleeds from every crack.',
+    codex: 'Three phases. Break LOS behind brass pylons against Starlance. Destroy Shield Conduits in phase 2. Stay on the shrinking safe ring in phase 3. Lightning bites deepest.',
+    phases: ['starlance', 'orrery_sweep', 'astrolabe_volley'],
+    flavor: 'shattered_archon',
     dropsBossKey: true,
+    arena: 'archon_sanctum',
   },
 };
 
@@ -212,11 +214,18 @@ export const BOSS_MINIONS = {
   drill_colossus: 'drone',
   rootmother: 'hound',
   tomb_lich: 'zombie',
-  observatory_archon: 'drone',
+  aethelgard: 'rift_sentinel',
+  observatory_archon: 'rift_sentinel',
 };
 
+/** Resolve PR2 placeholder id → aethelgard. */
+export function resolveBossType(type) {
+  return type === 'observatory_archon' ? 'aethelgard' : type;
+}
+
 export function enemyDef(type) {
-  return ENEMIES[type] || BOSSES[type];
+  const t = resolveBossType(type);
+  return ENEMIES[t] || BOSSES[t] || ENEMIES[type] || BOSSES[type];
 }
 
 // Damage multiplier for an element against a family (and type-specific rules).

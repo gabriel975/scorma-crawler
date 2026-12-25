@@ -8,7 +8,7 @@ import { SHIELD_REFUND, SHIELD_BP_MAP } from '../src/data/armor.js';
 import { ITEMS, makeItem } from '../src/data/items.js';
 
 console.log('test-armor-migration…');
-assert.equal(SAVE_VERSION, 5);
+assert.equal(SAVE_VERSION, 6);
 
 const raw = {
   version: 4,
@@ -52,7 +52,7 @@ const expectedRefund =
 
 const d = migrateSave({ ...raw, loadout: { ...raw.loadout, bag: [...raw.loadout.bag] }, stash: raw.stash.map((x) => ({ ...x })), unlockedBlueprints: [...raw.unlockedBlueprints] });
 
-assert.equal(d.version, 5);
+assert.equal(d.version, SAVE_VERSION);
 assert.ok(!d.loadout.shield, 'shield slot removed');
 assert.equal(d.loadout.helmet?.id, 'armor_scrap_helmet');
 assert.equal(d.loadout.vest?.id, 'armor_scrap_vest');

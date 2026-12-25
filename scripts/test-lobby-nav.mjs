@@ -43,9 +43,11 @@ assert.ok(/\.lobby-bottom \{[^}]*pointer-events:\s*none/s.test(css), 'bottom bar
 assert.ok(!css.includes('.side-tabs {'), 'side-tabs CSS removed');
 assert.ok(!stash.includes('lobby-main'), 'lobby-main column layout removed');
 
-assert.strictEqual(LOBBY_QUESTS.length, 3);
-assert.ok(QUEST_DEFS.mines.title.includes('Ore'));
+assert.strictEqual(LOBBY_QUESTS.length, 4);
+assert.ok(QUEST_DEFS.foundry.title.includes('Furnace'));
+assert.ok(QUEST_DEFS.mines.title.includes('Furnace'));
 assert.ok(QUEST_DEFS.roots.title.includes('Heart'));
 assert.ok(QUEST_DEFS.tombs.title.includes('Seals'));
+assert.ok(QUEST_DEFS.observatory.title.includes('Orrery'));
 
 console.log('test-lobby-nav: ok');

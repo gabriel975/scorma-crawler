@@ -133,7 +133,7 @@ const SAVE = {
   freeKit: false,
   freeLoadout: false,
   lore: [],
-  questProgress: { mines_1: 5 },
+  questProgress: { foundry_1: 5 },
   questClaimed: [],
   dailyDay: -1,
   dailyContracts: [],

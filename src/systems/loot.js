@@ -538,9 +538,52 @@ export function rollEnemyDrop(rng, type, {
   return out;
 }
 
-export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null } = {}) {
+export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null, bossType = null } = {}) {
+  const biomeId = biome?.id || 'foundry';
+  const isArchon = bossType === 'aethelgard' || bossType === 'observatory_archon' || biomeId === 'observatory';
+
+  // Phase 5 PR4 — Aethelgard guaranteed endgame package.
+  if (isArchon) {
+    const items = [];
+    const key = safeMake('key_boss', 1, { map: biomeId }) || safeMake('key_vault', 1, { map: biomeId });
+    if (key) items.push(key);
+    // 1 guaranteed Legendary gear piece (force legendary tier).
+    let legendaryGear = null;
+    for (let attempt = 0; attempt < 12 && !legendaryGear; attempt++) {
+      const kind = rng.weighted({ gun: 25, magic: 25, armor: 25, kit: 15, mod: 10 });
+      if (kind === 'armor') {
+        legendaryGear = armorLootItem(rng, { curve: [0, 0, 0, 0, 100, 0], biome, luck });
+      } else {
+        const d = pickOfTier(rng, kind, 'legendary', gearFilter);
+        if (d) {
+          legendaryGear = safeMake(d.id, 1);
+          if (legendaryGear) attachMods(rng, legendaryGear, d);
+        }
+      }
+      if (legendaryGear && ITEMS[legendaryGear.id]?.tier !== 'legendary') legendaryGear = null;
+    }
+    if (!legendaryGear) {
+      legendaryGear = gearItem(rng, { curve: [0, 0, 0, 0, 100, 0], biome, luck });
+    }
+    if (legendaryGear) items.push(legendaryGear);
+    // 1 guaranteed Perfect gem.
+    {
+      const types = Object.keys(GEM_TYPES);
+      if (types.length) {
+        const gem = safeMake(gemId(rng.pick(types), 'perfect'));
+        if (gem) items.push(gem);
+      }
+    }
+    // 1 Blueprint roll at Legendary odds (always attempt legendary BP).
+    maybeBlueprint(rng, items, 1, 'legendary', unlockedBlueprints);
+    const m1 = materialItem(rng, biome, 3, 3);
+    if (m1) items.push(m1);
+    if (itemExists('mat_void')) items.push(safeMake('mat_void', rng.int(2, 3)));
+    return { items: items.filter(Boolean), credits: rng.int(600, 900) };
+  }
+
   const items = [];
-  const key = safeMake('key_boss', 1, { map: biome?.id || 'foundry' }) || safeMake('key_vault', 1, { map: biome?.id || 'foundry' });
+  const key = safeMake('key_boss', 1, { map: biomeId }) || safeMake('key_vault', 1, { map: biomeId });
   if (key) items.push(key);
   const g1 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });
   const g2 = gearItem(rng, { curve: TIER_CURVES.boss, biome, luck });

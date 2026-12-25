@@ -181,10 +181,13 @@ assert.ok(/fetch-depth:\s*0/.test(deploySrc), 'deploy workflow must fetch full g
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 assert.ok(parseSemver(pkg.version), 'package.json version is semver');
-assert.ok(
-  parseSemver(pkg.version).minor >= 10,
-  `baseline minor should reflect shipped feature milestones, got ${pkg.version}`,
-);
+{
+  const v = parseSemver(pkg.version);
+  assert.ok(
+    v.major >= 3 || v.minor >= 10,
+    `baseline should reflect shipped feature milestones, got ${pkg.version}`,
+  );
+}
 
 // Live resolve against this repo should at least parse (git may or may not see the
 // uncommitted version bump yet — either baseline or baseline+N is fine).

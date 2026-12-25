@@ -291,7 +291,11 @@ export const RaidInteractables = {
   unlockLore(opts = {}) {
     const d = save.data;
     const pool = LORE.filter((l) => !d.lore.includes(l.id));
-    let candidates = pool.filter((l) => l.map === this.biome.id);
+    const biomeId = this.biome?.id;
+    let candidates = pool.filter((l) => l.map === biomeId
+      || (biomeId === 'foundry' && l.map === 'mines')
+      || (biomeId === 'conservatory' && l.map === 'roots')
+      || (biomeId === 'catacombs' && l.map === 'tombs'));
     if (opts.room) {
       const roomMatch = candidates.filter((l) => l.room === opts.room);
       if (roomMatch.length) candidates = roomMatch;
@@ -978,13 +982,18 @@ export const RaidInteractables = {
           };
         }
       }
-    } else if (q.id === 'tombs_seals') {
+    } else if (q.id === 'tombs_seals' || q.id === 'observatory_orrery') {
+      const isOrrery = q.id === 'observatory_orrery';
       if (q.plaque) {
         const x = q.plaque.x * TILE + 8;
         const y = q.plaque.y * TILE + 8;
         if (near(x, y, 26)) {
           const order = (q.plaque.order || q.order || []).map((s) => SEAL_GLYPHS[s] || '?').join(' ');
-          return { prompt: `<b>Plaque</b> · seal order: ${order}` };
+          return {
+            prompt: isOrrery
+              ? `<b>Star Chart</b> · dial order: ${order}`
+              : `<b>Plaque</b> · seal order: ${order}`,
+          };
         }
       }
       for (const seal of q.seals || []) {
@@ -994,7 +1003,11 @@ export const RaidInteractables = {
         if (!near(x, y, 26)) continue;
         const glyph = SEAL_GLYPHS[seal.symbol] || '?';
         return {
-          prompt: seal.lit ? `<b>Seal ${glyph}</b> · lit` : `Press <b>${E}</b> to light seal ${glyph}`,
+          prompt: seal.lit
+            ? (isOrrery ? `<b>Dial ${glyph}</b> · aligned` : `<b>Seal ${glyph}</b> · lit`)
+            : (isOrrery
+              ? `Press <b>${E}</b> to align dial ${glyph}`
+              : `Press <b>${E}</b> to light seal ${glyph}`),
           action: seal.lit
             ? null
             : () => this.req('quest', { event: { kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y } }, () => this.runQuestEvent({ kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y })),

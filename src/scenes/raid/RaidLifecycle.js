@@ -167,6 +167,7 @@ export const RaidLifecycle = {
       kills: me.kills || 0,
       eliteKills: this.eliteKills || 0,
       bossKilled: !!this.bossKilled,
+      bossType: this.bossKillType || null,
       containersOpened: this.containersOpened || 0,
       biomeQuestCompleted: !!this.quest?.complete,
     });
@@ -307,6 +308,7 @@ export const RaidLifecycle = {
         kills: me.kills || 0,
         eliteKills: this.eliteKills || 0,
         bossKilled: !!this.bossKilled,
+        bossType: this.bossKillType || null,
         containersOpened: this.containersOpened || 0,
         biomeQuestCompleted: !!this.quest?.complete,
       });

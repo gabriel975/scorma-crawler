@@ -89,7 +89,7 @@ export function recordRaidQuestEvents(saveData, summary = {}, day = utcDayIndex(
   ensureDailyContracts(saveData, day);
 
   // Story quests (only active quest per track advances)
-  for (const track of ['mines', 'roots', 'tombs']) {
+  for (const track of ['foundry', 'conservatory', 'catacombs', 'observatory']) {
     const q = getActiveStoryQuest(saveData, track);
     if (!q) continue;
     const d = metricDelta(q, summary);
@@ -173,7 +173,7 @@ export function countClaimableQuests(saveData, day = utcDayIndex()) {
   ensureSaveFields(saveData);
   ensureDailyContracts(saveData, day);
   let n = 0;
-  for (const track of ['mines', 'roots', 'tombs']) {
+  for (const track of ['foundry', 'conservatory', 'catacombs', 'observatory']) {
     const q = getActiveStoryQuest(saveData, track);
     if (q && (saveData.questProgress[q.id] || 0) >= q.target) n++;
   }

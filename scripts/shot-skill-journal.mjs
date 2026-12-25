@@ -33,7 +33,7 @@ await page.evaluate(() => {
       shield: null, tool1: null, tool2: null, safe: null, bag: [],
     },
     freeKit: false,
-    lore: ['l01', 'l04', 'l06'],
+    lore: ['f01', 'k01', 'c01'],
     stats: { raids: 5, extractions: 2, deaths: 3, kills: 40, bossKills: 1, creditsEarned: 2000 },
     settings: { sound: false, shake: true },
     traderDay: -1,

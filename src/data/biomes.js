@@ -15,14 +15,20 @@ export const LEGACY_BIOME_MAP = {
   tombs: 'catacombs',
 };
 
-/** New biome → legacy quest / lore / special-room key (until PR4). */
+/**
+ * Canonical biome → quest-builder key.
+ * Phase 5 PR4: quests use foundry/conservatory/catacombs/observatory directly;
+ * legacy mines/roots/tombs still resolve for old fixtures.
+ */
 export const QUEST_BIOME_ALIAS = {
-  foundry: 'mines',
-  conservatory: 'roots',
-  catacombs: 'tombs',
-  // Observatory has no legacy quest line yet — reuse catacombs seals lightly or none.
-  observatory: null,
-  training: 'mines',
+  foundry: 'foundry',
+  conservatory: 'conservatory',
+  catacombs: 'catacombs',
+  observatory: 'observatory',
+  training: 'foundry',
+  mines: 'foundry',
+  roots: 'conservatory',
+  tombs: 'catacombs',
 };
 
 export const BIOMES = {
@@ -120,7 +126,7 @@ export const BIOMES = {
     diffName: 'Endgame',
     blurb: 'Brass lenses and a broken sky. The Archon waits beyond the star-map hall.',
     families: { machines: 30, undead: 30, cultists: 25, beasts: 15 },
-    boss: 'observatory_archon',
+    boss: 'aethelgard',
     elite: 'rift_sentinel',
     lootBonus: 0.4,
     enemyCount: 48,
