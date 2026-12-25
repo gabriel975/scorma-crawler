@@ -186,6 +186,7 @@ const SAVE = {
   },
   freeKit: false,
   freeLoadout: false,
+  nameSet: true,
   selectedMap: 'foundry',
   lore: [],
   stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
@@ -201,16 +202,36 @@ await page.addInitScript((data) => {
 await page.goto(base + (base.includes('?') ? '&' : '?') + 'debug=1', { waitUntil: 'networkidle', timeout: 90000 });
 await page.waitForTimeout(800);
 
-// Open map picker and select Catacombs if UI is present; otherwise set via app API.
-const clicked = await page.evaluate(() => {
-  const cards = [...document.querySelectorAll('.biome, .deploy-maps .biome, .map-select-grid .biome')];
-  const hit = cards.find((c) => /Obsidian Catacombs/i.test(c.textContent || ''));
-  if (hit) { hit.click(); return true; }
-  const stash = window.__scorma?.app?.stash;
-  if (stash?.setBiome) { stash.setBiome('catacombs'); return true; }
-  return false;
-});
+// Menu → Lobby → Select Map (biome cards only render on the map-select screen).
+const start = page.getByRole('button', { name: /^(Start|Continue)$/i });
+await start.first().waitFor({ timeout: 30000 });
+await start.first().click();
+await page.waitForTimeout(500);
+
+const selectMap = page.getByRole('button', { name: /Select Map/i });
+assert.ok(await selectMap.count(), 'Select Map button missing in lobby');
+await selectMap.first().click();
+await page.waitForTimeout(400);
+
+let clicked = false;
+const card = page.locator('.biome', { hasText: /Obsidian Catacombs/i });
+if (await card.count()) {
+  await card.first().click();
+  clicked = true;
+} else {
+  // Fallback: stash screen API (debug build exposes getStashScreen, not app.stash).
+  clicked = await page.evaluate(() => {
+    const sc = window.__scorma?.getStashScreen?.();
+    if (sc?.setBiome) {
+      sc.setBiome('catacombs');
+      sc.render?.();
+      return true;
+    }
+    return false;
+  });
+}
 assert.ok(clicked, 'could not select Obsidian Catacombs');
+await page.waitForTimeout(200);
 
 const mapAfter = await page.evaluate(() => {
   try {
