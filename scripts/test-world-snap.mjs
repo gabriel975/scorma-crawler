@@ -72,4 +72,64 @@ applyWorldSnapshot(spentScene, spentSnap);
 assert.strictEqual(spentScene.extractPoints[0].used, false, 'waypoint must be reusable after snap');
 assert.strictEqual(spentScene.extractPoints[0].sprite.tint, null, 'spent tint cleared on reusable reset');
 
+// Phase 5 PR3 — cover / shortcuts / traps / hazard state round-trip
+{
+  const broken = new Set();
+  const opened = new Set();
+  const trapCool = new Map();
+  let hazApplied = null;
+  const interactive = {
+    ...fakeScene,
+    getCoverSnap() {
+      return [
+        { id: 'cv0', hp: 0, broken: true, kind: 'foundry_crate' },
+        { id: 'cv1', hp: 22, broken: false, kind: 'foundry_crate' },
+      ];
+    },
+    getExplosiveSnap() {
+      return [{ id: 'xp0', kind: 'slag_drum', exploded: true }];
+    },
+    getShortcutSnap() {
+      return [{ id: 'sc0', open: true, kind: 'power_switch' }];
+    },
+    getTrapSnap() {
+      return [{ id: 'bt0', kind: 'steam_vent', armed: true, coolingUntil: 12, telegraphUntil: 0, triggered: true }];
+    },
+    getHazardSnap() {
+      return { id: 'slag_surge', stage: 2, active: true, nextPulseAt: 330, pulseUntil: 0, telegraphUntil: 0, rings: 0, clearedUntil: 0, miasmaThick: false };
+    },
+    applyCoverSnapshot(list) {
+      for (const c of list) if (c.broken) broken.add(c.id);
+    },
+    applyExplosiveSnapshot() {},
+    applyShortcutSnapshot(list) {
+      for (const s of list) if (s.open) opened.add(s.id);
+    },
+    applyTrapSnapshot(list) {
+      for (const t of list) trapCool.set(t.id, t.coolingUntil);
+    },
+    applyHazardSnapshot(s) { hazApplied = s; },
+  };
+  const isnap = buildWorldSnapshot(interactive);
+  assert.ok(isnap.cover.some((c) => c.id === 'cv0' && c.broken));
+  assert.ok(isnap.shortcuts.some((s) => s.id === 'sc0' && s.open));
+  assert.ok(isnap.biomeTraps.some((t) => t.id === 'bt0' && t.coolingUntil === 12));
+  assert.strictEqual(isnap.hazardState.id, 'slag_surge');
+  assert.strictEqual(isnap.hazardState.stage, 2);
+
+  const otherI = {
+    ...interactive,
+    applyCoverSnapshot: interactive.applyCoverSnapshot,
+    applyShortcutSnapshot: interactive.applyShortcutSnapshot,
+    applyTrapSnapshot: interactive.applyTrapSnapshot,
+    applyHazardSnapshot: interactive.applyHazardSnapshot,
+  };
+  applyWorldSnapshot(otherI, isnap);
+  assert.ok(broken.has('cv0'));
+  assert.ok(opened.has('sc0'));
+  assert.strictEqual(trapCool.get('bt0'), 12);
+  assert.strictEqual(hazApplied?.id, 'slag_surge');
+  assert.strictEqual(hazApplied?.active, true);
+}
+
 console.log('test-world-snap ok');

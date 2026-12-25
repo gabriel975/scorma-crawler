@@ -56,6 +56,7 @@ import {
 import {
   applyMendingHotToTarget, mendingPulseNetPayload, MENDING_PULSE_RADIUS,
 } from '../../systems/armorHooks.js';
+import { MapCoverShortcuts } from './mapCoverShortcuts.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidInteractables = {
@@ -843,6 +844,25 @@ export const RaidInteractables = {
       l.sprite.destroy();
       this.unlockLore({ room: l.room || null });
     }
+    // Phase 5 shortcuts (switches / valves / levers / one-way gates / breach walls)
+    if (!action) {
+      for (const sc of this.shortcuts?.values?.() || []) {
+        if (sc.open) continue;
+        if (!near(sc.wx, sc.wy, Ix.radiusDefault ?? 26)) continue;
+        if (sc.opens === 'breach') {
+          holdTime = Ix.jammedDoorHold ?? 1.8;
+          prompt = `Hold <b>${E}</b> to breach ${sc.label || 'wall'} (${Math.round((sc.progress || 0) * 100)}%)`;
+          action = () => this.openShortcut(sc.id);
+        } else if (sc.opens === 'one_way') {
+          prompt = `Press <b>${E}</b> to open ${sc.label || 'one-way gate'} (Inner side)`;
+          action = () => this.tryShortcutInteract(sc);
+        } else {
+          prompt = `Press <b>${E}</b> to use ${sc.label || 'switch'}`;
+          action = () => this.tryShortcutInteract(sc);
+        }
+        break;
+      }
+    }
     // jammed doors (breach cracks) — Hold E with crowbar (always available)
     {
       let best = null;
@@ -1171,3 +1191,5 @@ export const RaidInteractables = {
     }
   }
 };
+
+Object.assign(RaidInteractables, MapCoverShortcuts);

@@ -125,6 +125,12 @@ export function buildWorldSnapshot(scene) {
           coreExposed: !!scene.boss.coreExposed,
         }
       : null,
+    // Phase 5 PR3 — map interactivity for late joiners / host transfer
+    cover: scene.getCoverSnap?.() || [],
+    explosives: scene.getExplosiveSnap?.() || [],
+    shortcuts: scene.getShortcutSnap?.() || [],
+    biomeTraps: scene.getTrapSnap?.() || [],
+    hazardState: scene.getHazardSnap?.() || null,
   };
 }
 
@@ -246,4 +252,11 @@ export function applyWorldSnapshot(scene, snap) {
     rp.downed = !!r.downed;
     rp.extracted = !!r.extracted;
   }
+
+  // Phase 5 PR3 interactivity
+  if (snap.cover) scene.applyCoverSnapshot?.(snap.cover);
+  if (snap.explosives) scene.applyExplosiveSnapshot?.(snap.explosives);
+  if (snap.shortcuts) scene.applyShortcutSnapshot?.(snap.shortcuts);
+  if (snap.biomeTraps) scene.applyTrapSnapshot?.(snap.biomeTraps);
+  if (snap.hazardState) scene.applyHazardSnapshot?.(snap.hazardState);
 }

@@ -361,9 +361,9 @@ export const RaidCombatLoop = {
       const f = i / steps;
       const tx = Math.floor((x1 + dx * f) / TILE);
       const ty = Math.floor((y1 + dy * f) / TILE);
-      if (tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h || blocksSight(lvl.grid[ty * lvl.w + tx])) {
-        return false;
-      }
+      if (tx < 0 || ty < 0 || tx >= lvl.w || ty >= lvl.h) return false;
+      if (blocksSight(lvl.grid[ty * lvl.w + tx])) return false;
+      if (this.coverBlocksSightAt?.(tx, ty)) return false;
     }
     return true;
   },
@@ -391,6 +391,31 @@ export const RaidCombatLoop = {
       if (Math.hypot(c.wx - p.x, c.wy - p.y) > range + 8) continue;
       if (!this.hasClearWallLOS(p.x, p.y, c.wx, c.wy)) continue;
       this.requestOpen(c);
+      hit = true;
+    }
+    // Destructible cover + explosive props
+    for (const cover of this.cover?.values?.() || []) {
+      if (cover.broken) continue;
+      if (Math.hypot(cover.wx - p.x, cover.wy - p.y) > range + 8) continue;
+      if (!this.hasClearWallLOS(p.x, p.y, cover.wx, cover.wy)) continue;
+      this.hitCover(cover.id, dmg, p.id);
+      hit = true;
+    }
+    for (const prop of this.explosiveProps?.values?.() || []) {
+      if (prop.exploded) continue;
+      if (Math.hypot(prop.wx - p.x, prop.wy - p.y) > range + 8) continue;
+      if (!this.hasClearWallLOS(p.x, p.y, prop.wx, prop.wy)) continue;
+      this.explodeProp(prop.id, p.id);
+      hit = true;
+    }
+    // Breachable shortcut walls via heavy melee
+    for (const sc of this.shortcuts?.values?.() || []) {
+      if (sc.open || sc.opens !== 'breach') continue;
+      const [tx, ty] = sc.tiles?.[0] || [sc.x, sc.y];
+      const wx = tx * TILE + 8;
+      const wy = ty * TILE + 8;
+      if (Math.hypot(wx - p.x, wy - p.y) > range + 10) continue;
+      this.damageShortcutBreach(sc.id, 0.2);
       hit = true;
     }
     if (this.pvp) {
