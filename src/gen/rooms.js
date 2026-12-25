@@ -19,6 +19,7 @@ import {
   WING_CONNECTOR_WIDTH,
   WING_META,
 } from './wings.js';
+import { placeBiomeInteractivity } from './mapInteractivityPlace.js';
 
 // Mirror cave.js tile ids (avoid circular import with cave.js).
 const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
@@ -2114,12 +2115,26 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
 
+  const interact = placeBiomeInteractivity({
+    grid, W, H, biomeId: biomeKey, rng,
+    placedRooms: placed.map((p) => ({
+      x: p.x, y: p.y, w: p.w, h: p.h, wingId: p.wingId || null,
+    })),
+    props, spawns,
+  });
+
   return {
     w: W, h: H, grid, spawns, rooms,
     extracts,
     generator: null,
     portalSpots: [],
     containers, props, enemies, lore, quests,
+    cover: interact.cover,
+    explosives: interact.explosives,
+    biomeTraps: interact.biomeTraps,
+    shortcuts: interact.shortcuts,
+    hazardMarkers: interact.hazardMarkers,
+    hazardSafe: interact.hazardSafe,
     wings: wingLayout ? {
       spawnSide: wingLayout.spawnSide,
       bands: wingLayout.bands,

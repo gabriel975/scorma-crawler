@@ -186,6 +186,13 @@ async function main() {
         hasHatch: !!hatch,
         hasWingHud: typeof raid?.wingHudText === 'string',
         hasWingLabels: !!(raid?.level?.wings?.labels),
+        // Phase 5 PR3 interactivity
+        coverCount: raid?.cover?.size || raid?.level?.cover?.length || 0,
+        explosiveCount: raid?.explosiveProps?.size || raid?.level?.explosives?.length || 0,
+        trapCount: raid?.biomeTraps?.size || raid?.level?.biomeTraps?.length || 0,
+        shortcutCount: raid?.shortcuts?.size || raid?.level?.shortcuts?.length || 0,
+        hazardMarkerCount: raid?.hazardMarkers?.length || raid?.level?.hazardMarkers?.length || 0,
+        hazardId: raid?.hazardDef?.id || raid?.hazardState?.id || null,
         layers,
         particleCount,
         glowCount,
@@ -210,6 +217,12 @@ async function main() {
       if (live.landmarks < 4) throw new Error(`${biome}: expected ≥4 landmarks, got ${live.landmarks}`);
       if (!live.hasWingLabels) throw new Error(`${biome}: missing level.wings labels`);
       if (!live.hasHatch) throw new Error(`${biome}: missing hatch (deep extract)`);
+      if (!live.coverCount) throw new Error(`${biome}: expected destructible cover`);
+      if (!live.explosiveCount) throw new Error(`${biome}: expected explosive props`);
+      if (!live.trapCount) throw new Error(`${biome}: expected biome traps`);
+      if (!live.shortcutCount) throw new Error(`${biome}: expected shortcuts`);
+      if (!live.hazardMarkerCount) throw new Error(`${biome}: expected hazard markers`);
+      if (!live.hazardId) throw new Error(`${biome}: expected hazard def`);
     }
     if (!live.spawns) throw new Error(`${biome}: missing spawns`);
     for (const [k, ok] of Object.entries(live.layers)) {

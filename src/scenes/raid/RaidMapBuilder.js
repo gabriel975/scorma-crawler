@@ -203,7 +203,10 @@ export const RaidMapBuilder = {
 
   solidAt(tx, ty) {
     if (isSolid(this.tileAt(tx, ty))) return true;
-    return this.tempSolid.has(ty * this.level.w + tx);
+    if (this.tempSolid.has(ty * this.level.w + tx)) return true;
+    // Destructible cover & closed shortcut tiles block projectiles + pathing.
+    if (this.coverBlocksProjAt?.(tx, ty)) return true;
+    return false;
   },
 
   setTile(tx, ty, kind) {
@@ -328,7 +331,12 @@ export const RaidMapBuilder = {
 
   buildVision() {
     const lvl = this.level;
-    this.vision = new Vision(lvl.w, lvl.h, (tx, ty) => blocksSight(this.tileAt(tx, ty)) || this.tempSolid.has(ty * lvl.w + tx) || this.tempSight.has(ty * lvl.w + tx));
+    this.vision = new Vision(lvl.w, lvl.h, (tx, ty) => (
+      blocksSight(this.tileAt(tx, ty))
+      || this.tempSolid.has(ty * lvl.w + tx)
+      || this.tempSight.has(ty * lvl.w + tx)
+      || !!this.coverBlocksSightAt?.(tx, ty)
+    ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
     this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH_DARKNESS);

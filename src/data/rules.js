@@ -123,6 +123,19 @@ export const RULES_DEFAULTS = {
     caveinInterval: 7,
     caveinRadius: 20,
     caveinDamage: 25,
+    // Phase 5 PR3 — upgraded biome hazards
+    slagSurge: {
+      startAt: 300, interval: 30, duration: 6, telegraph: 2.5, tick: 0.5, dmg: 6,
+    },
+    sporeBloom: {
+      startAt: 270, interval: 25, dmgPerSec: 3, moveSlow: 0.15, visionMul: 0.7, fireClearSec: 10,
+    },
+    magmaTremors: {
+      startAt: 210, interval: 20, duration: 8, telegraph: 2, tick: 0.5, dmg: 8, miasmaVisionCut: 0.2,
+    },
+    astralRift: {
+      startAt: 180, interval: 22, telegraph: 2, pullPx: 40, ringDmg: 20,
+    },
   },
   combat: {
     pvpDamageMul: 0.7,

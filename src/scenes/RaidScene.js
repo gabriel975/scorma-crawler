@@ -45,6 +45,8 @@ import { RaidCombatLoop } from './raid/RaidCombatLoop.js';
 import { RaidInteractables } from './raid/RaidInteractables.js';
 import { RaidSpectator } from './raid/RaidSpectator.js';
 import { RaidLifecycle } from './raid/RaidLifecycle.js';
+import { RaidHazards } from './raid/RaidHazards.js';
+import { RaidTraps } from './raid/RaidTraps.js';
 
 /**
  * Raid orchestrator — scene lifecycle, input, and per-frame update.
@@ -184,6 +186,8 @@ export default class RaidScene extends Phaser.Scene {
 
     this.buildMap();
     this.buildProps();
+    this.initMapInteractivity();
+    this.initBiomeTraps();
     this.buildVision();
     this.buildPlayers();
     this.buildEnemies();
@@ -194,6 +198,7 @@ export default class RaidScene extends Phaser.Scene {
     this.buildInput();
     this.buildNet();
     this.computeMiasmaDistances();
+    this.initBiomeHazards();
     this.initSpecialRooms();
     this.buildQuestSprites();
 
@@ -969,7 +974,10 @@ export default class RaidScene extends Phaser.Scene {
         if (c) this.spawnPack(c[0] * TILE + 8, c[1] * TILE + 8, 2 + Math.floor(t / 240));
       }
     }
-    // hazards
+    // Phase 5 biome traps + upgraded hazards
+    this.updateBiomeTraps?.(dt);
+    this.updateBiomeHazards?.(dt);
+    // Legacy miasma escalation (still used under Magma Tremors / fallbacks)
     if (!this.training && t >= this.hazardStart) {
       const level = 1 + Math.floor((t - this.hazardStart) / 25);
       if (level > this.hazardLevel) this.setHazard(level);
@@ -1024,10 +1032,12 @@ export default class RaidScene extends Phaser.Scene {
   updateVision() {
     const me = this.me;
     const miasmaMul = me.inMiasma ? (RULES.hazard?.miasmaVisionMul ?? 0.7) : 1;
+    const biomeHazMul = this.biomeHazardVisionMul?.() ?? 1;
+    const visionMul = miasmaMul * biomeHazMul * (this.mods?.visionMul || 1);
     const useCone = RULES.fog?.useViewCone !== false;
     const fov = useCone ? (84 * Math.PI) / 180 : Math.PI * 2;
-    const range = (me.visionRange || RULES.fog?.range || 150) * miasmaMul * (this.mods?.visionMul || 1);
-    const halo = (me.lightRadius || RULES.fog?.halo || 48) * miasmaMul * (this.mods?.visionMul || 1);
+    const range = (me.visionRange || RULES.fog?.range || 150) * visionMul;
+    const halo = (me.lightRadius || RULES.fog?.halo || 48) * visionMul;
     const observer = (me.dead || this.spectating) && !this.solo ? this.spectateTarget() : me;
     this._visionObserver = observer;
     this._visionHalo = halo;
@@ -1337,6 +1347,8 @@ Object.assign(
   RaidNetSync,
   RaidCombatLoop,
   RaidInteractables,
+  RaidHazards,
+  RaidTraps,
   RaidSpectator,
   RaidLifecycle,
 );

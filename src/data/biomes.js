@@ -39,7 +39,7 @@ export const BIOMES = {
     enemyCount: 30,
     size: 78,
     fill: 0.455,
-    hazard: 'cavein',
+    hazard: 'slag_surge',
     liquid: 'slag',
     palette: {
       floor: paletteFloor('#3e3a38'),
@@ -68,7 +68,7 @@ export const BIOMES = {
     enemyCount: 36,
     size: 84,
     fill: 0.47,
-    hazard: 'flood',
+    hazard: 'spore_bloom',
     liquid: 'spores',
     palette: {
       floor: paletteFloor('#2f4a3c'),
@@ -97,7 +97,7 @@ export const BIOMES = {
     enemyCount: 42,
     size: 90,
     fill: 0.48,
-    hazard: 'miasma',
+    hazard: 'magma_tremors',
     liquid: 'lava',
     palette: {
       floor: paletteFloor('#2b2530'),
@@ -126,7 +126,7 @@ export const BIOMES = {
     enemyCount: 48,
     size: 96,
     fill: 0.49,
-    hazard: 'miasma',
+    hazard: 'astral_rift',
     liquid: 'void',
     unlockAfter: 'catacombs',
     palette: {

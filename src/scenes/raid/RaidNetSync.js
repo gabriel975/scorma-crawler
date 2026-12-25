@@ -153,6 +153,10 @@ export const RaidNetSync = {
       else if (m.kind === 'zone') this.addZone(m.zone);
       else if (m.kind === 'burn') this.addBurn(m.x, m.y, m.owner);
       else if (m.kind === 'trap') this.addTrap(m.x, m.y, m.owner);
+      else if (m.kind === 'coverHit') this.hitCover(m.id, m.amount, from);
+      else if (m.kind === 'propExplode') this.explodeProp(m.id, from);
+      else if (m.kind === 'shortcutOpen') this.openShortcut(m.id);
+      else if (m.kind === 'trapTrigger') this.triggerBiomeTrap(m.id);
       else if (m.kind === 'reviving') {
         if (m.to === this.myId) this.beingRevivedUntil = this.time_ + 0.6;
         else this.net.sendTo(m.to, { t: 'reviving', by: from });
@@ -292,6 +296,12 @@ export const RaidNetSync = {
       case 'burn': this.addBurn(m.x, m.y, m.owner, true); break;
       case 'trap': this.addTrap(m.x, m.y, m.owner, true); break;
       case 'trapGone': { const t = this.traps.find((x) => x.id === m.id); if (t) { t.sprite.destroy(); this.traps.splice(this.traps.indexOf(t), 1); } break; }
+      case 'coverHit': this.applyCoverHit?.(m); break;
+      case 'coverBreak': this.applyCoverBreak?.(m); break;
+      case 'propExplode': this.applyPropExplode?.(m); break;
+      case 'trapTrigger': this.applyTrapTrigger?.(m); break;
+      case 'shortcutOpen': this.applyShortcutOpen?.(m); break;
+      case 'hazardPulse': this.applyHazardPulse?.(m); break;
       case 'light': this.addLight(m.x, m.y, m.r, m.ttl, true); break;
       case 'telegraph': {
         const k = m.kind || (m.line ? 'line' : 'circle');

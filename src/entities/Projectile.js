@@ -76,7 +76,16 @@ export class Projectile {
       const nx = this.x + (this.vx * dt * slow) / steps;
       const ny = this.y + (this.vy * dt * slow) / steps;
       this.traveled += Math.hypot(nx - this.x, ny - this.y);
-      if (!this.pierceWalls && s.solidAt(Math.floor(nx / TILE), Math.floor(ny / TILE))) {
+      const ttx = Math.floor(nx / TILE);
+      const tty = Math.floor(ny / TILE);
+      // Explosive props sit on floor — check before wall solid so shots can detonate them.
+      if (s.explosiveProps?.size && s.hitExplosiveAt?.(ttx, tty, this.owner)) {
+        this.onWall(nx, ny);
+        return;
+      }
+      if (!this.pierceWalls && s.solidAt(ttx, tty)) {
+        // Destructible cover absorbs the hit (and may break).
+        s.hitCoverAt?.(ttx, tty, this.dmg, this.owner);
         this.onWall(nx, ny);
         return;
       }
