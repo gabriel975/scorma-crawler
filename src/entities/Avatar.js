@@ -8,6 +8,15 @@ import { WORLD_ART_SCALE, ART_SCALE } from '../config.js';
 import { applyArtScale } from '../gen/artScale.js';
 import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 
+/**
+ * `player_side` vector/pixel art faces LEFT. Flip when horizontal aim is RIGHT.
+ * Shared by local Avatar, RemotePlayer (via Avatar.setVisual), and cosmetics hat flip.
+ * @param {number} aimCos cos(aimAngle); negative = left, positive = right
+ */
+export function playerSideNeedsFlipX(aimCos) {
+  return aimCos > 0;
+}
+
 export class Avatar {
   /**
    * @param {any} scene
@@ -176,7 +185,8 @@ export class Avatar {
     else if (cy < -0.72) dir = 'up';
     const tex = `player_${dir}`;
     if (b.texture.key !== tex) b.setTexture(tex, 0);
-    b.setFlipX(dir === 'side' && cx > 0);
+    // player_side art faces LEFT; flipX when aiming RIGHT (cos > 0).
+    b.setFlipX(dir === 'side' && playerSideNeedsFlipX(cx));
     if (moving) {
       b.anims.play(`${tex}_walk`, true);
       if (b.anims.currentAnim) b.anims.msPerFrame = sprinting ? 70 : 110;
