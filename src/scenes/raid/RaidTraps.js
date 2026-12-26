@@ -3,7 +3,7 @@
  * Phase 5 PR3 — biome traps with ≥0.8s telegraphs.
  * Triggered by players OR enemies; damage hits both.
  */
-import { TILE } from '../../config.js';
+import { TILE, WORLD_ART_SCALE } from '../../config.js';
 import { sfx } from '../../systems/sfx.js';
 import {
   trapDefForBiome,
@@ -100,7 +100,7 @@ export const RaidTraps = {
     else this.telegraphCircle(trap.wx, trap.wy, r, tele, fromNet);
     if (trap.sprite) {
       trap.sprite.setAlpha(0.95);
-      this.tweens?.add?.({ targets: trap.sprite, scale: 1.25, duration: tele * 1000, yoyo: true });
+      this.tweens?.add?.({ targets: trap.sprite, scale: 1.25 * WORLD_ART_SCALE, duration: tele * 1000, yoyo: true });
     }
     if (this.isAuthority && !fromNet) this.ev('trapTrigger', { id, until: trap.telegraphUntil, kind: trap.kind });
   },
@@ -165,7 +165,7 @@ export const RaidTraps = {
 
     trap.coolingUntil = this.time_ + (d.cooldown || 8);
     trap.armed = true;
-    if (trap.sprite) trap.sprite.setAlpha(0.55).setScale(1);
+    if (trap.sprite) trap.sprite.setAlpha(0.55).setScale(WORLD_ART_SCALE);
   },
 
   applyTrapTrigger(m) {

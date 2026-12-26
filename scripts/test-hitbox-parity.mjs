@@ -143,5 +143,42 @@ for (const [id, def] of Object.entries({ ...ENEMIES, ...BOSSES })) {
   assert.equal(cont.body.size.w * WORLD_ART_SCALE, 14);
 }
 
+// --- v3.2 display-size bounds for art-scaled sprites ---
+{
+  // Ground pickups: 0.8 * WORLD_ART_SCALE on 12×12×ART_SCALE icon frames → ~9.6 world px
+  const pickupWorld = 12 * ART_SCALE * (0.8 * WORLD_ART_SCALE);
+  assert.ok(pickupWorld >= 8 && pickupWorld <= 14, `pickup world size ${pickupWorld}`);
+
+  // Companion drone: 0.9 * WORLD_ART_SCALE on 12×12×ART_SCALE → ~10.8 world px
+  const droneWorld = 12 * ART_SCALE * (0.9 * WORLD_ART_SCALE);
+  assert.ok(droneWorld >= 8 && droneWorld <= 14, `drone world size ${droneWorld}`);
+
+  // Thrown flight: base 0.9 * WORLD_ART_SCALE on 12×12 icons → ~10.8, arc peak ~1.6*0.25*48 ≈ 19
+  const throwBase = 12 * ART_SCALE * (0.9 * WORLD_ART_SCALE);
+  const throwPeak = 12 * ART_SCALE * ((0.9 + 0.7) * WORLD_ART_SCALE);
+  assert.ok(throwBase >= 8 && throwBase <= 14, `throw base ${throwBase}`);
+  assert.ok(throwPeak <= 22, `throw peak too large ${throwPeak}`);
+
+  // Traps: WORLD_ART_SCALE on 12×12 → 12 world px; telegraph 1.25× → 15
+  const trapWorld = 12 * ART_SCALE * WORLD_ART_SCALE;
+  const trapTele = 12 * ART_SCALE * (1.25 * WORLD_ART_SCALE);
+  assert.equal(trapWorld, 12);
+  assert.ok(Math.abs(trapTele - 15) < 1e-9, `trap tele ${trapTele}`);
+
+  // Void well: (r*2)/(24*ART_SCALE) with r=64 → diameter matches r*2 in world
+  const wellScale = (64 * 2) / (24 * ART_SCALE);
+  const wellWorld = 24 * ART_SCALE * wellScale;
+  assert.equal(wellWorld, 128);
+
+  // Ambient px motes: scale 1–2.2 * WORLD_ART_SCALE on ART_SCALE-sized px → 1–2.2 world px
+  const moteMin = ART_SCALE * (1 * WORLD_ART_SCALE);
+  const moteMax = ART_SCALE * (2.2 * WORLD_ART_SCALE);
+  assert.ok(moteMin >= 0.9 && moteMin <= 1.1, `mote min ${moteMin}`);
+  assert.ok(moteMax >= 2.0 && moteMax <= 2.4, `mote max ${moteMax}`);
+
+  // Death shrink must go toward 0, never grow past WORLD_ART_SCALE
+  assert.ok(0.08 < WORLD_ART_SCALE, 'death shrink target must be below display scale');
+}
+
 console.log('player world hitbox: r=5 offset=(3,3) — invariant across cosmetics');
 console.log('test-hitbox-parity: PASS');

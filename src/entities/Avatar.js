@@ -88,30 +88,49 @@ export class Avatar {
     if (outfit.none || outfit.tint == null) this.body.clearTint();
     else this.body.setTint(outfit.tint);
 
-    // Hat overlay
+    // Hat overlay — prefer crisp baked vector cosmetic textures over tinted px4.
     if (hat.none) {
       this.hat.setVisible(false);
     } else {
       this.hat.setVisible(true);
-      if (hat.tint != null) this.hat.setTint(hat.tint);
-      else this.hat.clearTint();
+      const hatKey = `cosmetic_${hat.id}`;
+      if (this.scene.textures?.exists?.(hatKey)) {
+        this.hat.setTexture(hatKey);
+        this.hat.clearTint();
+      } else {
+        this.hat.setTexture('px4');
+        if (hat.tint != null) this.hat.setTint(hat.tint);
+        else this.hat.clearTint();
+      }
       const hs = WORLD_ART_SCALE * (hat.scale ?? 1.2);
       this.hat.setScale(hs);
     }
 
-    // Aura behind
+    // Aura behind — vector cosmetic aura when baked, else soft glow disc.
     if (aura.none) {
       this.aura.setVisible(false);
     } else {
       this.aura.setVisible(true);
-      const col = aura.color ? parseInt(String(aura.color).replace('#', ''), 16) : 0xffffff;
-      this.aura.setTint(col);
+      const auraKey = `cosmetic_${aura.id}`;
+      if (this.scene.textures?.exists?.(auraKey)) {
+        this.aura.setTexture(auraKey);
+        this.aura.clearTint();
+      } else if (this.scene.textures?.exists?.('glow_soft')) {
+        this.aura.setTexture('glow_soft');
+        const col = aura.color ? parseInt(String(aura.color).replace('#', ''), 16) : 0xffffff;
+        this.aura.setTint(col);
+      } else {
+        const col = aura.color ? parseInt(String(aura.color).replace('#', ''), 16) : 0xffffff;
+        this.aura.setTint(col);
+      }
       this.aura.setAlpha(aura.alpha ?? 0.45);
       this.aura.setScale(WORLD_ART_SCALE * (aura.scale ?? 1.2));
     }
 
-    // Weapon skin tint remembered for setVisual
+    // Weapon skin tint remembered for setVisual (vector finishes also tint held sprite)
     this._weaponTint = skin.none ? null : (skin.tint ?? null);
+    this._outfitKey = outfit.none ? null : `cosmetic_${outfit.id}`;
+    this._weaponSkinKey = skin.none ? null : `cosmetic_${skin.id}`;
   }
 
   setVisual(x, y, aim, moving, heldTex, downed, sprinting = false) {

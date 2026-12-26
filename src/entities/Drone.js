@@ -2,7 +2,7 @@ import { ITEMS } from '../data/items.js';
 import { ensureWeaponArrays, droneMaxHp, droneTurretAmmoCap } from '../systems/modUi.js';
 import { keystoneSalvageDrone } from '../systems/keystones.js';
 // @ts-check
-import { TILE } from '../config.js';
+import { TILE, WORLD_ART_SCALE } from '../config.js';
 import { findPath } from '../systems/pathfind.js';
 import { applyArmorDr } from '../systems/defense.js';
 
@@ -70,7 +70,7 @@ export class PlayerDrone {
     this.healCd = 0;
     this.zapCd = 0;
     this.outOfCombat = 0;
-    this.sprite = scene.add.image(this.x, this.y, scene.textures.exists('e_drone') ? 'e_drone' : 'bullet').setDepth(20).setScale(0.9);
+    this.sprite = scene.add.image(this.x, this.y, scene.textures.exists('e_drone') ? 'e_drone' : 'bullet').setDepth(20).setScale(0.9 * WORLD_ART_SCALE);
     this.sprite.setTint(this.legendary ? 0xffd35a : 0xb76bff);
   }
 
