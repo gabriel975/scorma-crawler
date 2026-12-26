@@ -1,16 +1,18 @@
 // @ts-check
 import { Avatar } from './Avatar.js';
+import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 
 // A peer's crawler as seen locally. Positions are interpolated between network updates.
 export class RemotePlayer {
-  constructor(scene, { id, name, team, x, y, color, joinSeq = null }) {
+  constructor(scene, { id, name, team, x, y, color, joinSeq = null, cosmetics = null }) {
     this.scene = scene;
     this.id = id;
     this.name = name;
     this.team = team;
     this.joinSeq = joinSeq;
     this.local = false;
-    this.avatar = new Avatar(scene, x, y, { physics: false, label: name, color });
+    this.cosmetics = sanitizeCosmetics(cosmetics || DEFAULT_COSMETICS);
+    this.avatar = new Avatar(scene, x, y, { physics: false, label: name, color, cosmetics: this.cosmetics });
     this.tx = x;
     this.ty = y;
     this.x = x;
@@ -91,6 +93,10 @@ export class RemotePlayer {
     this.lightRadius = m.lr || 40;
     this.luck = m.lk || 0;
     this.sprinting = !!m.sp;
+    if (m.cos) {
+      this.cosmetics = sanitizeCosmetics(m.cos);
+      this.avatar.applyCosmetics(this.cosmetics);
+    }
     this.lastUpdate = this.scene.time.now;
     // teleport on big jumps (blink / spawn)
     if (Math.hypot(this.tx - this.x, this.ty - this.y) > 90) {

@@ -4,6 +4,8 @@ import { ITEMS, gunStats, magicStats, itemName, toolSpeed } from '../data/items.
 import { WEAPON_SLOTS, crowbarItem } from '../systems/inventory.js';
 import { sfx } from '../systems/sfx.js';
 import { Avatar, heldTextureFor } from './Avatar.js';
+import { applyPlayerHitbox } from '../gen/artScale.js';
+import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 import { T } from '../gen/cave.js';
 import { PlayerDrone, droneRepairRate } from './Drone.js';
 import { ensureWeaponArrays, droneMaxHp } from '../systems/modUi.js';
@@ -28,11 +30,16 @@ const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman',
 const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
 
 export class Player {
-  constructor(scene, { id, name, team, x, y, inv, stats, noSafePocket, color }) {
+  /**
+   * @param {any} scene
+   * @param {{ id: string, name: string, team: number, x: number, y: number, inv: any, stats: any, noSafePocket?: boolean, color?: string, cosmetics?: object }} opts
+   */
+  constructor(scene, { id, name, team, x, y, inv, stats, noSafePocket, color, cosmetics }) {
     this.scene = scene;
     this.id = id;
     this.name = name;
     this.team = team;
+    this.cosmetics = sanitizeCosmetics(cosmetics || save.data?.cosmetics || DEFAULT_COSMETICS);
     this.inv = inv;
     this.stats = ensureGameplayStats(stats);
     this.abilityCd = {};
@@ -105,11 +112,13 @@ export class Player {
     this.dronePersist = {};
     this.fireMoveBoost = 0;
     this.dualRight = false;
-    this.avatar = new Avatar(scene, x, y, { physics: true, label: null, color });
+    this.avatar = new Avatar(scene, x, y, {
+      physics: true, label: null, color,
+      cosmetics: this.cosmetics,
+    });
     this.sprite = this.avatar.body;
-    // Center the hit circle on the 16×16 sprite (origin 0.5). An offset of (3,7)
-    // sat the body 4px low and jammed crawlers against ceiling tiles in 1-wide halls.
-    this.sprite.body.setCircle(5, 3, 3);
+    // STRICT: hitbox from canonical constants × ART_SCALE — never from sprite/cosmetic bounds.
+    applyPlayerHitbox(this.sprite.body);
     this.sprite.body.setMaxVelocity(400, 400);
     this.sprite.player = this;
     this.onEquipChanged();
@@ -419,6 +428,7 @@ export class Player {
       this.staminaDelay = Math.max(0.15, 0.7 + (stats.staminaDelayBonus || stats.staminaDelay || 0));
       this.casting = 0;
       sfx.play('dodge');
+      this.avatar.playDodge?.(this.dodgeDir.x, this.dodgeDir.y);
       s.fx.particles(this.x, this.y + 4, { count: 5, color: 0x6b6a78, speed: 30, life: 250 });
       s.noise(this.x, this.y, 50 * (stats.dodgeNoiseMul || 1) * stats.noiseMul);
       keystoneOnDodge(this);
@@ -984,6 +994,7 @@ export class Player {
       dh: Math.round(this.inv.eq.helmet?.durability ?? 0), dv: Math.round(this.inv.eq.vest?.durability ?? 0), db: Math.round(this.inv.eq.boots?.durability ?? 0),
       set: this.stats.armorSetId || null, sh: 0, sm: 0,
       dn: this.downed ? 1 : 0, dd: this.dead ? 1 : 0, ex: this.extracted ? 1 : 0, w: heldTextureFor(w, ITEMS), vx: Math.round(this.vx), vy: Math.round(this.vy), lr: Math.round(this.lightRadius), lk: +this.stats.luck.toFixed(2), sp: this.sprinting ? 1 : 0,
+      cos: this.cosmetics,
     };
   }
 

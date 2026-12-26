@@ -2,6 +2,7 @@ import { TILE } from '../config.js';
 import { enemyDef, FAMILIES, BOSS_MINIONS, resolveBossType, BOSSES } from '../data/enemies.js';
 import { findPath, canSpendPathBudget } from '../systems/pathfind.js';
 import { sfx } from '../systems/sfx.js';
+import { applyEnemyHitbox } from '../gen/artScale.js';
 import {
   isArchonBossType,
   archonNextPhase,
@@ -114,8 +115,8 @@ export class Enemy {
     const hasAnim = scene.textures.get(tex).frameTotal > 2;
     this.sprite = scene.physics.add.sprite(x, y, tex, 0).setDepth(10);
     this.sprite.enemy = this;
-    const r = Math.max(5, this.def.size / 2 - 2);
-    this.sprite.body.setCircle(r, this.sprite.width / 2 - r, this.sprite.height / 2 - r);
+    // Hitbox parity with v3.0.0: world radius unchanged when texture is ART_SCALE× + WORLD_ART_SCALE.
+    applyEnemyHitbox(this.sprite, this.def.size);
     this.sprite.body.setDrag(600, 600);
     if (type === 'wraith') this.sprite.setAlpha(0.8);
     if (hasAnim) {

@@ -61,6 +61,7 @@ import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
 import { lifestealHealAmount } from '../../systems/armorHooks.js';
+import { applyRectHitbox, bodyPx, applyArtScale } from '../../gen/artScale.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidCombatLoop = {
@@ -578,7 +579,7 @@ export const RaidCombatLoop = {
       case 'bog': {
         sfx.play('nature');
         const pt = this.spellAimPoint(p, ms, aimX, aimY);
-        this.zones.push({ id: 'bog' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 50, t: ms.duration || 4, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.4, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 50) * 2) / 24).setTint(0x6b8c3a).setAlpha(0.75), tick: 0 });
+        this.zones.push({ id: 'bog' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 50, t: ms.duration || 4, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.4, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 50) * 2) / (24 * 4)).setTint(0x6b8c3a).setAlpha(0.75), tick: 0 });
         break;
       }
       case 'fireball': {
@@ -617,7 +618,7 @@ export const RaidCombatLoop = {
       case 'mire': {
         sfx.play('nature');
         const pt = this.spellAimPoint(p, ms, aimX, aimY);
-        this.zones.push({ id: 'mire' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 45, t: ms.duration || 3, heal: 0, root: 0, team: p.team, owner: p.id, dmg: Math.round((ms.dmg ?? ms.dot ?? 6) * stats.spellMul), poison: true, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 45) * 2) / 24).setTint(0x7dce6b).setAlpha(0.8), tick: 0 });
+        this.zones.push({ id: 'mire' + Math.random().toString(36).slice(2, 7), x: pt.x, y: pt.y, r: ms.radius || 45, t: ms.duration || 3, heal: 0, root: 0, team: p.team, owner: p.id, dmg: Math.round((ms.dmg ?? ms.dot ?? 6) * stats.spellMul), poison: true, sprite: this.add.image(pt.x, pt.y, 'thorn_zone').setDepth(2).setScale(((ms.radius || 45) * 2) / (24 * 4)).setTint(0x7dce6b).setAlpha(0.8), tick: 0 });
         break;
       }
       case 'jolt': {
@@ -759,7 +760,7 @@ export const RaidCombatLoop = {
       const key = ty * this.level.w + tx;
       if (this.tempSolid.has(key)) continue;
       const sprite = this.physics.add.staticImage(tx * TILE + 8, ty * TILE + 8, 'stone_wall').setDepth(ty * TILE + 8);
-      sprite.body.setSize(16, 14).setOffset(0, 1);
+      applyRectHitbox(sprite, 16, 14, 0, 1);
       this.tempSolid.set(key, { until: this.time_ + ttl, sprite, collider: null });
       this.fx.particles(tx * TILE + 8, ty * TILE + 8, { count: 6, color: 0xc9a062, speed: 40, life: 300 });
     }
@@ -778,7 +779,7 @@ export const RaidCombatLoop = {
   },
 
   addZone(zone, fromNet = false) {
-    const sprite = this.add.image(zone.x, zone.y, 'thorn_zone').setDepth(2).setScale((zone.r * 2) / 24).setAlpha(0.8);
+    const sprite = this.add.image(zone.x, zone.y, 'thorn_zone').setDepth(2).setScale((zone.r * 2) / (24 * 4)).setAlpha(0.8);
     this.zones.push({ ...zone, sprite, tick: 0 });
     if (!fromNet && this.isAuthority) this.ev('zone', { zone });
   },

@@ -43,5 +43,11 @@ export const DEPTH_MIASMA_HAZARD = 4905;
 /** Soft caps for school-laptop 60fps. */
 export const MAX_GLOW_SPRITES = 40;
 export const MAX_AMBIENT_PARTICLES = 120;
+/** Combat VFX particle pool (Effects.particles). */
+export const MAX_COMBAT_PARTICLES = 160;
+/** Projectile trail segments. */
+export const MAX_TRAIL_SEGMENTS = 48;
+/** Dodge / motion afterimages. */
+export const MAX_AFTERIMAGES = 24;
 /** Animated tile frame rate (water / miasma / future liquids). */
 export const TILE_ANIM_FPS = 6;

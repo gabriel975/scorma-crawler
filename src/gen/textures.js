@@ -1,22 +1,29 @@
 import { PALETTE } from './palette.js';
-import { TILE, DEBUG } from '../config.js';
+import { TILE, DEBUG, ART_SCALE } from '../config.js';
+import { registerArtTexture } from './artScale.js';
 import * as S from './sprites.js';
 import { Rng } from '../systems/rng.js';
 import { BIOME_LIST, BIOMES } from '../data/biomes.js';
 import { ITEMS, throwableDefs, throwFlightTexture } from '../data/items.js';
 import { heldTextureFor } from '../entities/Avatar.js';
+import {
+  paintStylizedPixels,
+  normalizeRows,
+  walkFrameRows,
+  drawTextureKey,
+  drawTile,
+  drawMote,
+  drawRing,
+  drawGlow,
+  drawAethelgard,
+  VECTOR_DRAWERS,
+} from './vectorArt.js';
 
 function normalize(rows, w, h) {
-  const width = w || Math.max(...rows.map((r) => r.length));
-  const height = h || rows.length;
-  const out = [];
-  for (let y = 0; y < height; y++) {
-    const r = rows[y] || '';
-    out.push(r.length >= width ? r.slice(0, width) : r.padEnd(width, '.'));
-  }
-  return out;
+  return normalizeRows(rows, w, h);
 }
 
+/** Legacy nearest-neighbor paint (kept for DOM icon fallbacks / tests). */
 export function paint(ctx, rows, ox, oy, scale = 1) {
   for (let y = 0; y < rows.length; y++) {
     const row = rows[y];
@@ -32,33 +39,43 @@ export function paint(ctx, rows, ox, oy, scale = 1) {
 export function bakeSprite(scene, key, rows) {
   if (scene.textures.exists(key)) return scene.textures.get(key);
   const n = normalize(rows);
-  const tex = scene.textures.createCanvas(key, n[0].length, n.length);
-  paint(tex.getContext(), n, 0, 0);
+  const fw = n[0].length * ART_SCALE;
+  const fh = n.length * ART_SCALE;
+  const tex = scene.textures.createCanvas(key, fw, fh);
+  const ctx = tex.getContext();
+  if (VECTOR_DRAWERS[key]) {
+    drawTextureKey(ctx, key, { rows: n, w: n[0].length, h: n.length });
+  } else {
+    paintStylizedPixels(ctx, n, 0, 0, ART_SCALE);
+  }
   tex.refresh();
+  registerArtTexture(key);
   return tex;
 }
 
 export function bakeSheet(scene, key, frames, fw, fh) {
   if (scene.textures.exists(key)) return scene.textures.get(key);
   const normalized = frames.map((f) => normalize(f, fw, fh));
-  const tex = scene.textures.createCanvas(key, fw * frames.length, fh);
+  const tw = fw * ART_SCALE;
+  const th = fh * ART_SCALE;
+  const tex = scene.textures.createCanvas(key, tw * frames.length, th);
   const ctx = tex.getContext();
-  normalized.forEach((rows, i) => paint(ctx, rows, i * fw, 0));
+  normalized.forEach((rows, i) => {
+    const ox = i * tw;
+    if (VECTOR_DRAWERS[key]) {
+      drawTextureKey(ctx, key, { frame: i, ox, oy: 0, rows });
+    } else {
+      paintStylizedPixels(ctx, rows, ox, 0, ART_SCALE);
+    }
+  });
   tex.refresh();
-  normalized.forEach((_, i) => tex.add(i, 0, i * fw, 0, fw, fh));
+  normalized.forEach((_, i) => tex.add(i, 0, i * tw, 0, tw, th));
+  registerArtTexture(key);
   return tex;
 }
 
-// Walk frame: lift the body one pixel and spread the legs.
 function walkFrame(rows) {
-  const n = normalize(rows);
-  const w = n[0].length;
-  const out = n.slice(1).concat(['.'.repeat(w)]);
-  const h = out.length;
-  for (let y = h - 4; y < h; y++) {
-    out[y] = out[y].replace(/0(.)00(.)0/, '0$10..0$20').replace(/0(.)0(.)0/, (m, a, b) => `0${a}0.0${b}`);
-  }
-  return out;
+  return walkFrameRows(rows);
 }
 
 function solid(scene, key, w, h, color) {
@@ -340,100 +357,26 @@ function bakeTileset(scene, biome) {
   if (scene.textures.exists(key)) return;
   const p = biome.palette;
   const count = TILESET_COUNT;
-  const tex = scene.textures.createCanvas(key, TILE * count, TILE);
+  const tilePx = TILE * ART_SCALE;
+  const tex = scene.textures.createCanvas(key, tilePx * count, tilePx);
   const ctx = tex.getContext();
-  const rng = new Rng(1234);
-  const fill = (i, color) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(i * TILE, 0, TILE, TILE);
+  const rng = new Rng(1234 + (biome.id || '').length * 17);
+  const rand = () => rng.next();
+  // Normalize palette for vector drawer (floor may be an array).
+  const pal = {
+    ...p,
+    floor: Array.isArray(p.floor) ? p.floor[0] : p.floor,
+    floorDetail: p.floorDetail,
   };
-  const px = (i, x, y, color) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(i * TILE + x, y, 1, 1);
-  };
-  // floors
-  for (let i = 0; i < 4; i++) {
-    fill(i, p.floor[i]);
-    for (let k = 0; k < 6; k++) px(i, rng.int(0, 15), rng.int(0, 15), rng.chance(0.5) ? p.floor[(i + 1) % 4] : p.floor[(i + 2) % 4]);
-    if (i > 0) for (let k = 0; k < 2; k++) px(i, rng.int(0, 15), rng.int(0, 15), p.floorDetail);
+  for (let i = 0; i < count; i++) {
+    // Mild per-index floor variant for 0–3
+    if (i < 4 && Array.isArray(p.floor)) {
+      pal.floor = p.floor[i % p.floor.length];
+    }
+    drawTile(ctx, i, pal, biome.id, i * tilePx, 0, rand);
   }
-  paintRockTop(ctx, 4, p, rng, biome.id);
-  paintWallFace(ctx, 5, p, rng, biome.id);
-  // wall edge left / right (vertical highlight on rock top)
-  paintRockTop(ctx, 6, p, rng, biome.id);
-  ctx.fillStyle = withAlpha(p.wallEdge, 'aa');
-  ctx.fillRect(6 * TILE + 15, 0, 1, TILE);
-  ctx.fillStyle = withAlpha(p.wall, '88');
-  ctx.fillRect(6 * TILE + 14, 4, 1, 11);
-  paintRockTop(ctx, 7, p, rng, biome.id);
-  ctx.fillStyle = withAlpha(p.wallEdge, 'aa');
-  ctx.fillRect(7 * TILE, 0, 1, TILE);
-  ctx.fillStyle = withAlpha(p.wall, '88');
-  ctx.fillRect(7 * TILE + 1, 4, 1, 11);
-  // floor details
-  fill(8, p.floor[0]);
-  ctx.fillStyle = p.floorDetail;
-  [[3, 4], [4, 4], [5, 5], [10, 9], [11, 10], [12, 10], [6, 12]].forEach(([x, y]) => ctx.fillRect(8 * TILE + x, y, 1, 1));
-  fill(9, p.floor[1]);
-  ctx.fillStyle = p.wallTop;
-  [[2, 3], [3, 4], [4, 5], [5, 5], [6, 6], [7, 7], [8, 7], [9, 8], [10, 9]].forEach(([x, y]) => ctx.fillRect(9 * TILE + x, y, 1, 1));
-  // water + anim frames
-  paintLiquidFrame(ctx, TILE_IDX.WATER, p.water, 0);
-  paintLiquidFrame(ctx, TILE_IDX.WATER_1, p.water, 1);
-  paintLiquidFrame(ctx, TILE_IDX.WATER_2, p.water, 2);
-  paintLiquidFrame(ctx, TILE_IDX.WATER_3, p.water, 3);
-  // cracked wall (face style + fracture)
-  paintWallFace(ctx, 11, p, rng, biome.id);
-  ctx.fillStyle = '#0e0c10';
-  [[7, 2], [8, 3], [7, 4], [8, 5], [9, 6], [8, 7], [7, 8], [8, 9], [9, 10], [8, 11], [7, 12], [8, 13], [9, 14], [4, 9], [5, 9], [6, 9], [11, 7], [12, 7]].forEach(([x, y]) => ctx.fillRect(11 * TILE + x, y, 1, 1));
-  ctx.fillStyle = withAlpha(p.accent, '88');
-  [[8, 8], [8, 10]].forEach(([x, y]) => ctx.fillRect(11 * TILE + x, y, 1, 1));
-  // rubble
-  fill(12, p.floor[2]);
-  ctx.fillStyle = p.wall;
-  [[2, 2], [3, 2], [6, 5], [7, 5], [8, 5], [11, 3], [4, 10], [5, 10], [9, 12], [10, 12], [12, 9], [13, 10]].forEach(([x, y]) => ctx.fillRect(12 * TILE + x, y, 1, 1));
-  // vault floor
-  fill(13, '#2a2634');
-  ctx.strokeStyle = '#4a4660';
-  ctx.strokeRect(13 * TILE + 0.5, 0.5, 7, 7);
-  ctx.strokeRect(13 * TILE + 8.5, 8.5, 7, 7);
-  ctx.fillStyle = '#6a6080';
-  ctx.fillRect(13 * TILE + 3, 3, 2, 2);
-  ctx.fillRect(13 * TILE + 11, 11, 2, 2);
-  // fog
-  fill(14, '#000000');
-  // entry pad
-  fill(15, p.floor[0]);
-  ctx.strokeStyle = p.accent;
-  ctx.strokeRect(15 * TILE + 1.5, 1.5, 13, 13);
-  // miasma liquid frames
-  const miasma = p.miasma || '#7a4ac0';
-  paintLiquidFrame(ctx, TILE_IDX.MIASMA_0, miasma, 0, '#e0c0ff33');
-  paintLiquidFrame(ctx, TILE_IDX.MIASMA_1, miasma, 1, '#e0c0ff33');
-  paintLiquidFrame(ctx, TILE_IDX.MIASMA_2, miasma, 2, '#e0c0ff33');
-  paintLiquidFrame(ctx, TILE_IDX.MIASMA_3, miasma, 3, '#e0c0ff33');
-  // Biome liquid hooks (slag / lava / void) — prefer palette accents.
-  const slag = p.slag || p.miasma || '#c2410c';
-  const lava = p.lava || '#ff4d1a';
-  const voidC = p.void || p.miasma || '#6a3cff';
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, '#3a3428', 0, withAlpha(slag, '33'));
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, '#3a3428', 1, withAlpha(slag, '33'));
-  paintLiquidFrame(ctx, TILE_IDX.LAVA_0, '#5a1810', 0, withAlpha(lava, '33'));
-  paintLiquidFrame(ctx, TILE_IDX.LAVA_1, '#5a1810', 1, withAlpha(lava, '33'));
-  paintLiquidFrame(ctx, TILE_IDX.VOID_0, '#12101a', 0, withAlpha(voidC, '33'));
-  paintLiquidFrame(ctx, TILE_IDX.VOID_1, '#12101a', 1, withAlpha(voidC, '33'));
-  // decal motifs (transparent bg)
-  paintDecalTile(ctx, TILE_IDX.DECAL_BORDER, 'border', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_CORNER, 'corner', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_MOTIF_A, 'motif_a', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_MOTIF_B, 'motif_b', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_HAZARD, 'hazard', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_GRATE, 'grate', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_RUNE, 'rune', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_GOLD, 'gold', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_RING, 'ring', p);
-  paintDecalTile(ctx, TILE_IDX.DECAL_ORGANIC, 'organic', p);
   tex.refresh();
+  registerArtTexture(key);
 }
 
 /**
@@ -441,55 +384,60 @@ function bakeTileset(scene, biome) {
  * @param {Phaser.Scene} scene
  */
 function bakeShadowAndGlowTextures(scene) {
+  const S = ART_SCALE;
   if (!scene.textures.exists(SHADOW_TEX.south)) {
-    const tex = scene.textures.createCanvas(SHADOW_TEX.south, TILE, 8);
+    const tex = scene.textures.createCanvas(SHADOW_TEX.south, TILE * S, 8 * S);
     const ctx = tex.getContext();
-    const g = ctx.createLinearGradient(0, 0, 0, 8);
+    const g = ctx.createLinearGradient(0, 0, 0, 8 * S);
     g.addColorStop(0, 'rgba(0,0,0,0.45)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, TILE, 8);
+    ctx.fillRect(0, 0, TILE * S, 8 * S);
     tex.refresh();
   }
   if (!scene.textures.exists(SHADOW_TEX.east)) {
-    const tex = scene.textures.createCanvas(SHADOW_TEX.east, 8, TILE);
+    const tex = scene.textures.createCanvas(SHADOW_TEX.east, 8 * S, TILE * S);
     const ctx = tex.getContext();
-    const g = ctx.createLinearGradient(0, 0, 8, 0);
+    const g = ctx.createLinearGradient(0, 0, 8 * S, 0);
     g.addColorStop(0, 'rgba(0,0,0,0.4)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 8, TILE);
+    ctx.fillRect(0, 0, 8 * S, TILE * S);
     tex.refresh();
   }
   if (!scene.textures.exists(SHADOW_TEX.corner)) {
-    const tex = scene.textures.createCanvas(SHADOW_TEX.corner, 10, 10);
+    const tex = scene.textures.createCanvas(SHADOW_TEX.corner, 10 * S, 10 * S);
     const ctx = tex.getContext();
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 10);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 10 * S);
     g.addColorStop(0, 'rgba(0,0,0,0.4)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 10, 10);
+    ctx.fillRect(0, 0, 10 * S, 10 * S);
     tex.refresh();
   }
   if (!scene.textures.exists(SHADOW_TEX.prop)) {
-    const tex = scene.textures.createCanvas(SHADOW_TEX.prop, 20, 10);
+    const tex = scene.textures.createCanvas(SHADOW_TEX.prop, 20 * S, 10 * S);
     const ctx = tex.getContext();
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
-    ctx.ellipse(10, 5, 9, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(10 * S, 5 * S, 9 * S, 3.5 * S, 0, 0, Math.PI * 2);
     ctx.fill();
     tex.refresh();
   }
   if (!scene.textures.exists(GLOW_TEX)) {
-    const size = 48;
+    const size = 48 * S;
     const tex = scene.textures.createCanvas(GLOW_TEX, size, size);
     const ctx = tex.getContext();
+    drawGlow(ctx, size);
+    // Warm lamp tint over soft glow
     const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     g.addColorStop(0, 'rgba(255,220,140,0.55)');
     g.addColorStop(0.45, 'rgba(255,180,80,0.22)');
     g.addColorStop(1, 'rgba(255,160,40,0)');
     ctx.fillStyle = g;
+    ctx.globalCompositeOperation = 'source-atop';
     ctx.fillRect(0, 0, size, size);
+    ctx.globalCompositeOperation = 'source-over';
     tex.refresh();
   }
 }
@@ -617,9 +565,19 @@ export function bakeAllTextures(scene) {
   bakeSprite(scene, 'e_drill_colossus', S.DRILL_COLOSSUS);
   bakeSprite(scene, 'e_rootmother', S.ROOTMOTHER);
   bakeSprite(scene, 'e_tomb_lich', S.TOMB_LICH);
-  // Observatory Archon placeholder reuses drill colossus silhouette until PR4 art.
-  bakeSprite(scene, 'e_aethelgard', S.DRILL_COLOSSUS);
-  bakeSprite(scene, 'e_observatory_archon', S.DRILL_COLOSSUS);
+  // Aethelgard / Observatory Archon — unique stylized vector (shattered brass + astral core).
+  {
+    const rows = normalize(S.DRILL_COLOSSUS);
+    const w = rows[0].length;
+    const h = rows.length;
+    for (const key of ['e_aethelgard', 'e_observatory_archon']) {
+      if (scene.textures.exists(key)) continue;
+      const tex = scene.textures.createCanvas(key, w * ART_SCALE, h * ART_SCALE);
+      drawAethelgard(tex.getContext(), 0, 0, w, h);
+      tex.refresh();
+      registerArtTexture(key);
+    }
+  }
 
   // Projectiles
   bakeSprite(scene, 'bullet', S.BULLET);
@@ -664,7 +622,7 @@ export function bakeAllTextures(scene) {
 
   // Icons as a sheet for in-world pickups
   const iconKeys = Object.keys(S.ICONS);
-  bakeSheet(scene, 'icons', iconKeys.map((k) => S.ICONS[k]), 12, 12);
+  bakeSheet(scene, 'icons', iconKeys.map((k) => S.ICONS[k]), 12, 12); // frames registered at 12*ART_SCALE
   const iconIndex = Object.fromEntries(iconKeys.map((k, i) => [k, i]));
   scene.registry.set('iconIndex', iconIndex);
 
@@ -687,24 +645,44 @@ export function bakeAllTextures(scene) {
     if (DEBUG) throw new Error(msg);
   }
 
-  // Utility textures
-  solid(scene, 'px', 1, 1, '#ffffff');
-  solid(scene, 'px4', 4, 4, '#ffffff');
-  radial(scene, 'light', 128);
-  radial(scene, 'light_soft', 64);
-  ring(scene, 'ring', 64, '#ffffff', 2);
-  const shadowTex = scene.textures.createCanvas('shadow', 16, 6);
-  const sctx = shadowTex.getContext();
-  sctx.fillStyle = 'rgba(0,0,0,0.4)';
-  sctx.beginPath();
-  sctx.ellipse(8, 3, 7, 2.5, 0, 0, Math.PI * 2);
-  sctx.fill();
-  shadowTex.refresh();
+  // Utility textures — soft vector motes / glows at ART_SCALE
+  {
+    for (const [key, size] of [['px', ART_SCALE], ['px4', 4 * ART_SCALE]]) {
+      if (scene.textures.exists(key)) continue;
+      const tex = scene.textures.createCanvas(key, size, size);
+      drawMote(tex.getContext(), size);
+      tex.refresh();
+    }
+    for (const [key, size] of [['light', 128 * ART_SCALE], ['light_soft', 64 * ART_SCALE]]) {
+      if (scene.textures.exists(key)) continue;
+      const tex = scene.textures.createCanvas(key, size, size);
+      drawGlow(tex.getContext(), size);
+      tex.refresh();
+    }
+    if (!scene.textures.exists('ring')) {
+      const size = 64 * ART_SCALE;
+      const tex = scene.textures.createCanvas('ring', size, size);
+      drawRing(tex.getContext(), size, '#ffffff', 2 * ART_SCALE);
+      tex.refresh();
+    }
+    if (!scene.textures.exists('shadow')) {
+      const shadowTex = scene.textures.createCanvas('shadow', 16 * ART_SCALE, 6 * ART_SCALE);
+      const sctx = shadowTex.getContext();
+      sctx.fillStyle = 'rgba(0,0,0,0.4)';
+      sctx.beginPath();
+      sctx.ellipse(8 * ART_SCALE, 3 * ART_SCALE, 7 * ART_SCALE, 2.5 * ART_SCALE, 0, 0, Math.PI * 2);
+      sctx.fill();
+      shadowTex.refresh();
+    }
+  }
 
   for (const b of BIOME_LIST) bakeTileset(scene, b);
   // Training reuses mines tiles at runtime; bake its own sheet so TILESET_COUNT stays consistent.
   if (BIOMES.training) bakeTileset(scene, BIOMES.training);
   bakeShadowAndGlowTextures(scene);
+  for (const k of ['px', 'px4', 'light', 'light_soft', 'ring', 'shadow', GLOW_TEX, SHADOW_TEX.south, SHADOW_TEX.east, SHADOW_TEX.corner, SHADOW_TEX.prop]) {
+    if (scene.textures.exists(k)) registerArtTexture(k);
+  }
 
   // Animations
   const anim = (key, tex, frames, rate, repeat = -1) => {
@@ -719,27 +697,47 @@ export function bakeAllTextures(scene) {
 // ---------- DOM icons (data URLs) ----------
 const iconCache = new Map();
 export function iconUrl(key, scale = 3) {
-  const ck = key + ':' + scale;
+  const ck = key + ':' + scale + ':v';
   if (iconCache.has(ck)) return iconCache.get(ck);
   if (!S.ICONS[key]) console.warn(`[textures] missing icon key "${key}", falling back to mt_scrap`);
   const rows = S.ICONS[key] || S.ICONS.mt_scrap;
   const n = normalize(rows);
+  const bake = ART_SCALE;
   const c = document.createElement('canvas');
-  c.width = n[0].length * scale;
-  c.height = n.length * scale;
-  paint(c.getContext('2d'), n, 0, 0, scale);
-  const url = c.toDataURL();
+  c.width = n[0].length * bake;
+  c.height = n.length * bake;
+  paintStylizedPixels(c.getContext('2d'), n, 0, 0, bake);
+  // Optional extra DOM scale via second canvas when scale != bake ratio intent
+  let out = c;
+  if (scale !== bake) {
+    const c2 = document.createElement('canvas');
+    c2.width = n[0].length * scale;
+    c2.height = n.length * scale;
+    const ctx2 = c2.getContext('2d');
+    ctx2.imageSmoothingEnabled = true;
+    ctx2.drawImage(c, 0, 0, c2.width, c2.height);
+    out = c2;
+  }
+  const url = out.toDataURL();
   iconCache.set(ck, url);
   return url;
 }
 
 export function spriteUrl(rows, scale = 3) {
   const n = normalize(rows);
+  const bake = ART_SCALE;
   const c = document.createElement('canvas');
-  c.width = n[0].length * scale;
-  c.height = n.length * scale;
-  paint(c.getContext('2d'), n, 0, 0, scale);
-  return c.toDataURL();
+  c.width = n[0].length * bake;
+  c.height = n.length * bake;
+  paintStylizedPixels(c.getContext('2d'), n, 0, 0, bake);
+  if (scale === bake) return c.toDataURL();
+  const c2 = document.createElement('canvas');
+  c2.width = n[0].length * scale;
+  c2.height = n.length * scale;
+  const ctx2 = c2.getContext('2d');
+  ctx2.imageSmoothingEnabled = true;
+  ctx2.drawImage(c, 0, 0, c2.width, c2.height);
+  return c2.toDataURL();
 }
 
 export const ENEMY_SPRITES = {

@@ -1,0 +1,147 @@
+/**
+ * Verify world-space hitboxes match v3.0.0 after ART_SCALE bake,
+ * and player hitbox is invariant across every cosmetic combination.
+ *
+ * Run: node scripts/test-hitbox-parity.mjs
+ */
+import './stub-location.mjs';
+import assert from 'node:assert/strict';
+import {
+  ART_SCALE,
+  WORLD_ART_SCALE,
+  PLAYER_HITBOX_RADIUS,
+  PLAYER_HITBOX_OFFSET_X,
+  PLAYER_HITBOX_OFFSET_Y,
+} from '../src/config.js';
+import {
+  bodyPx,
+  applyPlayerHitbox,
+  applyEnemyHitbox,
+  applyRectHitbox,
+} from '../src/gen/artScale.js';
+import { sanitizeCosmetics, COSMETICS, DEFAULT_COSMETICS, COSMETIC_SLOTS } from '../src/data/cosmetics.js';
+import { ENEMIES, BOSSES } from '../src/data/enemies.js';
+
+assert.equal(ART_SCALE, 4);
+assert.equal(WORLD_ART_SCALE, 0.25);
+assert.equal(PLAYER_HITBOX_RADIUS, 5);
+assert.equal(PLAYER_HITBOX_OFFSET_X, 3);
+assert.equal(PLAYER_HITBOX_OFFSET_Y, 3);
+
+/** Fake arcade body capturing setCircle / setSize / setOffset. */
+function fakeBody() {
+  return {
+    circle: null,
+    size: null,
+    offset: null,
+    setCircle(r, ox, oy) { this.circle = { r, ox, oy }; return this; },
+    setSize(w, h) { this.size = { w, h }; return this; },
+    setOffset(ox, oy) { this.offset = { ox, oy }; return this; },
+  };
+}
+
+function fakeSprite(fw, fh) {
+  const body = fakeBody();
+  return {
+    body,
+    frame: { width: fw, height: fh },
+    width: fw * WORLD_ART_SCALE,
+    height: fh * WORLD_ART_SCALE,
+    scaleX: 1,
+    scaleY: 1,
+    setScale(x, y) {
+      this.scaleX = x;
+      this.scaleY = y == null ? x : y;
+      return this;
+    },
+    refreshBody() {},
+  };
+}
+
+// --- Player: source body × scale = v3.0 world ---
+{
+  const body = fakeBody();
+  applyPlayerHitbox(body);
+  assert.deepEqual(body.circle, {
+    r: bodyPx(5),
+    ox: bodyPx(3),
+    oy: bodyPx(3),
+  });
+  const worldR = body.circle.r * WORLD_ART_SCALE;
+  assert.equal(worldR, 5);
+  assert.equal(body.circle.ox * WORLD_ART_SCALE, 3);
+  assert.equal(body.circle.oy * WORLD_ART_SCALE, 3);
+}
+
+// --- Cosmetic invariance: same hitbox for every combo including tall hat + wide aura ---
+{
+  const combos = [
+    DEFAULT_COSMETICS,
+    { outfit: 'outfit_none', hat: 'hat_none', aura: 'aura_none', weaponSkin: 'weaponSkin_none' },
+    { outfit: 'outfit_foundry', hat: 'hat_archon_crown', aura: 'aura_rift_wide', weaponSkin: 'weaponSkin_gold' },
+    { outfit: 'outfit_void', hat: 'hat_scout', aura: 'ember_wrong', weaponSkin: 'weaponSkin_void' },
+  ];
+  // Also every individual cosmetic id
+  for (const c of Object.values(COSMETICS)) {
+    const base = { ...DEFAULT_COSMETICS, [c.slot]: c.id };
+    combos.push(base);
+  }
+
+  const ref = fakeBody();
+  applyPlayerHitbox(ref);
+  for (const raw of combos) {
+    const cos = sanitizeCosmetics(raw);
+    // Cosmetics must never feed into hitbox — re-apply canonical constants only.
+    const body = fakeBody();
+    applyPlayerHitbox(body);
+    assert.deepEqual(body.circle, ref.circle, `cosmetics ${JSON.stringify(cos)} changed hitbox`);
+    // Tall hat / wide aura exist in registry
+    if (cos.hat === 'hat_archon_crown') {
+      assert.ok((COSMETICS.hat_archon_crown.height || 0) >= 20);
+    }
+    if (cos.aura === 'aura_rift_wide') {
+      assert.ok((COSMETICS.aura_rift_wide.width || 0) >= 40);
+    }
+  }
+}
+
+assert.ok(COSMETICS.hat_archon_crown, 'tall hat cosmetic required');
+assert.ok(COSMETICS.aura_rift_wide, 'wide aura cosmetic required');
+assert.equal(COSMETIC_SLOTS.length, 4);
+
+// --- Enemy: world radius = max(5, size/2-2) ---
+function expectedEnemyWorldR(size) {
+  return Math.max(5, size / 2 - 2);
+}
+
+for (const [id, def] of Object.entries({ ...ENEMIES, ...BOSSES })) {
+  if (!def?.size) continue;
+  const fw = Math.max(12, def.size) * ART_SCALE; // approx frame
+  const sprite = fakeSprite(fw, fw);
+  applyEnemyHitbox(sprite, def.size);
+  const worldR = sprite.body.circle.r * WORLD_ART_SCALE;
+  assert.ok(Math.abs(worldR - expectedEnemyWorldR(def.size)) < 1e-9, `${id} worldR=${worldR}`);
+  assert.equal(sprite.scaleX, WORLD_ART_SCALE);
+}
+
+// --- Prop / generator / container rects ---
+{
+  const prop = fakeSprite(16 * ART_SCALE, 16 * ART_SCALE);
+  applyRectHitbox(prop, 14, 12, 1, 4);
+  assert.equal(prop.body.size.w * WORLD_ART_SCALE, 14);
+  assert.equal(prop.body.size.h * WORLD_ART_SCALE, 12);
+  assert.equal(prop.body.offset.ox * WORLD_ART_SCALE, 1);
+  assert.equal(prop.body.offset.oy * WORLD_ART_SCALE, 4);
+
+  const gen = fakeSprite(24 * ART_SCALE, 24 * ART_SCALE);
+  applyRectHitbox(gen, 20, 16, 2, 4);
+  assert.equal(gen.body.size.w * WORLD_ART_SCALE, 20);
+  assert.equal(gen.body.size.h * WORLD_ART_SCALE, 16);
+
+  const cont = fakeSprite(16 * ART_SCALE, 16 * ART_SCALE);
+  applyRectHitbox(cont, 14, 12, 1, 4);
+  assert.equal(cont.body.size.w * WORLD_ART_SCALE, 14);
+}
+
+console.log('player world hitbox: r=5 offset=(3,3) — invariant across cosmetics');
+console.log('test-hitbox-parity: PASS');

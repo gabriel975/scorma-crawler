@@ -171,6 +171,7 @@ export function showSettings(onClose) {
   try { turn = JSON.parse(localStorage.getItem('scorma.turn') || '{}') || {}; } catch (e) { turn = {}; }
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
+  const lowFx = h('input', { type: 'checkbox', checked: !!d.settings.lowFx });
   const turnUrl = h('input.field.normal', { value: turn.urls || '', placeholder: 'turn:relay.example.com:3478' });
   const turnUser = h('input.field.normal', { value: turn.username || '', placeholder: 'username' });
   const turnPass = h('input.field.normal', { value: turn.credential || '', placeholder: 'credential' });
@@ -185,6 +186,8 @@ export function showSettings(onClose) {
   const body = h('div.col',
     h('div.settings-row', h('span', 'Sound'), sound),
     h('div.settings-row', h('span', 'Screen shake'), shake),
+    h('div.settings-row', h('span', 'Low FX'), lowFx),
+    h('div.small.muted', { style: { margin: '0 0 8px' } }, 'Reduces particles, trails, and camera kick for school laptops.'),
     h('h3.mt', 'Controls'),
     controls,
     advanced,
@@ -197,6 +200,7 @@ export function showSettings(onClose) {
     teardown();
     d.settings.sound = sound.checked;
     d.settings.shake = shake.checked;
+    d.settings.lowFx = lowFx.checked;
     sfx.setEnabled(d.settings.sound);
     saveBinds(draft);
     reloadBinds();

@@ -2,6 +2,7 @@
 import { TILE_IDX } from './tileIndices.js';
 import { isSolid, T } from './cave.js';
 import { DEPTH_DECALS } from '../scenes/raid/constants.js';
+import { WORLD_ART_SCALE } from '../config.js';
 
 /**
  * Room-type → floor motif / border trim style for the Decals layer.
@@ -162,7 +163,7 @@ export function stampRoomDecals(decals, level, opts = {}) {
  * @param {object} level
  */
 export function buildDecalsLayer(_scene, map, tiles, level) {
-  const decals = map.createBlankLayer('decals', tiles).setDepth(DEPTH_DECALS);
+  const decals = map.createBlankLayer('decals', tiles).setDepth(DEPTH_DECALS).setScale(WORLD_ART_SCALE);
   stampRoomDecals(decals, level);
   return decals;
 }

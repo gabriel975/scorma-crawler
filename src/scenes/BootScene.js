@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { bakeAllTextures } from '../gen/textures.js';
+import { installArtScaleHooks } from '../gen/artScale.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
 import { app } from '../app.js';
@@ -11,8 +12,9 @@ export default class BootScene extends Phaser.Scene {
   }
 
   create() {
+    installArtScaleHooks(Phaser);
     bakeAllTextures(this);
-    sfx.setEnabled(save.data.settings.sound);
+    sfx.setEnabled(save.data.settings.sound !== false);
     app.menu();
   }
 }

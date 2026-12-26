@@ -1,20 +1,43 @@
 // @ts-check
 import { save } from './save.js';
+import { ART_SCALE, WORLD_ART_SCALE } from '../config.js';
+import { applyArtScale } from '../gen/artScale.js';
+import { MAX_COMBAT_PARTICLES } from '../scenes/raid/constants.js';
+import { clampCombatSpawn } from '../scenes/raid/visualBudgets.js';
+import { lowFxEnabled, ensureAnimJuice } from './animJuice.js';
 
-// Juice: screen shake, hit-stop, particles, damage numbers, noise rings.
+// Juice: screen shake, hit-stop, pooled particles, damage numbers, noise rings.
 export class Effects {
   constructor(scene) {
     this.scene = scene;
     this.numbers = [];
     this.hitStopUntil = 0;
+    /** @type {any[]} */
+    this.particlePool = [];
+    this.particleActive = 0;
+    ensureAnimJuice(scene);
   }
 
   shake(intensity = 0.004, duration = 80) {
     if (!save.data.settings.shake) return;
+    if (lowFxEnabled()) intensity *= 0.45;
     this.scene.cameras.main.shake(duration, intensity);
   }
 
+  /** Directional camera kick (respects shake + lowFx). */
+  kick(angle, amount = 0.006, duration = 60) {
+    if (!save.data.settings.shake || lowFxEnabled()) return;
+    const cam = this.scene.cameras.main;
+    const ox = Math.cos(angle) * amount * 40;
+    const oy = Math.sin(angle) * amount * 40;
+    cam.shake(duration, amount);
+    // Soft pan nudge
+    cam.scrollX -= ox * 0.15;
+    cam.scrollY -= oy * 0.15;
+  }
+
   hitStop(ms = 40) {
+    if (lowFxEnabled()) ms = Math.min(ms, 20);
     this.scene.time.timeScale = 0.05;
     this.scene.physics.world.timeScale = 20;
     this.hitStopUntil = performance.now() + ms;
@@ -26,6 +49,7 @@ export class Effects {
       this.scene.time.timeScale = 1;
       this.scene.physics.world.timeScale = 1;
     }
+    this.scene.animJuice?.update?.(this.scene.game.loop.delta / 1000);
   }
 
   flash(sprite, color = 0xffffff, ms = 70) {
@@ -37,28 +61,58 @@ export class Effects {
     });
   }
 
+  _acquireParticle(key) {
+    let p = this.particlePool.pop();
+    if (!p) {
+      p = this.scene.add.image(0, 0, key);
+      applyArtScale(p);
+    } else {
+      p.setTexture(key);
+      p.setActive(true).setVisible(true);
+      p.setScale(WORLD_ART_SCALE);
+    }
+    this.particleActive += 1;
+    return p;
+  }
+
+  _releaseParticle(p) {
+    if (!p) return;
+    p.setActive(false).setVisible(false);
+    this.particlePool.push(p);
+    this.particleActive = Math.max(0, this.particleActive - 1);
+  }
+
   particles(x, y, { count = 6, color = 0xffffff, speed = 60, life = 300, size = 1, gravity = 0, spread = Math.PI * 2, angle = 0 } = {}) {
-    for (let i = 0; i < count; i++) {
+    const max = lowFxEnabled() ? Math.floor(MAX_COMBAT_PARTICLES / 3) : MAX_COMBAT_PARTICLES;
+    const n = clampCombatSpawn(count, this.particleActive, max);
+    for (let i = 0; i < n; i++) {
       const a = angle + (Math.random() - 0.5) * spread;
       const s = speed * (0.4 + Math.random() * 0.8);
-      const p = this.scene.add.image(x, y, size > 1 ? 'px4' : 'px').setTint(color).setDepth(3100);
-      if (size > 1) p.setScale(size / 4);
+      const key = size > 1 ? 'px4' : 'px';
+      const p = this._acquireParticle(key);
+      p.setPosition(x, y);
+      p.setTint(color);
+      p.setAlpha(1);
+      p.setDepth(3100);
+      if (size > 1) p.setScale(WORLD_ART_SCALE * (size / 4));
+      else p.setScale(WORLD_ART_SCALE);
       const vx = Math.cos(a) * s;
       const vy = Math.sin(a) * s;
+      const dur = life * (0.6 + Math.random() * 0.6);
       this.scene.tweens.add({
         targets: p,
         x: x + vx * (life / 1000),
         y: y + vy * (life / 1000) + gravity * (life / 1000),
         alpha: 0,
-        duration: life * (0.6 + Math.random() * 0.6),
+        duration: dur,
         ease: 'Quad.easeOut',
-        onComplete: () => p.destroy(),
+        onComplete: () => this._releaseParticle(p),
       });
     }
   }
 
   blood(x, y, color = 0x8c1f2e, angle = 0) {
-    this.particles(x, y, { count: 7, color, speed: 70, life: 260, spread: 1.6, angle, gravity: 20 });
+    this.particles(x, y, { count: 7, color, speed: 70, life: 260, size: 1.6, angle, gravity: 20 });
   }
 
   spark(x, y) {
@@ -66,31 +120,63 @@ export class Effects {
   }
 
   number(x, y, value, color = '#ffffff', crit = false) {
-    const t = this.scene.add.text(x, y - 10, String(value), { fontFamily: 'monospace', fontSize: crit ? '11px' : '8px', color, stroke: '#000', strokeThickness: 2, resolution: 2 }).setOrigin(0.5).setDepth(3300);
-    this.scene.tweens.add({ targets: t, y: y - 26, alpha: 0, duration: 650, ease: 'Quad.easeOut', onComplete: () => t.destroy() });
+    const t = this.scene.add.text(x, y - 10, String(value), {
+      fontFamily: 'monospace', fontSize: crit ? '11px' : '8px', color, stroke: '#000', strokeThickness: 2, resolution: 2,
+    }).setOrigin(0.5).setDepth(3300);
+    // Spring-pop
+    t.setScale(0.6);
+    this.scene.tweens.add({
+      targets: t,
+      y: y - 26,
+      alpha: 0,
+      scale: crit ? 1.35 : 1.1,
+      duration: 650,
+      ease: 'Back.easeOut',
+      onComplete: () => t.destroy(),
+    });
   }
 
   ring(x, y, radius, color = 0xffffff, duration = 500, alpha = 0.35) {
-    const r = this.scene.add.image(x, y, 'ring').setTint(color).setAlpha(alpha).setDepth(3050).setScale(0.1);
-    this.scene.tweens.add({ targets: r, scale: (radius * 2) / 64, alpha: 0, duration, ease: 'Quad.easeOut', onComplete: () => r.destroy() });
+    const r = this.scene.add.image(x, y, 'ring').setTint(color).setAlpha(alpha).setDepth(3050);
+    // ring tex is 64*ART_SCALE; scale so diameter ≈ radius*2 world px
+    const base = 64 * ART_SCALE;
+    r.setScale(0.1 * WORLD_ART_SCALE);
+    this.scene.tweens.add({
+      targets: r,
+      scale: (radius * 2) / base,
+      alpha: 0,
+      duration,
+      ease: 'Quad.easeOut',
+      onComplete: () => r.destroy(),
+    });
   }
 
   muzzle(x, y, angle, big = false) {
-    const m = this.scene.add.image(x, y, 'px4').setTint(0xfff2b0).setDepth(3100).setRotation(angle).setScale(big ? 2.2 : 1.4, big ? 1.2 : 0.8).setAlpha(0.95);
+    // Directional vector muzzle cone
+    const m = this.scene.add.image(x, y, 'px4')
+      .setTint(0xfff2b0)
+      .setDepth(3100)
+      .setRotation(angle)
+      .setScale(WORLD_ART_SCALE * (big ? 2.2 : 1.4), WORLD_ART_SCALE * (big ? 1.2 : 0.8))
+      .setAlpha(0.95);
     this.scene.time.delayedCall(40, () => m.destroy());
   }
 
   explosion(x, y, radius) {
     this.shake(0.012, 220);
+    this.kick(Math.random() * Math.PI * 2, 0.01, 120);
+    // Flash core
+    this.particles(x, y, { count: 6, color: 0xffffff, speed: 40, life: 120, size: 2.5 });
     this.ring(x, y, radius, 0xff8c5a, 320, 0.8);
     this.particles(x, y, { count: 18, color: 0xffd35a, speed: 160, life: 420, size: 2 });
     this.particles(x, y, { count: 12, color: 0xff6b35, speed: 90, life: 520, size: 3 });
-    this.particles(x, y, { count: 10, color: 0x3b3a46, speed: 50, life: 800, size: 3 });
+    // Rising smoke
+    this.particles(x, y, { count: 10, color: 0x3b3a46, speed: 50, life: 800, size: 3, gravity: -30 });
   }
 
   lightning(points) {
     const g = this.scene.add.graphics().setDepth(3100);
-    g.lineStyle(2, 0xffffff, 1);
+    g.lineStyle(2.4, 0xffffff, 1);
     for (let i = 0; i < points.length - 1; i++) {
       const [ax, ay] = points[i];
       const [bx, by] = points[i + 1];
@@ -104,7 +190,7 @@ export class Effects {
       }
       g.strokePath();
     }
-    g.lineStyle(1, 0x7fe3ff, 1);
+    g.lineStyle(1.4, 0x7fe3ff, 1);
     for (let i = 0; i < points.length - 1; i++) g.lineBetween(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]);
     this.scene.tweens.add({ targets: g, alpha: 0, duration: 180, onComplete: () => g.destroy() });
   }

@@ -6,6 +6,7 @@
 import { TILE } from '../../config.js';
 import { T } from '../../gen/cave.js';
 import { sfx } from '../../systems/sfx.js';
+import { applyArtScale, bodyPx } from '../../gen/artScale.js';
 import {
   coverDefForBiome,
   explosiveDefForBiome,
@@ -52,7 +53,8 @@ export const MapCoverShortcuts = {
       ? this.propGroup.create(wx, wy, tex).setDepth(wy)
       : this.add.image(wx, wy, tex).setDepth(wy);
     if (sprite.body) {
-      sprite.body.setCircle(5, 3, 3);
+      applyArtScale(sprite);
+      sprite.body.setCircle(bodyPx(5), bodyPx(3), bodyPx(3));
       sprite.refreshBody?.();
     }
     if (def.shimmer) sprite.setTint(0xa78bfa);
@@ -92,7 +94,8 @@ export const MapCoverShortcuts = {
       ? this.propGroup.create(wx, wy, tex).setDepth(wy)
       : this.add.image(wx, wy, tex).setDepth(wy);
     if (sprite.body) {
-      sprite.body.setCircle(5, 3, 3);
+      applyArtScale(sprite);
+      sprite.body.setCircle(bodyPx(5), bodyPx(3), bodyPx(3));
       sprite.refreshBody?.();
     }
     if (def.kind === 'rune_crystal') sprite.setTint(0xc04ad4);

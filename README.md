@@ -1,13 +1,13 @@
 # Scorma Crawler
 
-Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
+Top-down stylized-vector extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.0.0`
+**Version:** `3.1.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
 
-### Phase 5 / v3.0.0
+### Phase 5 / v3.1.0
 
 Arcane-industrial **world reset**: four biomes (**Sunken Foundry**, **Overgrown Conservatory**, **Obsidian Catacombs**, **Shattered Observatory**) with winged mapgen, landmarks, traps/cover/hazards, and a multi-stage endgame boss — **Aethelgard, the Shattered Archon**. Story tracks, biome quests, and journal lore were rewritten for the new maps; existing saves migrate to `SAVE_VERSION` 6 (gear, skills, credits, XP, and tiers carry over; legacy Mines/Roots/Tombs quests and `l01`–`l24` lore reset).
 

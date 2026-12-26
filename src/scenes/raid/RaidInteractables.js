@@ -57,6 +57,7 @@ import {
   applyMendingHotToTarget, mendingPulseNetPayload, MENDING_PULSE_RADIUS,
 } from '../../systems/armorHooks.js';
 import { MapCoverShortcuts } from './mapCoverShortcuts.js';
+import { applyRectHitbox } from '../../gen/artScale.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidInteractables = {
@@ -1080,8 +1081,7 @@ export const RaidInteractables = {
     const wy = rc.y * TILE + 8;
     const tex = this.containerTex(kind);
     const sprite = this.propGroup.create(wx, wy, tex).setDepth(wy);
-    sprite.body.setSize(14, 12).setOffset(1, 4);
-    sprite.refreshBody();
+    applyRectHitbox(sprite, 14, 12, 1, 4);
     this.blockedTiles.add(rc.y * this.level.w + rc.x);
     const entry = {
       id,

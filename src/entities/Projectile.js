@@ -1,5 +1,6 @@
 // @ts-check
-import { TILE } from '../config.js';
+import { TILE, WORLD_ART_SCALE } from '../config.js';
+import { applyArtScale } from '../gen/artScale.js';
 
 // Projectiles are simulated manually (no arcade bodies): fast, predictable, and cheap.
 // opts: { x, y, angle, speed, range, dmg, element, isBullet, ap, knock, owner (player id | 'enemy'),
@@ -48,14 +49,26 @@ export class Projectile {
     this.dead = false;
     this.hitSet = new Set();
     this.sprite = scene.add.image(o.x, o.y, o.texture || 'bullet').setDepth(3000).setRotation(o.angle);
+    applyArtScale(this.sprite, o.scale || 1);
     if (o.tint != null) this.sprite.setTint(o.tint);
-    if (o.scale) this.sprite.setScale(o.scale);
     this.radius = o.radius || 3;
+    this._trailAcc = 0;
   }
 
   update(dt) {
     if (this.dead) return;
     const s = this.scene;
+    // Pooled trail segments
+    this._trailAcc = (this._trailAcc || 0) + dt;
+    if (this._trailAcc > 0.03 && s.animJuice) {
+      this._trailAcc = 0;
+      const trailColor = this.element === 'fire' ? 0xff8c5a
+        : this.element === 'ice' ? 0xa8e8ff
+        : this.element === 'void' ? 0xb06bff
+        : this.element === 'lightning' ? 0x7fe3ff
+        : 0xfff2b0;
+      s.animJuice.spawnTrail(this.x, this.y, { color: trailColor, scale: 0.55, life: 0.16 });
+    }
     const homingTarget = (this.seekEnemy && !this.seekEnemy.dead) ? this.seekEnemy : (this.homing && this.targetPlayer && !this.targetPlayer.dead ? this.targetPlayer : null);
     if (this.homing && homingTarget) {
       const want = Math.atan2(homingTarget.y - this.y, homingTarget.x - this.x);

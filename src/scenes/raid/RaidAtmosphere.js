@@ -1,6 +1,6 @@
 // @ts-check
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT } from '../../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE } from '../../config.js';
 import {
   DEPTH_FOG_TINT,
   DEPTH_AMBIENT_PARTICLES,
@@ -35,7 +35,7 @@ export class RaidAtmosphere {
 
     const tint = hazeColor(biome);
     // Single lightweight screen-space tint — keep alpha modest so fog/lighting still read.
-    this.haze = scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, tint.color, tint.alpha)
+    this.haze = scene.add.rectangle(0, 0, GAME_WIDTH * RENDER_SCALE, GAME_HEIGHT * RENDER_SCALE, tint.color, tint.alpha)
       .setOrigin(0, 0)
       .setScrollFactor(0)
       .setDepth(DEPTH_FOG_TINT);

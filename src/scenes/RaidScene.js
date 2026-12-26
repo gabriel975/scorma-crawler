@@ -4,7 +4,7 @@ import {
   maxUnlockedTier, formatRaidModsLabel,
 } from '../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from '../systems/loot.js';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE, ART_SCALE } from '../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../gen/cave.js';
 import { generateTrainingLevel } from '../gen/training.js';
 import { Vision } from '../systems/vision.js';
@@ -1086,44 +1086,61 @@ export default class RaidScene extends Phaser.Scene {
     const halo = this._visionHalo ?? (me?.lightRadius || RULES.fog?.halo || 48);
     if (!me || !rt || !this.vision?.cone?.length) return;
     const cam = this.cameras.main;
-    // Same rounding the world uses (Camera#preRender already floored these when roundPixels).
-    const sx = -Math.floor(cam.scrollX);
-    const sy = -Math.floor(cam.scrollY);
+    const zoom = cam.zoom || RENDER_SCALE;
+    // Screen-space offset: world → darkRT pixels under camera zoom.
+    const sx = -cam.scrollX * zoom;
+    const sy = -cam.scrollY * zoom;
+    const toScreen = (wx, wy) => [wx * zoom + sx, wy * zoom + sy];
     rt.clear();
     rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
     const g = this.coneGfx;
     g.clear();
     g.fillStyle(0xffffff, 1);
     const cone = this.vision.cone;
+    const [c0x, c0y] = toScreen(cone[0][0], cone[0][1]);
     g.beginPath();
-    g.moveTo(cone[0][0] + sx, cone[0][1] + sy);
-    for (let i = 1; i < cone.length; i++) g.lineTo(cone[i][0] + sx, cone[i][1] + sy);
+    g.moveTo(c0x, c0y);
+    for (let i = 1; i < cone.length; i++) {
+      const [px, py] = toScreen(cone[i][0], cone[i][1]);
+      g.lineTo(px, py);
+    }
     g.closePath();
     g.fillPath();
     const halo_ = this.vision.halo;
     if (halo_.length) {
+      const [h0x, h0y] = toScreen(halo_[0][0], halo_[0][1]);
       g.beginPath();
-      g.moveTo(halo_[0][0] + sx, halo_[0][1] + sy);
-      for (let i = 1; i < halo_.length; i++) g.lineTo(halo_[i][0] + sx, halo_[i][1] + sy);
+      g.moveTo(h0x, h0y);
+      for (let i = 1; i < halo_.length; i++) {
+        const [px, py] = toScreen(halo_[i][0], halo_[i][1]);
+        g.lineTo(px, py);
+      }
       g.closePath();
       g.fillPath();
     }
     rt.erase(g, 0, 0);
     const li = this.lightImg;
+    // light texture is ART_SCALE×; scale so world radius maps to screen pixels.
+    const lightBase = 128 * ART_SCALE;
     li.setAlpha(0.9);
-    li.setScale((halo * 2.6) / 128);
-    rt.erase(li, observer.x + sx, observer.y + sy);
+    li.setScale((halo * 2.6 * zoom) / lightBase);
+    {
+      const [lx, ly] = toScreen(observer.x, observer.y);
+      rt.erase(li, lx, ly);
+    }
     // Scout Module clears fog globally; still punch a soft light hole at the drone for readability
     if (me.drone?.scoutActive()) {
       li.setAlpha(0.35);
-      li.setScale((280 * 2) / 128);
-      rt.erase(li, me.drone.x + sx, me.drone.y + sy);
+      li.setScale((280 * 2 * zoom) / lightBase);
+      const [lx, ly] = toScreen(me.drone.x, me.drone.y);
+      rt.erase(li, lx, ly);
     }
     if (this._allyLights?.length) {
       li.setAlpha(0.85);
       for (const al of this._allyLights) {
-        li.setScale((al.r * 2) / 128);
-        rt.erase(li, al.x + sx, al.y + sy);
+        li.setScale((al.r * 2 * zoom) / lightBase);
+        const [lx, ly] = toScreen(al.x, al.y);
+        rt.erase(li, lx, ly);
       }
     }
     const view = cam.worldView;
@@ -1133,8 +1150,9 @@ export default class RaidScene extends Phaser.Scene {
       const ty = Math.floor(l.y / TILE);
       if (!this.vision.isExplored(tx, ty)) return;
       li.setAlpha(0.8);
-      li.setScale((l.r * 2) / 128);
-      rt.erase(li, l.x + sx, l.y + sy);
+      li.setScale((l.r * 2 * zoom) / lightBase);
+      const [lx, ly] = toScreen(l.x, l.y);
+      rt.erase(li, lx, ly);
     };
     for (const l of this.staticLights) if (!l.dim) drawLight(l);
     for (const l of this.lights) if (l.r > 0) drawLight(l);
