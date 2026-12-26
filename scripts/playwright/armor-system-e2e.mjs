@@ -1,6 +1,7 @@
 /**
  * Armor System Rework — headless Playwright E2E.
- * Lobby → Stash (armor slots, Repair, sockets) → Crafting Armor → Training raid HUD.
+ * Lobby → Stash (armor slots, no Repair All / Class Presets, per-item repair, sockets)
+ * → Crafting Armor → Training raid HUD.
  */
 import '../stub-location.mjs';
 import { spawn } from 'child_process';
@@ -169,7 +170,7 @@ async function main() {
     await page.waitForSelector('text=Stash', { timeout: 15000 });
     await page.screenshot({ path: path.join(OUT, 'armor-e2e-lobby.png') });
 
-    // Stash: armor slots + Repair All
+    // Stash: armor slots (v3.2.0 removed Repair All + Class Presets bar)
     await page.click('text=Stash');
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(OUT, 'armor-e2e-stash.png') });
@@ -178,6 +179,7 @@ async function main() {
       const sc = window.__scorma?.getStashScreen?.();
       if (!sc) return { ok: false, reason: 'no stash screen' };
       const lo = sc.d.loadout || {};
+      const body = document.body.innerText || '';
       return {
         ok: true,
         helmet: lo.helmet?.id || null,
@@ -185,7 +187,9 @@ async function main() {
         boots: lo.boots?.id || null,
         shield: lo.shield?.id || null,
         sockets: lo.helmet?.sockets || null,
-        body: document.body.innerText.slice(0, 4000),
+        hasRepairAll: /repair all/i.test(body),
+        hasClassPresets: /class presets/i.test(body),
+        body: body.slice(0, 4000),
       };
     });
     assert('stash screen available', stashState.ok, stashState.reason);
@@ -195,18 +199,24 @@ async function main() {
     assert('no shield slot item', !stashState.shield, String(stashState.shield));
     assert('helmet has sockets array', Array.isArray(stashState.sockets) && stashState.sockets.length === 2);
 
-    const repairBtn = page.locator('button.btn', { hasText: /Repair All/i });
-    assert('Repair All button present', await repairBtn.count() > 0);
-    if (await repairBtn.count()) {
-      await repairBtn.first().click();
-      await page.waitForTimeout(300);
-      const repaired = await page.evaluate(() => {
-        const sc = window.__scorma?.getStashScreen?.();
-        const h = sc?.d?.loadout?.helmet;
-        return h ? h.durability : null;
-      });
-      assert('Repair All restored helmet durability', repaired != null && repaired > 10, String(repaired));
-    }
+    const repairAllBtn = page.locator('button.btn', { hasText: /Repair All/i });
+    assert('Repair All button absent', (await repairAllBtn.count()) === 0);
+    assert('Repair All text absent', !stashState.hasRepairAll);
+    assert('Class Presets bar absent', !stashState.hasClassPresets);
+
+    // Per-item repair still works (Repair All was removed in v3.2.0)
+    const repaired = await page.evaluate(() => {
+      const sc = window.__scorma?.getStashScreen?.();
+      const h = sc?.d?.loadout?.helmet;
+      if (!sc || !h) return { ok: false, reason: 'no helmet' };
+      const before = h.durability;
+      const ok = !!sc.repairArmorItem?.(h, { silent: true });
+      sc.persist?.();
+      sc.render?.();
+      return { ok, before, after: h.durability };
+    });
+    assert('per-item repair ran', repaired.ok, repaired.reason);
+    assert('per-item repair restored helmet durability', repaired.after != null && repaired.after > 10, String(repaired.after));
     await page.screenshot({ path: path.join(OUT, 'armor-e2e-repair.png') });
 
     // Socket gem via API (Stash-only)
