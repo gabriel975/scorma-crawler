@@ -454,7 +454,6 @@ function drawKey(ctx, key, cx, cy, s) {
   // Engraved iron/brass key
   ctx.beginPath();
   ctx.arc(cx - 2.2 * s, cy - 0.5 * s, 2.0 * s, 0, Math.PI * 2);
-  ctx.fillStyle = ctx.fillStyle;
   ctx.fill();
   strokeInk(ctx, INK_WIDTH);
   ctx.beginPath();
