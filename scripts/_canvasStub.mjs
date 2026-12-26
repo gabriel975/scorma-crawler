@@ -46,8 +46,17 @@ class Ctx {
   lineTo(x, y) { this._path.push(['l', x, y]); }
   arc(x, y, r) { this._path.push(['a', x, y, r]); this._stamp(x - r, y - r, r * 2, r * 2); }
   ellipse(x, y, rx, ry) { this._path.push(['e', x, y, rx, ry]); this._stamp(x - rx, y - ry, rx * 2, ry * 2); }
-  arcTo() {}
+  arcTo(x1, y1, x2, y2) {
+    this._path.push(['l', x1, y1]);
+    this._path.push(['l', x2, y2]);
+  }
   bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) { this._path.push(['b', x, y]); this._stamp(x - 2, y - 2, 4, 4); }
+  quadraticCurveTo(cpx, cpy, x, y) { this._path.push(['q', x, y]); this._stamp(x - 2, y - 2, 4, 4); }
+  scale() {}
+  translate() {}
+  rotate() {}
+  setTransform() {}
+  transform() {}
   rect(x, y, w, h) { this._path.push(['r', x, y, w, h]); }
   strokeRect(x, y, w, h) { this._stamp(x, y, w, h, true); }
   fillRect(x, y, w, h) { this._stamp(x, y, w, h); }
@@ -63,22 +72,38 @@ class Ctx {
   }
 
   fill() {
-    // Approximate fill by stamping path bounds already recorded via arc/ellipse/fillRect
+    // Approximate fill by stamping path bounds (roundRect uses moveTo/arcTo).
     if (!this._hasPath) return;
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    let stamped = false;
     for (const p of this._path) {
-      if (p[0] === 'r') this._stamp(p[1], p[2], p[3], p[4]);
-      if (p[0] === 'a') this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2);
-      if (p[0] === 'e') this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2);
-      if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b') this._stamp(p[1], p[2], 2, 2);
+      if (p[0] === 'r') { this._stamp(p[1], p[2], p[3], p[4]); stamped = true; }
+      if (p[0] === 'a') { this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2); stamped = true; }
+      if (p[0] === 'e') { this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2); stamped = true; }
+      if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b' || p[0] === 'q') {
+        minX = Math.min(minX, p[1]); minY = Math.min(minY, p[2]);
+        maxX = Math.max(maxX, p[1]); maxY = Math.max(maxY, p[2]);
+      }
+    }
+    if (!stamped && minX !== Infinity) {
+      this._stamp(minX, minY, Math.max(2, maxX - minX), Math.max(2, maxY - minY));
     }
   }
 
   stroke() {
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    let stamped = false;
     for (const p of this._path) {
-      if (p[0] === 'a') this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2, true);
-      if (p[0] === 'e') this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2, true);
-      if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b') this._stamp(p[1], p[2], 2, 2, true);
-      if (p[0] === 'r') this._stamp(p[1], p[2], p[3], p[4], true);
+      if (p[0] === 'a') { this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2, true); stamped = true; }
+      if (p[0] === 'e') { this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2, true); stamped = true; }
+      if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b' || p[0] === 'q') {
+        minX = Math.min(minX, p[1]); minY = Math.min(minY, p[2]);
+        maxX = Math.max(maxX, p[1]); maxY = Math.max(maxY, p[2]);
+      }
+      if (p[0] === 'r') { this._stamp(p[1], p[2], p[3], p[4], true); stamped = true; }
+    }
+    if (!stamped && minX !== Infinity) {
+      this._stamp(minX, minY, Math.max(2, maxX - minX), Math.max(2, maxY - minY), true);
     }
   }
 

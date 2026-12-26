@@ -324,15 +324,17 @@ export class Player {
     else this.selectWeapon(next.slot);
   }
 
+  /** Overweight-only move/dodge penalty (1 = none). Caps ~40–45% slow at heavy encumbrance. */
+  overweightMul() {
+    const over = this.inv.overweight();
+    if (over <= 0) return 1;
+    const pen = Math.min(0.45, (over / Math.max(1, this.inv.weightCap())) * 0.9 + 0.1);
+    const weak = (this.stats.overweightMul != null ? this.stats.overweightMul : 1) * keystoneOverweightMul(this);
+    return 1 - pen * weak;
+  }
+
   speedMul() {
-    const inv = this.inv;
-    const over = inv.overweight();
-    let m = 1;
-    if (over > 0) {
-      const pen = Math.min(0.45, (over / Math.max(1, inv.weightCap())) * 0.9 + 0.1);
-      const weak = (this.stats.overweightMul != null ? this.stats.overweightMul : 1) * keystoneOverweightMul(this);
-      m *= 1 - pen * weak;
-    }
+    let m = this.overweightMul();
     if (this.haste > 0) m *= 1.25;
     if (this.phaseHaste > 0) m *= 1.2;
     if (this.inWater) m *= 0.6;
@@ -459,7 +461,7 @@ export class Player {
 
     if (this.dodging > 0) {
       this.dodging -= dt;
-      const sp = 330 * stats.dodgeDist;
+      const sp = 330 * stats.dodgeDist * this.overweightMul();
       b.setVelocity(this.dodgeDir.x * sp, this.dodgeDir.y * sp);
     } else if (this.rooted > 0 || busyUse) {
       b.setVelocity(0, 0);

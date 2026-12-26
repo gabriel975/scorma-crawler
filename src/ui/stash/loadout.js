@@ -393,7 +393,6 @@ export function applyLoadout(proto) {
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
     ));
-    loadoutPane.appendChild(this.renderClassPresetsBar());
     const loadoutInner = h('div');
     loadoutInner.appendChild(this.renderLoadoutSections(inv, sel));
     loadoutInner.appendChild(h('div.row.small.muted', { style: { marginBottom: '6px' } },
@@ -444,8 +443,17 @@ export function applyLoadout(proto) {
     if (this.stashFilter === 'armor') {
       stashPane.appendChild(this.filterRow(ARMOR_CLASS_FILTERS, this.stashArmorClass, (id) => { this.stashArmorClass = id; this.render(); }));
     }
-    stashPane.appendChild(h('div.row', { style: { margin: '6px 0', gap: '6px' } },
-      btn('Repair All', () => this.repairAllArmor(), 'small'),
+    stashPane.appendChild(h('div.row.stash-actions', { style: { margin: '6px 0', gap: '6px' } },
+      btn('Merge Stacks', () => {
+        const before = this.d.stash.length;
+        this.mergeStashStacks();
+        const freed = before - this.d.stash.length;
+        if (freed > 0) toast(`Merged ${freed} stacks`);
+        else toast('Stacks already merged');
+        sfx.play('ui');
+        this.persist();
+        this.render();
+      }, 'small'),
     ));
     stashPane.appendChild(this.filterRow(
       [

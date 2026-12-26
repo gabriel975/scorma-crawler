@@ -226,8 +226,34 @@ function ammoItem(rng, mul = 1) {
   const weights = { ammo_light: 28, ammo_rifle: 24, ammo_shell: 16, ammo_heavy: 10, ammo_fuel: 12, ammo_grenade: 6 };
   const live = Object.fromEntries(Object.entries(weights).filter(([id]) => itemExists(id)));
   const a = Object.keys(live).length ? rng.weighted(live) : 'ammo_light';
-  const base = { ammo_light: 20, ammo_rifle: 16, ammo_shell: 8, ammo_heavy: 6, ammo_fuel: 40, ammo_grenade: 2 }[a] || 12;
+  // Healthy stack sizes: light/rifle 10–22, shells/heavy/fuel 4–10 (fuel stays larger via base).
+  const base = { ammo_light: 16, ammo_rifle: 14, ammo_shell: 7, ammo_heavy: 6, ammo_fuel: 28, ammo_grenade: 2 }[a] || 12;
   return safeMake(a, Math.max(1, Math.round(base * rng.float(0.7, 1.4) * mul))) || safeMake('ammo_light', 12);
+}
+
+/** Secondary ammo drop favoring common/matching types with healthy stacks. */
+function secondaryAmmoDrop(rng, type, luck = 0) {
+  const d = enemyDef(type);
+  const family = d?.family || '';
+  const atk = d?.atk || '';
+  let weights = { ammo_light: 28, ammo_rifle: 22, ammo_shell: 14, ammo_heavy: 8, ammo_fuel: 10, ammo_grenade: 4 };
+  if (family === 'machines' || atk === 'turret') {
+    weights = { ammo_light: 18, ammo_rifle: 26, ammo_shell: 10, ammo_heavy: 16, ammo_fuel: 14, ammo_grenade: 6 };
+  } else if (family === 'cultists' || atk === 'ranged') {
+    weights = { ammo_light: 24, ammo_rifle: 30, ammo_shell: 12, ammo_heavy: 8, ammo_fuel: 8, ammo_grenade: 6 };
+  }
+  const live = Object.fromEntries(Object.entries(weights).filter(([id]) => itemExists(id)));
+  const a = Object.keys(live).length ? rng.weighted(live) : 'ammo_light';
+  const qty = {
+    ammo_light: rng.int(10, 22),
+    ammo_rifle: rng.int(10, 22),
+    ammo_shell: rng.int(4, 10),
+    ammo_heavy: rng.int(4, 10),
+    ammo_fuel: rng.int(12, 28),
+    ammo_grenade: rng.int(1, 3),
+  }[a] || rng.int(8, 16);
+  const luckMul = 1 + Math.min(0.35, luck * 0.2);
+  return safeMake(a, Math.max(1, Math.round(qty * luckMul))) || safeMake('ammo_light', 12);
 }
 
 const MAT_COMMON = ['mat_scrap', 'mat_cloth', 'mat_bone', 'mat_fiber', 'mat_scrap_parts', 'mat_arcane_dust'];
@@ -265,9 +291,10 @@ let healDropMul = 1;
 export function setHealDropMul(n) { healDropMul = n >= 0 ? n : 1; }
 
 function consumableItem(rng, quality) {
+  // Bandage/medkit weights tuned so enemy HP heals land ~6–8%/kill at the buffed consumable roll.
   const w = {
-    c_bandage: 25, c_flare: 12, c_mana: 12, c_stim: 8, c_frag: 8, c_antidote: 8,
-    c_medkit: 6 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 1 : 0,
+    c_bandage: 40, c_flare: 10, c_mana: 10, c_stim: 7, c_frag: 7, c_antidote: 7,
+    c_medkit: 18 + quality * 4, c_smoke: 3, c_heartbloom: quality >= 2 ? 2 : 0,
     c_stun: 2, c_incendiary: quality >= 1 ? 2 : 0, c_mana_flask: quality >= 1 ? 2 : 0,
   };
   if (healDropMul < 1) {
@@ -509,9 +536,15 @@ export function rollEnemyDrop(rng, type, {
       if (mat) out.items.push(mat);
     }
   }
-  if (rng.chance(0.05 + luck * 0.1)) {
+  // Buffed heal drop: ~15%+ base → ~6–8% HP heals/kill after bandage/medkit weights.
+  if (rng.chance(0.15 + luck * 0.15)) {
     const c = consumableItem(rng, 0);
     if (c) out.items.push(c);
+  }
+  // Dedicated secondary ammo roll (~35% + luck), matching family/atk when possible.
+  if (rng.chance(0.35 + luck * 0.15)) {
+    const ammo = secondaryAmmoDrop(rng, type, luck);
+    if (ammo) out.items.push(ammo);
   }
   if (rng.chance(0.02 + luck * 0.05)) {
     const g = gearItem(rng, { curve: TIER_CURVES.small, biome, luck });
@@ -579,6 +612,13 @@ export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null, 
     const m1 = materialItem(rng, biome, 3, 3);
     if (m1) items.push(m1);
     if (itemExists('mat_void')) items.push(safeMake('mat_void', rng.int(2, 3)));
+    // Guaranteed useful ammo stacks on Archon kills.
+    {
+      const a1 = ammoItem(rng, 1.8);
+      if (a1) items.push(a1);
+      const a2 = ammoItem(rng, 1.5);
+      if (a2) items.push(a2);
+    }
     return { items: items.filter(Boolean), credits: rng.int(600, 900) };
   }
 
@@ -597,6 +637,13 @@ export function rollBossDrop(rng, biome, luck = 0, { unlockedBlueprints = null, 
   maybeBlueprint(rng, items, 0.35, 'epic', unlockedBlueprints);
   maybeBlueprint(rng, items, 0.35, 'legendary', unlockedBlueprints);
   maybeGem(rng, items, 0.55, 3);
+  // Guaranteed useful ammo stacks on boss kills.
+  {
+    const a1 = ammoItem(rng, 1.6);
+    if (a1) items.push(a1);
+    const a2 = ammoItem(rng, 1.4);
+    if (a2) items.push(a2);
+  }
   if (rng.chance(0.22)) {
     const pw = safeMake(`armor_phaseweave_${rng.pick(ARMOR_SLOTS)}`);
     if (pw) items.push(pw);

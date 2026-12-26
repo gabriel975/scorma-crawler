@@ -3,7 +3,7 @@
 // Imports skill-tree catalogs from attributes.js when the data worker has landed;
 // otherwise uses local fallbacks that match the blueprint IDs.
 
-import { TILE } from '../config.js';
+import { TILE, ART_SCALE } from '../config.js';
 import { save } from './save.js';
 import { sfx } from './sfx.js';
 import * as Attr from '../data/attributes.js';
@@ -498,7 +498,7 @@ function doGravityWell(player, s) {
   s.fx.ring(pt.x, pt.y, r, 0x7a4cff, 400, 0.55);
   s.noise(pt.x, pt.y, 80 * (player.stats.magicNoiseMul || 1));
   const sprite = s.add.image(pt.x, pt.y, s.textures.exists('thorn_zone') ? 'thorn_zone' : 'ring')
-    .setDepth(2).setTint(0x6a3cff).setAlpha(0.7).setScale((r * 2) / 24);
+    .setDepth(2).setTint(0x6a3cff).setAlpha(0.7).setScale((r * 2) / (24 * ART_SCALE));
   s.zones.push({
     id: 'well' + Math.random().toString(36).slice(2, 7),
     x: pt.x, y: pt.y, r, t: dur, heal: 0, root: 0, team: player.team, owner: player.id,

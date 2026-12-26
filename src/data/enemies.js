@@ -48,14 +48,14 @@ export const ENEMIES = {
     see: 170, fov: 120, hear: 1.0, atk: 'ranged', atkRange: 150, atkRate: 1.6, projSpeed: 210, def: 0,
     desc: 'Keeps its distance and lobs bone arrows. Brittle.',
     codex: 'Fragile at close range. Shatters under shotguns too.',
-    drops: ['mat_bone', 'ammo_light'],
+    drops: ['mat_bone', 'ammo_light', 'ammo_shell'],
   },
   wraith: {
     name: 'Wraith', family: 'undead', hp: 45, speed: 70, dmg: 16, size: 16, xp: 34,
     see: 150, fov: 200, hear: 1.3, atk: 'melee', atkRange: 20, atkRate: 0.9, bulletImmune: true, phase: true, def: 0,
     desc: 'A drifting shroud of cold. Bullets pass through it; only magic and melee bite.',
     codex: 'IMMUNE to bullets. Use magic or melee. Fire and nature are best.',
-    drops: ['mat_crystal', 'mat_cloth'],
+    drops: ['mat_crystal', 'mat_cloth', 'ammo_light'],
   },
   // ---- Machines
   drone: {
@@ -63,21 +63,21 @@ export const ENEMIES = {
     see: 160, fov: 100, hear: 0.7, atk: 'ranged', atkRange: 120, atkRate: 1.2, projSpeed: 260, def: 10,
     desc: 'Fast flying scrap with a welding laser. Erratic.',
     codex: 'Light armor. Lightning stuns and shorts it out.',
-    drops: ['mat_scrap', 'mat_circuit'],
+    drops: ['mat_scrap', 'mat_circuit', 'ammo_light'],
   },
   turret: {
     name: 'Sentry Turret', family: 'machines', hp: 90, speed: 0, dmg: 9, size: 16, xp: 26,
     see: 220, fov: 90, hear: 0.3, atk: 'turret', atkRange: 210, atkRate: 3.5, projSpeed: 300, def: 40, turnRate: 1.6,
     desc: 'Bolted down and patient. Sweeps a cone; approach from behind.',
     codex: 'Heavily armored: AP rounds or lightning. Cannot move. Approach from behind its cone.',
-    drops: ['mat_scrap', 'mat_scrap', 'mat_circuit'],
+    drops: ['mat_scrap', 'mat_scrap', 'mat_circuit', 'ammo_rifle'],
   },
   golem: {
     name: 'Iron Golem', family: 'machines', hp: 200, speed: 38, dmg: 26, size: 22, xp: 65,
     see: 120, fov: 140, hear: 0.8, atk: 'melee', atkRange: 26, atkRate: 0.6, def: 60, knockResist: 0.8,
     desc: 'A walking furnace of riveted plates. Slow swing, long reach.',
     codex: 'Heavy armor soaks bullets. Lightning stuns it. Keep moving.',
-    drops: ['mat_scrap', 'mat_circuit', 'mat_circuit'],
+    drops: ['mat_scrap', 'mat_circuit', 'mat_circuit', 'ammo_heavy'],
   },
   // ---- Beasts
   crawler: {
@@ -107,14 +107,14 @@ export const ENEMIES = {
     see: 180, fov: 110, hear: 1.0, atk: 'ranged', atkRange: 170, atkRate: 2.2, projSpeed: 330, burst: 3, cover: true,
     desc: 'Scavenged rifle, borrowed faith. Fires in bursts and backs away.',
     codex: 'Bursts of three. No weakness; resists void. Flank it.',
-    drops: ['ammo_rifle', 'mat_powder', 'mat_cloth'],
+    drops: ['ammo_rifle', 'mat_powder', 'mat_cloth', 'ammo_light'],
   },
   cult_caster: {
     name: 'Cult Caster', family: 'cultists', hp: 48, speed: 58, dmg: 18, size: 16, xp: 30, def: 25,
     see: 170, fov: 120, hear: 1.0, atk: 'ranged', atkRange: 160, atkRate: 0.7, projSpeed: 170, element: 'void', homing: 0.6,
     desc: 'Hurls slow void bolts that bend toward you.',
     codex: 'Void bolts track you: dodge late. Resists void.',
-    drops: ['mat_crystal', 'mat_powder', 'mat_cloth'],
+    drops: ['mat_crystal', 'mat_powder', 'mat_cloth', 'ammo_light'],
   },
   // ---- Bespoke Biome Elites
   foreman_mech: {
@@ -123,7 +123,7 @@ export const ENEMIES = {
     knockResist: 0.6, elite: true,
     desc: 'Heavy mining rig retrofitted with a burst autocannon. Armored and shielded.',
     codex: 'Elite machine. Heavy armor and shield; lightning strips both fast.',
-    drops: ['mat_alloy', 'mat_circuit', 'ammo_heavy'],
+    drops: ['mat_alloy', 'mat_circuit', 'ammo_heavy', 'ammo_rifle'],
   },
   sporeweaver: {
     name: 'Sporeweaver', family: 'beasts', hp: 180, speed: 72, dmg: 18, size: 18, xp: 85, def: 0,
@@ -131,7 +131,7 @@ export const ENEMIES = {
     element: 'nature', slow: true, elite: true,
     desc: 'Bloated fungal stalker that lobs toxic slowing spores from cover.',
     codex: 'Elite beast. Nature spores poison and slow; ice shatters it.',
-    drops: ['mat_fiber', 'mat_med', 'mat_crystal'],
+    drops: ['mat_fiber', 'mat_med', 'mat_crystal', 'ammo_shell'],
   },
   dread_knight: {
     name: 'Dread Knight', family: 'undead', hp: 220, speed: 68, dmg: 24, size: 20, xp: 105, def: 70,
@@ -139,7 +139,7 @@ export const ENEMIES = {
     bulletSoak: 0.35, knockResist: 0.5, lunge: true, cleave: true, elite: true,
     desc: 'Armored tomb champion with a lunging cleave and runed ward.',
     codex: 'Elite undead. Soaks bullets and lunges with a wide cleave. Fire and nature melt it.',
-    drops: ['mat_bone', 'mat_alloy', 'mat_void'],
+    drops: ['mat_bone', 'mat_alloy', 'mat_void', 'ammo_heavy'],
   },
   rift_sentinel: {
     name: 'Rift Sentinel', family: 'machines', hp: 300, speed: 48, dmg: 20, size: 22, xp: 120, def: 80,
@@ -147,7 +147,7 @@ export const ENEMIES = {
     element: 'void', burst: 2, knockResist: 0.7, elite: true,
     desc: 'Brass-and-void automaton that fires void lances through fractured space.',
     codex: 'Elite machine. Heavy armor; void lances track briefly. Lightning shorts its core.',
-    drops: ['mat_alloy', 'mat_circuit', 'mat_void'],
+    drops: ['mat_alloy', 'mat_circuit', 'mat_void', 'ammo_rifle'],
   },
   // Stationary practice target for the Training Ground (no XP / drops).
   target_dummy: {

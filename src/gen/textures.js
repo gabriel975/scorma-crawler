@@ -7,7 +7,6 @@ import { BIOME_LIST, BIOMES } from '../data/biomes.js';
 import { ITEMS, throwableDefs, throwFlightTexture } from '../data/items.js';
 import { heldTextureFor } from '../entities/Avatar.js';
 import {
-  paintStylizedPixels,
   normalizeRows,
   walkFrameRows,
   drawTextureKey,
@@ -15,7 +14,8 @@ import {
   drawMote,
   drawRing,
   drawGlow,
-  drawAethelgard,
+  drawIconKey,
+  drawPlayerPortrait,
   VECTOR_DRAWERS,
 } from './vectorArt.js';
 
@@ -43,10 +43,10 @@ export function bakeSprite(scene, key, rows) {
   const fh = n.length * ART_SCALE;
   const tex = scene.textures.createCanvas(key, fw, fh);
   const ctx = tex.getContext();
-  if (VECTOR_DRAWERS[key]) {
-    drawTextureKey(ctx, key, { rows: n, w: n[0].length, h: n.length });
-  } else {
-    paintStylizedPixels(ctx, n, 0, 0, ART_SCALE);
+  if (!drawTextureKey(ctx, key, { rows: n, w: n[0].length, h: n.length })) {
+    const msg = `[textures] missing VECTOR_DRAWER for "${key}"`;
+    console.error(msg);
+    if (DEBUG) throw new Error(msg);
   }
   tex.refresh();
   registerArtTexture(key);
@@ -62,10 +62,10 @@ export function bakeSheet(scene, key, frames, fw, fh) {
   const ctx = tex.getContext();
   normalized.forEach((rows, i) => {
     const ox = i * tw;
-    if (VECTOR_DRAWERS[key]) {
-      drawTextureKey(ctx, key, { frame: i, ox, oy: 0, rows });
-    } else {
-      paintStylizedPixels(ctx, rows, ox, 0, ART_SCALE);
+    if (!drawTextureKey(ctx, key, { frame: i, ox, oy: 0, rows, w: fw, h: fh })) {
+      const msg = `[textures] missing VECTOR_DRAWER for sheet "${key}" frame ${i}`;
+      console.error(msg);
+      if (DEBUG) throw new Error(msg);
     }
   });
   tex.refresh();
@@ -573,10 +573,33 @@ export function bakeAllTextures(scene) {
     for (const key of ['e_aethelgard', 'e_observatory_archon']) {
       if (scene.textures.exists(key)) continue;
       const tex = scene.textures.createCanvas(key, w * ART_SCALE, h * ART_SCALE);
-      drawAethelgard(tex.getContext(), 0, 0, w, h);
+      drawTextureKey(tex.getContext(), key, { w, h });
       tex.refresh();
       registerArtTexture(key);
     }
+  }
+
+  // Cosmetic overlays — crisp vector headgear / aura / outfit / weapon finishes (never tinted px4).
+  const cosmeticBakes = [
+    ['cosmetic_hat_scout', 16, 16],
+    ['cosmetic_hat_archon_crown', 16, 20],
+    ['cosmetic_aura_ember', 32, 32],
+    ['cosmetic_aura_rift_wide', 48, 48],
+    ['cosmetic_outfit_foundry', 16, 16],
+    ['cosmetic_outfit_void', 16, 16],
+    ['cosmetic_weaponSkin_gold', 16, 16],
+    ['cosmetic_weaponSkin_void', 16, 16],
+  ];
+  for (const bake of cosmeticBakes) {
+    const key = /** @type {string} */ (bake[0]);
+    const w = /** @type {number} */ (bake[1]);
+    const h = /** @type {number} */ (bake[2]);
+    if (scene.textures.exists(key)) continue;
+    if (!VECTOR_DRAWERS[key]) continue;
+    const tex = scene.textures.createCanvas(key, w * ART_SCALE, h * ART_SCALE);
+    drawTextureKey(tex.getContext(), key, { w, h });
+    tex.refresh();
+    registerArtTexture(key);
   }
 
   // Projectiles
@@ -694,28 +717,29 @@ export function bakeAllTextures(scene) {
   anim('cont_glint', 'cont_glint', 3, 6);
 }
 
-// ---------- DOM icons (data URLs) ----------
+// ---------- DOM icons (data URLs) — crisp native vector, zero pixel fallback ----------
 const iconCache = new Map();
 export function iconUrl(key, scale = 3) {
-  const ck = key + ':' + scale + ':v';
+  const ck = key + ':' + scale + ':v32';
   if (iconCache.has(ck)) return iconCache.get(ck);
   if (!S.ICONS[key]) console.warn(`[textures] missing icon key "${key}", falling back to mt_scrap`);
-  const rows = S.ICONS[key] || S.ICONS.mt_scrap;
-  const n = normalize(rows);
-  const bake = ART_SCALE;
+  const iconKey = S.ICONS[key] ? key : 'mt_scrap';
+  // Draw at retina native (64×64) then scale to display size (scale * 12) for crisp slots.
+  const native = Math.max(64, scale * 12 * 2);
   const c = document.createElement('canvas');
-  c.width = n[0].length * bake;
-  c.height = n.length * bake;
-  paintStylizedPixels(c.getContext('2d'), n, 0, 0, bake);
-  // Optional extra DOM scale via second canvas when scale != bake ratio intent
+  c.width = native;
+  c.height = native;
+  drawIconKey(c.getContext('2d'), iconKey, 0, 0, native);
+  const display = Math.max(1, scale * 12);
   let out = c;
-  if (scale !== bake) {
+  if (display !== native) {
     const c2 = document.createElement('canvas');
-    c2.width = n[0].length * scale;
-    c2.height = n.length * scale;
+    c2.width = display;
+    c2.height = display;
     const ctx2 = c2.getContext('2d');
     ctx2.imageSmoothingEnabled = true;
-    ctx2.drawImage(c, 0, 0, c2.width, c2.height);
+    ctx2.imageSmoothingQuality = 'high';
+    ctx2.drawImage(c, 0, 0, display, display);
     out = c2;
   }
   const url = out.toDataURL();
@@ -723,21 +747,63 @@ export function iconUrl(key, scale = 3) {
   return url;
 }
 
-export function spriteUrl(rows, scale = 3) {
+/**
+ * DOM sprite URL. Prefer vector player portrait when rows look like PLAYER.down;
+ * otherwise draw via matching VECTOR_DRAWER if `key` is provided via opts.
+ * @param {string[]} rows
+ * @param {number} [scale]
+ * @param {{ key?: string, cosmetics?: object }} [opts]
+ */
+export function spriteUrl(rows, scale = 3, opts = {}) {
   const n = normalize(rows);
-  const bake = ART_SCALE;
+  // High-detail player portrait path (lobby / stash).
+  if (opts.key?.startsWith('player_') || (n.length === 16 && n[0].length === 16 && scale >= 6)) {
+    const size = Math.max(128, scale * 16 * 2);
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    if (opts.key && VECTOR_DRAWERS[opts.key]) {
+      // Scale drawer (authored at 16*ART_SCALE) into portrait canvas
+      const src = 16 * ART_SCALE;
+      const ctx = c.getContext('2d');
+      ctx.save();
+      ctx.scale(size / src, size / src);
+      drawTextureKey(ctx, opts.key, { frame: 0 });
+      ctx.restore();
+    } else {
+      drawPlayerPortrait(c.getContext('2d'), size, opts.cosmetics || {});
+    }
+    if (scale * 16 === size) return c.toDataURL();
+    const c2 = document.createElement('canvas');
+    c2.width = Math.max(scale * 16, 64);
+    c2.height = c2.width;
+    const ctx2 = c2.getContext('2d');
+    ctx2.imageSmoothingEnabled = true;
+    ctx2.imageSmoothingQuality = 'high';
+    ctx2.drawImage(c, 0, 0, c2.width, c2.height);
+    return c2.toDataURL();
+  }
+  if (opts.key && VECTOR_DRAWERS[opts.key]) {
+    const w = n[0].length;
+    const h = n.length;
+    const native = Math.max(w, h) * ART_SCALE * 2;
+    const c = document.createElement('canvas');
+    c.width = native;
+    c.height = native;
+    const ctx = c.getContext('2d');
+    ctx.save();
+    ctx.scale(native / (w * ART_SCALE), native / (h * ART_SCALE));
+    drawTextureKey(ctx, opts.key, { w, h });
+    ctx.restore();
+    return c.toDataURL();
+  }
+  // Fallback: draw as generic icon-sized vector plate using scrap motif (should be rare).
+  const size = Math.max(64, scale * Math.max(n[0].length, n.length));
   const c = document.createElement('canvas');
-  c.width = n[0].length * bake;
-  c.height = n.length * bake;
-  paintStylizedPixels(c.getContext('2d'), n, 0, 0, bake);
-  if (scale === bake) return c.toDataURL();
-  const c2 = document.createElement('canvas');
-  c2.width = n[0].length * scale;
-  c2.height = n.length * scale;
-  const ctx2 = c2.getContext('2d');
-  ctx2.imageSmoothingEnabled = true;
-  ctx2.drawImage(c, 0, 0, c2.width, c2.height);
-  return c2.toDataURL();
+  c.width = size;
+  c.height = size;
+  drawIconKey(c.getContext('2d'), 'mt_scrap', 0, 0, size);
+  return c.toDataURL();
 }
 
 export const ENEMY_SPRITES = {

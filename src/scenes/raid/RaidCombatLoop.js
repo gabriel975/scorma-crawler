@@ -4,7 +4,7 @@ import {
   maxUnlockedTier, formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, WORLD_ART_SCALE } from '../../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX } from '../../gen/textures.js';
@@ -337,7 +337,7 @@ export const RaidCombatLoop = {
       this.fx.shake(e.isBoss ? 0.02 : 0.004, e.isBoss ? 500 : 80);
     }
     e.sprite.body.enable = false;
-    this.tweens.add({ targets: e.sprite, alpha: 0, scaleX: 0.6, scaleY: 0.6, angle: e.type === 'turret' ? 0 : 90, duration: 350, onComplete: () => { e.sprite.destroy(); this.enemies.delete(e.id); } });
+    this.tweens.add({ targets: e.sprite, alpha: 0, scaleX: 0.08, scaleY: 0.08, angle: e.type === 'turret' ? 0 : 90, duration: 350, onComplete: () => { e.sprite.destroy(); this.enemies.delete(e.id); } });
     if (e.isBoss) this.boss = null;
   },
 
@@ -738,7 +738,7 @@ export const RaidCombatLoop = {
           const y = p.y + Math.sin(aim) * step;
           if (this.solidAt(Math.floor(x / TILE), Math.floor(y / TILE))) break;
           last = { x, y };
-          this.zones.push({ id: 'dash' + Math.random().toString(36).slice(2, 6), x, y, r: 16, t: 3.5, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.45, sprite: this.add.image(x, y, 'light_soft').setDepth(2).setTint(0xb06bff).setAlpha(0.45).setScale(0.35), tick: 0 });
+          this.zones.push({ id: 'dash' + Math.random().toString(36).slice(2, 6), x, y, r: 16, t: 3.5, heal: 0, root: 0, team: p.team, owner: p.id, dmg: 0, slow: 0.45, sprite: this.add.image(x, y, 'light_soft').setDepth(2).setTint(0xb06bff).setAlpha(0.45).setScale(0.35 * WORLD_ART_SCALE), tick: 0 });
         }
         p.sprite.setPosition(last.x, last.y);
         p.invuln = Math.max(p.invuln, 0.2);
@@ -819,13 +819,13 @@ export const RaidCombatLoop = {
       console.error(`[throw] missing flight texture for kind="${kind}" key="${tex}"`);
       return;
     }
-    const img = this.add.image(p.x, p.y, tex).setDepth(3000).setScale(0.9);
-    const shadow = this.add.image(p.x, p.y + 5, 'shadow').setDepth(2999).setAlpha(0.45).setScale(0.7, 0.35);
+    const img = this.add.image(p.x, p.y, tex).setDepth(3000).setScale(0.9 * WORLD_ART_SCALE);
+    const shadow = this.add.image(p.x, p.y + 5, 'shadow').setDepth(2999).setAlpha(0.45).setScale(0.7 * WORLD_ART_SCALE, 0.35 * WORLD_ART_SCALE);
     sfx.play('launcher', { vol: 0.4 });
     this.tweens.add({
       targets: img, x: tx, y: ty, angle: 360, duration: 450, ease: 'Quad.easeOut',
       onUpdate: (tw) => {
-        const s = 0.9 + Math.sin(tw.progress * Math.PI) * 0.7;
+        const s = (0.9 + Math.sin(tw.progress * Math.PI) * 0.7) * WORLD_ART_SCALE;
         img.setScale(s);
         shadow.setPosition(img.x, img.y + 5);
         shadow.setScale(s * 0.75, s * 0.35);
@@ -873,7 +873,7 @@ export const RaidCombatLoop = {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) this.tempSight.set((ty + dy) * this.level.w + tx + dx, until);
     for (let i = 0; i < 9; i++) {
-      const s = this.add.image(x + (Math.random() - 0.5) * 36, y + (Math.random() - 0.5) * 36, 'light_soft').setDepth(3000).setTint(0x9fa7b3).setAlpha(0.8).setScale(0.6);
+      const s = this.add.image(x + (Math.random() - 0.5) * 36, y + (Math.random() - 0.5) * 36, 'light_soft').setDepth(3000).setTint(0x9fa7b3).setAlpha(0.8).setScale(0.6 * WORLD_ART_SCALE);
       this.tweens.add({ targets: s, alpha: 0, scale: 1.1, duration: ttl * 1000, onComplete: () => s.destroy() });
     }
   },

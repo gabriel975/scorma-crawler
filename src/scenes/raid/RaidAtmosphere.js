@@ -1,6 +1,6 @@
 // @ts-check
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE } from '../../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE, WORLD_ART_SCALE } from '../../config.js';
 import {
   DEPTH_FOG_TINT,
   DEPTH_AMBIENT_PARTICLES,
@@ -81,7 +81,7 @@ export class RaidAtmosphere {
       : this.style.color;
     img.setTint(tint);
     img.setAlpha(this.style.alphaMin + Math.random() * (this.style.alphaMax - this.style.alphaMin));
-    img.setScale(this.style.scaleMin + Math.random() * (this.style.scaleMax - this.style.scaleMin));
+    img.setScale((this.style.scaleMin + Math.random() * (this.style.scaleMax - this.style.scaleMin)) * WORLD_ART_SCALE);
     img.setDepth(DEPTH_AMBIENT_PARTICLES);
     /** @type {any} */
     const p = img;

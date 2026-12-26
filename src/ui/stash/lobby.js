@@ -194,9 +194,9 @@ export function applyLobby(proto) {
     row.appendChild(this.renderLobbyFigure(local, net, true));
     for (const p of right) row.appendChild(this.renderLobbyFigure(p, net, false));
     if (!others.length) {
-      // Empty flank slots for visual balance when alone.
-      row.insertBefore(h('div.lobby-figure.empty', h('div.lobby-figure-slot', '—')), row.firstChild);
-      row.appendChild(h('div.lobby-figure.empty', h('div.lobby-figure-slot', '—')));
+      // Empty flank pedestals for visual balance when alone (no bare "—" dashes).
+      row.insertBefore(h('div.lobby-figure.empty', h('div.lobby-figure-slot', { title: 'Party slot' })), row.firstChild);
+      row.appendChild(h('div.lobby-figure.empty', h('div.lobby-figure-slot', { title: 'Party slot' })));
     }
     stage.appendChild(row);
     return stage;

@@ -114,7 +114,7 @@ export class Projectile {
     this.sprite.setPosition(this.x, this.y);
     if (this.gravityDrop) {
       const t = this.traveled / this.range;
-      this.sprite.setScale(1 + Math.sin(t * Math.PI) * 0.6);
+      this.sprite.setScale(WORLD_ART_SCALE * (this.scale || 1) * (1 + Math.sin(t * Math.PI) * 0.6));
     }
   }
 

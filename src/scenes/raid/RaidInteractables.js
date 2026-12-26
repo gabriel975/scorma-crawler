@@ -4,7 +4,7 @@ import {
   maxUnlockedTier, formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, WORLD_ART_SCALE } from '../../config.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, WATER_FRAMES } from '../../gen/textures.js';
@@ -205,7 +205,7 @@ export const RaidInteractables = {
       sprite = this.add.image(x, y, 'icons', idx).setDepth(y);
       if (d?.type === 'key') sprite.setTexture('key_item');
     }
-    sprite.setScale(0.8).setVisible(false);
+    sprite.setScale(0.8 * WORLD_ART_SCALE).setVisible(false);
     this.tweens.add({ targets: sprite, y: y - 3, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.pickups.set(id, { id, x, y, item: data.item, credits: data.credits, sprite, seen: false, born: this.time_ });
     if (!fromNet) this.ev('pickup', { p: { id, x, y, item: data.item, credits: data.credits } });
