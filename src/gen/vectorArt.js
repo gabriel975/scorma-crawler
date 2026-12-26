@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Stylized vector art bake (v3.2) — Hades / Brawl Stars vibe.
- * 100% genuine vector drawers; zero pixel-grid fallback.
+ * Dark-gothic painterly art bake (v3.3) — Darkest Dungeon / Diablo ink.
+ * 100% Canvas2D drawers; zero pixel-grid fallback. Ink/grain pre-baked at ART_SCALE.
  * Implementation lives under ./vector/ — this file re-exports the public API.
  */
 export {
@@ -9,12 +9,17 @@ export {
   INK,
   INK_WIDTH,
   DETAIL_WIDTH,
+  EYE_MAX_R,
+  GOTHIC,
   rgba,
   prepStroke,
   roundRectPath,
   softShadow,
+  dirShadow,
   rimHighlight,
+  moonRim,
   emissiveCore,
+  hatchGrain,
   normalizeRows,
   walkFrameRows,
   fillGrad,

@@ -1,8 +1,11 @@
 // @ts-check
+/**
+ * Dark-gothic props, traps, containers — weathered iron, stone, brass.
+ */
 import {
-  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, rgba, prepStroke, softShadow,
+  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, GOTHIC, rgba, prepStroke, softShadow,
   rimHighlight, emissiveCore, fillGrad, fillRound, strokeInk, detailLine,
-  poly, metaBox, ellipseBody,
+  poly, metaBox, ellipseBody, hatchGrain,
 } from './common.js';
 
 const mk = (w, h, draw) => (ctx, opts = {}) => draw(ctx, metaBox(opts, w, h), opts);
@@ -11,10 +14,11 @@ function crateLike(ctx, box, col) {
   const { cx, cy, s, W, H, ox, oy } = box;
   softShadow(ctx, ox + W * 0.1, oy + H * 0.7, W * 0.8, H * 0.22);
   fillGrad(ctx, ox, oy, ox + W, oy + H, col[0], col[1], col[2]);
-  fillRound(ctx, cx - 5 * s, cy - 4.5 * s, 10 * s, 10 * s, s * 0.6, ctx.fillStyle, INK_WIDTH);
-  detailLine(ctx, cx - 5 * s, cy, cx + 5 * s, cy, rgba('#000', 0.35), DETAIL_WIDTH);
-  detailLine(ctx, cx, cy - 4.5 * s, cx, cy + 5.5 * s, rgba('#000', 0.35), DETAIL_WIDTH);
-  rimHighlight(ctx, cx - s, cy - s, 4 * s, 4 * s, 0.25);
+  fillRound(ctx, cx - 5 * s, cy - 4.5 * s, 10 * s, 10 * s, s * 0.45, ctx.fillStyle, INK_WIDTH);
+  hatchGrain(ctx, cx - 5 * s, cy - 4.5 * s, 10 * s, 10 * s, 0.1, 3);
+  detailLine(ctx, cx - 5 * s, cy, cx + 5 * s, cy, rgba('#000', 0.4), DETAIL_WIDTH);
+  detailLine(ctx, cx, cy - 4.5 * s, cx, cy + 5.5 * s, rgba('#000', 0.4), DETAIL_WIDTH);
+  rimHighlight(ctx, cx - s, cy - s, 4 * s, 4 * s, 0.2);
 }
 
 export const PROP_DRAWERS = {
@@ -121,10 +125,13 @@ export const PROP_DRAWERS = {
     emissiveCore(ctx, cx, cy - s, 1.5 * s, '#b8ff7a', 0.6);
   }),
   lamp_post: mk(16, 16, (ctx, b) => {
+    // Wrought-iron lantern
     const { cx, cy, s } = b;
-    fillRound(ctx, cx - 0.7 * s, cy - 2 * s, 1.4 * s, 8 * s, 0.3 * s, '#4a4854', INK_WIDTH);
-    emissiveCore(ctx, cx, cy - 4 * s, 3 * s, '#ffd35a', 0.9);
-    ellipseBody(ctx, cx, cy - 4 * s, 2 * s, 2 * s, '#ffe08a');
+    fillRound(ctx, cx - 0.65 * s, cy - 1.5 * s, 1.3 * s, 7.5 * s, 0.25 * s, GOTHIC.ironDark, INK_WIDTH);
+    fillRound(ctx, cx - 2.2 * s, cy - 5.2 * s, 4.4 * s, 3.2 * s, 0.35 * s, GOTHIC.iron, INK_WIDTH);
+    emissiveCore(ctx, cx, cy - 3.6 * s, 2.4 * s, GOTHIC.brassHi, 0.75);
+    ellipseBody(ctx, cx, cy - 3.6 * s, 1.4 * s, 1.4 * s, '#c9a04a');
+    hatchGrain(ctx, cx - 2.2 * s, cy - 5.2 * s, 4.4 * s, 8 * s, 0.1, 2.8);
   }),
   rail: mk(16, 16, (ctx, b) => {
     const { cy, s, ox, W } = b;
@@ -180,10 +187,15 @@ export const PROP_DRAWERS = {
     ctx.beginPath(); ctx.moveTo(cx - 3 * s, cy - 4 * s); ctx.lineTo(cx + 2 * s, cy + 4 * s); ctx.stroke();
   }),
   trap: mk(12, 12, (ctx, b) => {
+    // High-contrast readable trap jaws (clear at gameplay zoom)
     const { cx, cy, s } = b;
-    fillRound(ctx, cx - 4 * s, cy - 1 * s, 8 * s, 2 * s, 0.3 * s, '#6a7080', INK_WIDTH);
-    poly(ctx, [[cx - 3 * s, cy - 1 * s], [cx - 2 * s, cy - 4 * s], [cx - 1 * s, cy - 1 * s]], '#c0c0c8', DETAIL_WIDTH);
-    poly(ctx, [[cx + 1 * s, cy - 1 * s], [cx + 2 * s, cy - 4 * s], [cx + 3 * s, cy - 1 * s]], '#c0c0c8', DETAIL_WIDTH);
+    softShadow(ctx, b.ox + b.W * 0.15, b.oy + b.H * 0.7, b.W * 0.7, b.H * 0.22);
+    fillRound(ctx, cx - 4.5 * s, cy - 0.6 * s, 9 * s, 2.2 * s, 0.35 * s, GOTHIC.ironDark, INK_WIDTH);
+    hatchGrain(ctx, cx - 4.5 * s, cy - 3.5 * s, 9 * s, 5 * s, 0.1, 2.5);
+    poly(ctx, [[cx - 3.5 * s, cy - 0.5 * s], [cx - 2.2 * s, cy - 4.2 * s], [cx - 0.8 * s, cy - 0.5 * s]], GOTHIC.bone, INK_WIDTH);
+    poly(ctx, [[cx + 0.8 * s, cy - 0.5 * s], [cx + 2.2 * s, cy - 4.2 * s], [cx + 3.5 * s, cy - 0.5 * s]], GOTHIC.bone, INK_WIDTH);
+    // Crimson danger glint
+    emissiveCore(ctx, cx, cy + 0.3 * s, 1.2 * s, GOTHIC.crimsonHi, 0.55);
   }),
   flare: mk(5, 6, (ctx, b) => {
     fillRound(ctx, b.cx - b.W * 0.2, b.cy - b.H * 0.3, b.W * 0.4, b.H * 0.7, b.W * 0.1, '#d8dde8', DETAIL_WIDTH);

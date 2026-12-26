@@ -109,6 +109,7 @@ class Ctx {
 
   save() {}
   restore() {}
+  clip() {}
   drawImage() {}
 
   _stamp(x, y, w, h, stroke = false) {

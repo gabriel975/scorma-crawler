@@ -1,11 +1,11 @@
 // @ts-check
 /**
- * Held weapons, projectiles, and throwable flight sprites — stylized vector.
+ * Held weapons, projectiles, and throwable flight sprites — dark gothic painted.
  */
 import {
-  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, rgba, prepStroke, softShadow,
+  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, GOTHIC, rgba, prepStroke, softShadow,
   rimHighlight, emissiveCore, fillGrad, fillRound, strokeInk, detailLine,
-  poly, metaBox, ellipseBody,
+  poly, metaBox, ellipseBody, hatchGrain,
 } from './common.js';
 
 const HELD_KEYS = [
@@ -14,30 +14,31 @@ const HELD_KEYS = [
   'storm', 'ember', 'rime', 'void', 'tremor', 'thorn', 'phase', 'fire', 'arcane', 'nature', 'lightning', 'earth',
 ];
 
+/** Weathered blued steel / tarnished brass / dark wood stocks. */
 const GUN_COLORS = {
-  pistol: ['#d8dde8', '#6a7080', '#ffd35a'],
-  shotgun: ['#c45a2e', '#5a3030', '#d8b25a'],
-  rifle: ['#6a8a5a', '#3a4a30', '#c9d8a0'],
-  flamer: ['#ff8c5a', '#8c1f2e', '#ffd35a'],
-  launcher: ['#8a6a4a', '#3a2a20', '#d8b25a'],
-  melee: ['#b0b8c8', '#4a5060', '#e8eef8'],
-  smg: ['#7a8a9a', '#3a4450', '#c0d0e0'],
-  carbine: ['#5a7a6a', '#2a3a30', '#a8c8b0'],
-  heavy: ['#5a5a6a', '#2a2a34', '#ffb469'],
-  dual_pistol: ['#d8dde8', '#6a7080', '#ff8b8b'],
-  burst: ['#8a9aaa', '#3a4450', '#7fe3ff'],
-  marksman: ['#6a7a5a', '#2a3a28', '#d4e8a0'],
-  auto_shotgun: ['#c45a2e', '#4a2020', '#ffb469'],
-  minigun: ['#8a9098', '#3a4048', '#ffd35a'],
-  railgun: ['#7fe3ff', '#2a4a6a', '#e8f6ff'],
-  ricochet: ['#d8b25a', '#6a5020', '#ffe08a'],
-  harpoon: ['#8aab9a', '#3a5048', '#c8e8d8'],
+  pistol: [GOTHIC.ironHi, GOTHIC.ironDark, GOTHIC.brass],
+  shotgun: ['#8a4830', '#3a1810', GOTHIC.brass],
+  rifle: ['#4a5a40', '#1a2818', GOTHIC.bone],
+  flamer: ['#8a4030', GOTHIC.crimson, GOTHIC.brassHi],
+  launcher: [GOTHIC.leatherHi, GOTHIC.leatherDark, GOTHIC.brass],
+  melee: [GOTHIC.ironHi, GOTHIC.iron, GOTHIC.bone],
+  smg: [GOTHIC.iron, GOTHIC.ironDark, '#8a9098'],
+  carbine: ['#3a4a38', '#1a2418', '#7a9078'],
+  heavy: [GOTHIC.iron, GOTHIC.obsidian, GOTHIC.brassHi],
+  dual_pistol: [GOTHIC.ironHi, GOTHIC.ironDark, GOTHIC.crimsonHi],
+  burst: [GOTHIC.ironHi, GOTHIC.ironDark, '#4a7088'],
+  marksman: ['#4a5a40', '#1a2818', GOTHIC.bone],
+  auto_shotgun: ['#8a4030', '#3a1010', GOTHIC.brassHi],
+  minigun: [GOTHIC.ironHi, GOTHIC.ironDark, GOTHIC.brass],
+  railgun: ['#4a7088', '#1a3040', '#a8c8d8'],
+  ricochet: [GOTHIC.brassHi, GOTHIC.brassDark, '#c9a04a'],
+  harpoon: ['#4a6058', '#1a2820', '#88a898'],
 };
 
 const MAGIC_COLORS = {
-  storm: '#7fe3ff', ember: '#ff8c5a', rime: '#a8e8ff', void: '#b06bff',
-  tremor: '#c9a06a', thorn: '#7dce6b', phase: '#e8a3ff', fire: '#ff6b3a',
-  arcane: '#c98cff', nature: '#58c45e', lightning: '#ffe08a', earth: '#8a6a4a',
+  storm: '#4a7088', ember: '#8a4030', rime: '#6a90a8', void: '#5a3a7a',
+  tremor: GOTHIC.brass, thorn: GOTHIC.moss, phase: '#6a4a78', fire: '#8c2a18',
+  arcane: '#6a4a88', nature: '#3a6a38', lightning: GOTHIC.brassHi, earth: GOTHIC.leather,
 };
 
 function drawGun(ctx, ox, oy, kind) {
@@ -90,9 +91,10 @@ function drawGun(ctx, ox, oy, kind) {
     fillRound(ctx, cx - 0.9 * s, cy - 5.5 * s, 1.8 * s, 10 * s, 0.4 * s, ctx.fillStyle, INK_WIDTH);
     fillRound(ctx, cx - 0.9 * s, cy - 5.5 * s, 4 * s, 1.6 * s, 0.4 * s, '#b0b8c8', INK_WIDTH);
   }
-  // Accent detail
-  detailLine(ctx, cx - 2 * s, cy - 0.2 * s, cx + 2 * s, cy - 0.2 * s, rgba(accent, 0.85), DETAIL_WIDTH);
-  rimHighlight(ctx, cx - 1 * s, cy - 0.5 * s, 3 * s, 1.5 * s, 0.3);
+  // Engraved gothic accent + baked grain
+  detailLine(ctx, cx - 2 * s, cy - 0.2 * s, cx + 2 * s, cy - 0.2 * s, rgba(accent, 0.7), DETAIL_WIDTH);
+  hatchGrain(ctx, cx - bodyW * 0.45, cy - 1.8 * s, bodyW + barrelLen * 0.5, 4 * s, 0.1, 2.8);
+  rimHighlight(ctx, cx - 1 * s, cy - 0.5 * s, 3 * s, 1.5 * s, 0.22);
 }
 
 function drawMagicHeld(ctx, ox, oy, kind) {

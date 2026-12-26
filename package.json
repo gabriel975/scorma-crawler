@@ -1,7 +1,7 @@
 {
   "name": "scorma-crawler",
-  "version": "3.2.0",
-  "description": "Scorma Crawler: a top-down stylized-vector extraction crawler for the browser, built with Phaser 3.",
+  "version": "3.3.0",
+  "description": "Scorma Crawler: a top-down dark-gothic extraction crawler for the browser, built with Phaser 3.",
   "private": true,
   "type": "module",
   "scripts": {

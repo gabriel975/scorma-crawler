@@ -1,12 +1,12 @@
 :root {
-  --bg: #0b0a0e;
-  --panel: #16141c;
-  --panel2: #1f1c27;
-  --panel3: #2a2634;
-  --line: #3a3546;
-  --text: #e6e4dc;
-  --muted: #8d899c;
-  --gold: #ffd35a;
+  --bg: #0a080c;
+  --panel: #14121a;
+  --panel2: #1c1922;
+  --panel3: #282430;
+  --line: #4a3e32;
+  --text: #e6e0d0;
+  --muted: #8a8490;
+  --gold: #c9a04a;
   --red: #e03b3b;
   --green: #58c45e;
   --blue: #4aa3ff;
@@ -909,17 +909,40 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   pointer-events: auto;
   width: max-content;
   max-width: calc(100% - 32px);
-  /* Illuminated staging pedestal + atmospheric vignette / spotlight */
+  /* Torchlit gothic stone alcove / hearth behind the explorer portrait */
   background:
-    radial-gradient(ellipse 55% 42% at 50% 72%, rgba(255, 211, 140, 0.14) 0%, transparent 70%),
-    radial-gradient(ellipse at center, rgba(28, 24, 40, 0.72) 0%, rgba(10, 8, 14, 0.35) 58%, transparent 78%);
+    radial-gradient(ellipse 42% 55% at 50% 38%, rgba(180, 90, 40, 0.16) 0%, transparent 62%),
+    radial-gradient(ellipse 70% 48% at 50% 88%, rgba(40, 28, 18, 0.55) 0%, transparent 70%),
+    linear-gradient(180deg, rgba(18, 14, 22, 0.15) 0%, rgba(8, 6, 10, 0.55) 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(70, 58, 48, 0.12) 0px,
+      rgba(70, 58, 48, 0.12) 14px,
+      rgba(30, 24, 28, 0.18) 14px,
+      rgba(30, 24, 28, 0.18) 28px
+    ),
+    radial-gradient(ellipse at center, rgba(22, 18, 28, 0.78) 0%, rgba(8, 6, 12, 0.4) 60%, transparent 80%);
   border: 0;
-  box-shadow: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(154, 122, 58, 0.22),
+    inset 0 0 40px rgba(0, 0, 0, 0.35);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 18px 12px 28px;
+}
+.lobby-stage::before {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 10%;
+  height: 10px;
+  background: linear-gradient(90deg, transparent, rgba(154, 122, 58, 0.35), transparent);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 0;
 }
 .lobby-stage::after {
   content: '';
@@ -930,8 +953,8 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   height: 28px;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(255, 214, 150, 0.28) 0%, rgba(120, 90, 50, 0.12) 45%, transparent 72%);
-  box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.18);
+  background: radial-gradient(ellipse at center, rgba(200, 120, 50, 0.32) 0%, rgba(80, 50, 25, 0.14) 45%, transparent 72%);
+  box-shadow: inset 0 0 0 1px rgba(200, 150, 80, 0.2);
   pointer-events: none;
   z-index: 0;
 }
@@ -992,7 +1015,17 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
 }
 .lobby-figure:not(.local) .lobby-sprite { width: 80px; height: 80px; }
-.lobby-figure-name { font-size: 13px; text-align: center; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lobby-figure-name {
+  font-size: 13px;
+  text-align: center;
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  color: #e6e0d0;
+  text-shadow: 0 1px 0 #0a080c, 0 0 6px rgba(0, 0, 0, 0.55);
+  letter-spacing: 0.3px;
+}
 .lobby-figure-ready { font-size: 11px; color: var(--muted); }
 .lobby-figure-ready.on { color: var(--green); }
 .lobby-bottom {

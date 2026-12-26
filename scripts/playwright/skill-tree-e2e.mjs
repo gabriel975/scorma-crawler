@@ -67,8 +67,9 @@ async function ensureVite() {
 
 function baseSave(extra = {}) {
   return {
-    version: 3,
+    version: 6,
     name: 'TreeTester',
+    nameSet: true,
     credits: 99999,
     xp: 0,
     level: 20,
@@ -82,19 +83,24 @@ function baseSave(extra = {}) {
       { uid: 'a1', id: 'ammo_light', qty: 80 },
       { uid: 'm1', id: 'c_medkit', qty: 3 },
     ],
+    stashUpgrades: 0,
+    loadoutPresets: [],
     loadout: {
-      weapon1: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
-      weapon2: null, weapon3: null, kit: null, shield: null,
+      primary: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
+      secondary: null, melee: null, kit: null,
+      helmet: null, vest: null, boots: null,
       quick1: { uid: 'q1', id: 'c_medkit', qty: 2 },
       quick2: null, quick3: null, quick4: null, quick5: null, quick6: null,
-      safe1: null, safe2: null, safe3: null, bag: [],
+      safe1: null, bag: [],
     },
     freeKit: false,
     freeLoadout: false,
-    stashOrder: 'auto',
     lore: [],
+    unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: false, shake: false },
+    settings: { sound: false, shake: false, lowFx: false },
+    cosmetics: {},
+    selectedMap: 'training',
     traderDay: -1,
     traderStock: null,
     ...extra,
@@ -367,42 +373,75 @@ try {
     throw new Error(`respec cost ${creditsBeforeUnlock - afterRespec.credits}, expected 120`);
   }
 
-  // Slot II stays locked until 25 points are spent, then unlocks from the side panel.
-  await applySave(page, baseSave({ attrNodes: unlockUntil(24), attrPoints: 200 }));
+  // Slot II stays locked until requireSpent (15) points are spent, then unlocks from the side panel.
+  // Build an exact under-threshold set (avoid unlockUntil overshoot past the gate).
+  const slot2Need = 15;
+  const under = (() => {
+    const nodes = ['core'];
+    while (spentPoints(nodes) < slot2Need - 1) {
+      const next = allNodeIds().find((id) => {
+        if (nodes.includes(id) || NODES[id].type === 'Slot') return false;
+        if (!canUnlock(id, nodes)) return false;
+        const cost = NODES[id].cost || 1;
+        return spentPoints(nodes) + cost <= slot2Need - 1;
+      });
+      if (!next) break;
+      nodes.push(next);
+    }
+    return nodes;
+  })();
+  if (spentPoints(under) >= slot2Need) throw new Error(`under-threshold set overshot: ${spentPoints(under)}`);
+  await applySave(page, baseSave({ attrNodes: under, attrPoints: 200 }));
   await openSkills(page);
   await clickNode(page, 'slot_2');
   let slotPanel = await panelText(page);
-  if (!/Needs 25 points spent|Requires 25 points spent/i.test(slotPanel)) {
-    throw new Error(`slot II should be gated at 24 spent: ${slotPanel.slice(0, 240)}`);
-  }
   if (await page.getByRole('button', { name: /^Unlock/ }).count()) {
-    throw new Error('slot II unlock button should be hidden before 25 points');
+    throw new Error(`slot II unlock button should be hidden before ${slot2Need} points (spent=${spentPoints(under)}): ${slotPanel.slice(0, 240)}`);
+  }
+  if (!/Unlockable once|Needs \d+ points spent|Requires \d+ points spent/i.test(slotPanel)) {
+    throw new Error(`slot II should show gated copy at ${spentPoints(under)} spent: ${slotPanel.slice(0, 240)}`);
   }
 
-  await applySave(page, baseSave({ attrNodes: unlockUntil(25), attrPoints: 200 }));
+  await applySave(page, baseSave({ attrNodes: unlockUntil(slot2Need), attrPoints: 200 }));
   await openSkills(page);
   await clickNode(page, 'slot_2');
   await page.getByRole('button', { name: /^Unlock/ }).first().click();
   await page.waitForTimeout(200);
   if (!(await page.evaluate(() => window.__scorma.save.data.attrNodes.includes('slot_2')))) {
-    throw new Error('slot II did not unlock at 25 spent points');
+    throw new Error(`slot II did not unlock at ${slot2Need} spent points`);
   }
 
-  await applySave(page, baseSave({ attrNodes: unlockUntil(59, { skip: ['slot_2'] }), attrPoints: 200 }));
+  // slot_3 requireSpent is 35 (see SLOT_NODES in attributes.js)
+  const slot3Need = 35;
+  const under3 = (() => {
+    const nodes = ['core'];
+    while (spentPoints(nodes) < slot3Need - 1) {
+      const next = allNodeIds().find((id) => {
+        if (nodes.includes(id) || NODES[id].type === 'Slot') return false;
+        if (!canUnlock(id, nodes)) return false;
+        const cost = NODES[id].cost || 1;
+        return spentPoints(nodes) + cost <= slot3Need - 1;
+      });
+      if (!next) break;
+      nodes.push(next);
+    }
+    return nodes;
+  })();
+  await applySave(page, baseSave({ attrNodes: under3, attrPoints: 200 }));
   await openSkills(page);
   await clickNode(page, 'slot_3');
   slotPanel = await panelText(page);
-  if (!/Needs 60 points spent|Requires 60 points spent/i.test(slotPanel)) {
-    throw new Error(`slot III should be gated at 59 spent: ${slotPanel.slice(0, 240)}`);
+  if (await page.getByRole('button', { name: /^Unlock/ }).count()) {
+    throw new Error(`slot III unlock should be hidden before ${slot3Need} spent: ${slotPanel.slice(0, 240)}`);
   }
 
-  await applySave(page, baseSave({ attrNodes: unlockUntil(60, { skip: ['slot_2', 'slot_3'] }), attrPoints: 200 }));
+  await applySave(page, baseSave({ attrNodes: unlockUntil(slot3Need, { skip: ['slot_2', 'slot_3'] }), attrPoints: 200 }));
   await openSkills(page);
   await clickNode(page, 'slot_3');
   await page.getByRole('button', { name: /^Unlock/ }).first().click();
   await page.waitForTimeout(200);
   if (!(await page.evaluate(() => window.__scorma.save.data.attrNodes.includes('slot_3')))) {
-    throw new Error('slot III did not unlock at 60 spent points');
+    throw new Error(`slot III did not unlock at ${slot3Need} spent points`);
   }
 
   // Keystone On/Off persists and marks the node.
@@ -480,38 +519,42 @@ try {
     abilityLoadout: ['combat_active_point_blank_blast', 'mobility_active_burst_sprint', 'tech_active_tactical_scan'],
     keystoneToggles: { [keyId]: true },
     loadout: {
-      weapon1: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
-      weapon2: null, weapon3: null,
+      primary: { uid: 'eq1', id: 'gun_scrap_smg', qty: 1 },
+      secondary: null, melee: null,
       kit: { uid: 'kit1', id: 'kit_medic_4', qty: 1 },
-      shield: null,
+      helmet: null, vest: null, boots: null,
       quick1: { uid: 'q1', id: 'c_medkit', qty: 2 },
       quick2: null, quick3: null, quick4: null, quick5: null, quick6: null,
-      safe1: null, safe2: null, safe3: null,
+      safe1: null,
       bag: [{ uid: 'a2', id: 'ammo_light', qty: 40 }],
     },
   });
   // Slot nodes require spent thresholds; unlockIncluding may add them only if reachable.
-  if (spentPoints(combatSave.attrNodes) < 60) {
-    throw new Error(`combat save spent ${spentPoints(combatSave.attrNodes)}, need 60 for slot III`);
+  if (spentPoints(combatSave.attrNodes) < slot3Need) {
+    throw new Error(`combat save spent ${spentPoints(combatSave.attrNodes)}, need ${slot3Need} for slot III`);
   }
   if (!combatSave.attrNodes.includes('slot_2') || !combatSave.attrNodes.includes('slot_3')) {
     throw new Error('combat save is missing ability slots');
   }
   await applySave(page, combatSave);
   await startRaid(page, 'training', { trainingMonsters: true });
+  // Wait for ability HUD to paint (first raid tick after bake).
+  await page.waitForSelector('.hud-abilities .ability-slot', { timeout: 10000 });
+  await page.waitForTimeout(400);
 
   const hud = await page.evaluate(() => {
     const slots = [...document.querySelectorAll('.ability-slot')];
+    const me = window.__scorma.game.scene.getScene('Raid')?.me;
     return {
       count: slots.length,
       binds: slots.map((el) => el.querySelector('.ab-bind')?.textContent || ''),
       names: slots.map((el) => el.querySelector('.ab-name')?.textContent || ''),
-      slotsStat: window.__scorma.game.scene.getScene('Raid').me.stats.activeSlots,
-      heal: window.__scorma.game.scene.getScene('Raid').me.stats.healUseSpeed,
-      xpMul: window.__scorma.game.scene.getScene('Raid').me.stats.xpMul,
+      slotsStat: me?.stats?.activeSlots,
+      heal: me?.stats?.healUseSpeed,
+      xpMul: me?.stats?.xpMul,
     };
   });
-  if (hud.count !== 3) throw new Error(`HUD should show 3 ability slots, got ${hud.count}`);
+  if (hud.count !== 3) throw new Error(`HUD should show 3 ability slots, got ${hud.count} (activeSlots=${hud.slotsStat})`);
   if (hud.binds.join('') !== 'ZXC') throw new Error(`HUD binds ${hud.binds.join(',')}, expected Z X C`);
   if (!(hud.heal < 0.75)) throw new Error(`medic + tree heal speed should beat 0.75, got ${hud.heal}`);
 

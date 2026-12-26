@@ -756,14 +756,16 @@ export function iconUrl(key, scale = 3) {
  */
 export function spriteUrl(rows, scale = 3, opts = {}) {
   const n = normalize(rows);
-  // High-detail player portrait path (lobby / stash).
+  // High-detail player portrait path (lobby / stash) — always bake cosmetics.
   if (opts.key?.startsWith('player_') || (n.length === 16 && n[0].length === 16 && scale >= 6)) {
     const size = Math.max(128, scale * 16 * 2);
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
-    if (opts.key && VECTOR_DRAWERS[opts.key]) {
-      // Scale drawer (authored at 16*ART_SCALE) into portrait canvas
+    // Prefer drawPlayerPortrait so equipped hat/aura/outfit render on the gothic explorer.
+    if (opts.cosmetics || opts.key === 'player_down' || !opts.key) {
+      drawPlayerPortrait(c.getContext('2d'), size, opts.cosmetics || {});
+    } else if (opts.key && VECTOR_DRAWERS[opts.key]) {
       const src = 16 * ART_SCALE;
       const ctx = c.getContext('2d');
       ctx.save();

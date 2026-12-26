@@ -1,16 +1,48 @@
 // @ts-check
 /**
- * Shared stylized-vector helpers (Hades / Brawl Stars).
+ * Shared dark-gothic painterly helpers (Darkest Dungeon / Diablo ink).
  * Coordinates are canvas pixels at ART_SCALE (4× source art).
+ * All ink/grain/hatching is pre-baked into offscreen textures — no per-frame shaders.
  */
 import { ART_SCALE } from '../../config.js';
 import { TILE_IDX, TILESET_COUNT } from '../tileIndices.js';
 
 export { ART_SCALE, TILE_IDX, TILESET_COUNT };
 
-export const INK = '#14111c';
-export const INK_WIDTH = 2.35;
-export const DETAIL_WIDTH = 1.4;
+/** Crushed black ink contour. */
+export const INK = '#0a080c';
+export const INK_WIDTH = 2.5;
+export const DETAIL_WIDTH = 1.35;
+
+/** Weathered gothic palette tokens. */
+export const GOTHIC = {
+  iron: '#4a4e56',
+  ironDark: '#1e2026',
+  ironHi: '#7a8088',
+  leather: '#5a3a28',
+  leatherDark: '#2a1810',
+  leatherHi: '#8a5a3a',
+  brass: '#9a7a3a',
+  brassDark: '#4a3818',
+  brassHi: '#c9a04a',
+  crimson: '#6a1820',
+  crimsonHi: '#a82830',
+  bone: '#c8bca8',
+  boneDark: '#7a7060',
+  ash: '#3a3840',
+  moss: '#3a5a30',
+  stone: '#5a5860',
+  stoneDark: '#2a2830',
+  obsidian: '#121018',
+  skin: '#a87858',
+  skinDark: '#6a4838',
+  skinHi: '#c89870',
+  cloak: '#2a2430',
+  cloakHi: '#4a4050',
+};
+
+/** Soft cap so oversized call-sites still render natural eyes. */
+export const EYE_MAX_R = 2.15;
 
 /** @param {string} hex @param {number} a 0–1 */
 export function rgba(hex, a = 1) {
@@ -48,41 +80,113 @@ export function roundRectPath(ctx, x, y, w, h, r = 2) {
 }
 
 /**
- * Soft lower-right drop shadow under a silhouette AABB.
+ * Contact shadow under a silhouette AABB (crushed, not soft cartoon blob).
  * @param {CanvasRenderingContext2D} ctx
  */
 export function softShadow(ctx, x, y, w, h) {
-  const g = ctx.createRadialGradient(x + w * 0.55, y + h * 0.85, 0, x + w * 0.55, y + h * 0.9, Math.max(w, h) * 0.55);
-  g.addColorStop(0, 'rgba(0,0,0,0.28)');
+  const g = ctx.createRadialGradient(x + w * 0.5, y + h * 0.75, 0, x + w * 0.5, y + h * 0.85, Math.max(w, h) * 0.55);
+  g.addColorStop(0, 'rgba(0,0,0,0.42)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.18)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.ellipse(x + w * 0.55, y + h * 0.92, w * 0.42, h * 0.18, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + w * 0.5, y + h * 0.88, w * 0.4, h * 0.16, 0, 0, Math.PI * 2);
   ctx.fill();
 }
 
-/** Top-left rim highlight arc inside a circle/ellipse. */
-export function rimHighlight(ctx, cx, cy, rx, ry, alpha = 0.35) {
+/**
+ * Heavy directional ink shadow (light from upper-left / torch).
+ * Call after a filled shape; uses current path or a soft overlay AABB.
+ */
+export function dirShadow(ctx, x, y, w, h, strength = 0.45) {
+  const g = ctx.createLinearGradient(x, y, x + w * 0.85, y + h);
+  g.addColorStop(0, rgba('#ffffff', 0.06));
+  g.addColorStop(0.35, rgba('#000000', 0));
+  g.addColorStop(1, rgba('#000000', strength));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+}
+
+/** Warm torch / cold moonlight rim (baked highlight arc). */
+export function rimHighlight(ctx, cx, cy, rx, ry, alpha = 0.28) {
   ctx.save();
-  ctx.strokeStyle = rgba('#ffffff', alpha);
+  ctx.strokeStyle = rgba('#e8d0a8', alpha);
   ctx.lineWidth = DETAIL_WIDTH;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx * 0.72, ry * 0.72, -0.6, -2.4, -0.4);
+  ctx.ellipse(cx, cy, rx * 0.7, ry * 0.7, -0.55, -2.35, -0.45);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Cold moonlight rim variant. */
+export function moonRim(ctx, cx, cy, rx, ry, alpha = 0.22) {
+  ctx.save();
+  ctx.strokeStyle = rgba('#a8c0d8', alpha);
+  ctx.lineWidth = DETAIL_WIDTH * 0.9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 0.68, ry * 0.68, 0.4, 0.2, 1.6);
   ctx.stroke();
   ctx.restore();
 }
 
 /** @param {CanvasRenderingContext2D} ctx */
-export function emissiveCore(ctx, cx, cy, r, color, intensity = 0.9) {
+export function emissiveCore(ctx, cx, cy, r, color, intensity = 0.85) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
   g.addColorStop(0, rgba(color, intensity));
-  g.addColorStop(0.45, rgba(color, intensity * 0.55));
+  g.addColorStop(0.4, rgba(color, intensity * 0.45));
   g.addColorStop(1, rgba(color, 0));
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/**
+ * Subtle baked cross-hatch / dry-brush grain inside an AABB.
+ * Pre-baked only — never call from the render loop.
+ */
+export function hatchGrain(ctx, x, y, w, h, alpha = 0.12, step = 3.5) {
+  if (typeof ctx.save === 'function') ctx.save();
+  // Clip when available (browser bake); Node stub stamps without clip.
+  if (typeof ctx.clip === 'function') {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+  }
+  ctx.strokeStyle = rgba('#000000', alpha);
+  ctx.lineWidth = 0.7;
+  const x0 = x;
+  const y0 = y;
+  const x1 = x + w;
+  const y1 = y + h;
+  for (let i = -h; i < w + h; i += step) {
+    ctx.beginPath();
+    // Keep strokes inside AABB even without clip
+    const sx = Math.max(x0, Math.min(x1, x + i));
+    const sy = y0;
+    const ex = Math.max(x0, Math.min(x1, x + i + h));
+    const ey = y1;
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = rgba('#000000', alpha * 0.55);
+  for (let i = -h; i < w + h; i += step * 1.7) {
+    ctx.beginPath();
+    ctx.moveTo(Math.max(x0, Math.min(x1, x + i + h)), y0);
+    ctx.lineTo(Math.max(x0, Math.min(x1, x + i)), y1);
+    ctx.stroke();
+  }
+  // Dry-brush speckles
+  ctx.fillStyle = rgba('#000000', alpha * 0.9);
+  for (let i = 0; i < Math.max(4, (w * h) / 180); i++) {
+    const px = x + ((i * 37) % Math.max(1, w));
+    const py = y + ((i * 53) % Math.max(1, h));
+    ctx.fillRect(px, py, 0.8, 0.8);
+  }
+  if (typeof ctx.restore === 'function') ctx.restore();
 }
 
 /**
@@ -129,17 +233,26 @@ export function strokeInk(ctx, width = INK_WIDTH, color = INK) {
   ctx.stroke();
 }
 
-/** Filled + inked ellipse. */
+/** Filled + inked ellipse with directional shade. */
 export function ellipseBody(ctx, cx, cy, rx, ry, fill, inkW = INK_WIDTH) {
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
+  // Crushed shadow on lower-right
+  const g = ctx.createRadialGradient(cx - rx * 0.35, cy - ry * 0.4, 0, cx, cy, Math.max(rx, ry));
+  g.addColorStop(0, rgba('#ffffff', 0.08));
+  g.addColorStop(0.45, rgba('#000000', 0));
+  g.addColorStop(1, rgba('#000000', 0.35));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
   strokeInk(ctx, inkW);
-  rimHighlight(ctx, cx - rx * 0.15, cy - ry * 0.2, rx, ry, 0.28);
+  rimHighlight(ctx, cx - rx * 0.2, cy - ry * 0.25, rx, ry, 0.22);
 }
 
-/** Rounded capsule (horizontal or vertical via rx/ry). */
+/** Rounded capsule. */
 export function capsule(ctx, x, y, w, h, fill, inkW = INK_WIDTH) {
   roundRectPath(ctx, x, y, w, h, Math.min(w, h) / 2);
   ctx.fillStyle = fill;
@@ -169,40 +282,107 @@ export function fillRound(ctx, x, y, w, h, r, fill, inkW = INK_WIDTH) {
   if (inkW) strokeInk(ctx, inkW);
 }
 
-/** Boot silhouette. */
-export function drawBoot(ctx, x, y, w, h, fill = '#2a1a32') {
-  fillRound(ctx, x, y, w, h, h * 0.35, fill, INK_WIDTH);
-  ctx.fillStyle = rgba('#ffffff', 0.12);
-  ctx.fillRect(x + w * 0.12, y + h * 0.12, w * 0.55, h * 0.18);
+/** Weathered boot silhouette. */
+export function drawBoot(ctx, x, y, w, h, fill = GOTHIC.leatherDark) {
+  fillRound(ctx, x, y, w, h, h * 0.28, fill, INK_WIDTH);
+  ctx.fillStyle = rgba('#000000', 0.25);
+  ctx.fillRect(x + w * 0.05, y + h * 0.55, w * 0.9, h * 0.35);
+  ctx.fillStyle = rgba('#c9a06a', 0.12);
+  ctx.fillRect(x + w * 0.15, y + h * 0.1, w * 0.45, h * 0.15);
 }
 
 /**
- * Stylized eye with iris glow.
- * @param {'open'|'closed'|'angry'|'glow'} [kind]
+ * Natural-proportion eyes — small, subtle, never cartoon orbs.
+ * Oversized `r` is soft-capped so legacy call sites stay restrained.
+ * @param {'open'|'closed'|'angry'|'glow'|'socket'|'slit'} [kind]
  */
-export function drawEye(ctx, cx, cy, r, iris = '#7fd0ff', kind = 'open') {
+export function drawEye(ctx, cx, cy, r, iris = '#6a8a9a', kind = 'open') {
+  const er = Math.min(Math.max(r * 0.42, 0.7), EYE_MAX_R);
+
   if (kind === 'closed') {
-    prepStroke(ctx, DETAIL_WIDTH, INK);
+    prepStroke(ctx, DETAIL_WIDTH * 0.9, INK);
     ctx.beginPath();
-    ctx.moveTo(cx - r, cy);
-    ctx.quadraticCurveTo(cx, cy + r * 0.35, cx + r, cy);
+    ctx.moveTo(cx - er * 1.1, cy);
+    ctx.quadraticCurveTo(cx, cy + er * 0.25, cx + er * 1.1, cy);
     ctx.stroke();
     return;
   }
-  ctx.fillStyle = '#f4f0ea';
+
+  if (kind === 'socket') {
+    // Empty shadowed brow socket (undead / construct)
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, er * 1.4);
+    g.addColorStop(0, rgba('#000000', 0.85));
+    g.addColorStop(0.55, rgba('#1a1018', 0.55));
+    g.addColorStop(1, rgba('#000000', 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, er * 1.15, er * 0.85, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Tiny restrained pinprick
+    emissiveCore(ctx, cx + er * 0.05, cy, er * 0.35, iris, 0.75);
+    ctx.fillStyle = iris;
+    ctx.beginPath();
+    ctx.arc(cx + er * 0.05, cy, Math.max(0.45, er * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (kind === 'glow' || kind === 'slit') {
+    // Delicate slit + tiny pinprick glint — never a giant glowing orb
+    prepStroke(ctx, DETAIL_WIDTH * 0.85, rgba(INK, 0.9));
+    ctx.beginPath();
+    ctx.moveTo(cx - er * 1.2, cy);
+    ctx.quadraticCurveTo(cx, cy - er * 0.35, cx + er * 1.2, cy);
+    ctx.quadraticCurveTo(cx, cy + er * 0.35, cx - er * 1.2, cy);
+    ctx.stroke();
+    ctx.fillStyle = rgba('#0a080c', 0.7);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, er * 0.95, er * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    emissiveCore(ctx, cx, cy, er * 0.55, iris, 0.55);
+    ctx.fillStyle = iris;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(0.4, er * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  // open / angry — small almond with shadowed brow, tiny iris
+  const squash = kind === 'angry' ? 0.55 : 0.7;
+  // Brow socket shadow
+  ctx.fillStyle = rgba('#000000', 0.35);
   ctx.beginPath();
-  ctx.ellipse(cx, cy, r, r * (kind === 'angry' ? 0.72 : 0.95), 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy - er * 0.15, er * 1.25, er * 0.7, kind === 'angry' ? -0.25 : 0, 0, Math.PI * 2);
   ctx.fill();
-  strokeInk(ctx, DETAIL_WIDTH);
-  emissiveCore(ctx, cx, cy, r * 0.85, iris, kind === 'glow' ? 1 : 0.7);
+
+  ctx.fillStyle = '#c8bca8';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, er * 1.05, er * squash, kind === 'angry' ? -0.2 : 0, 0, Math.PI * 2);
+  ctx.fill();
+  strokeInk(ctx, DETAIL_WIDTH * 0.85);
+
+  // Iris — restrained
+  ctx.fillStyle = iris;
+  ctx.beginPath();
+  ctx.ellipse(cx + er * 0.05, cy + er * 0.02, er * 0.42, er * squash * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.arc(cx + r * 0.08, cy + r * 0.05, r * 0.38, 0, Math.PI * 2);
+  ctx.arc(cx + er * 0.08, cy + er * 0.04, Math.max(0.45, er * 0.22), 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
+  // Specular pinprick
+  ctx.fillStyle = rgba('#ffffff', 0.75);
   ctx.beginPath();
-  ctx.arc(cx - r * 0.22, cy - r * 0.22, r * 0.18, 0, Math.PI * 2);
+  ctx.arc(cx - er * 0.15, cy - er * 0.18, Math.max(0.3, er * 0.12), 0, Math.PI * 2);
   ctx.fill();
+
+  if (kind === 'angry') {
+    prepStroke(ctx, DETAIL_WIDTH, INK);
+    ctx.beginPath();
+    ctx.moveTo(cx - er * 1.2, cy - er * 0.7);
+    ctx.lineTo(cx + er * 0.9, cy - er * 0.35);
+    ctx.stroke();
+  }
 }
 
 /** Resolve bake meta into canvas-space box. */
