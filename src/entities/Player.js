@@ -188,6 +188,8 @@ export class Player {
     this.reloading = 0;
     this.reloadTotal = 0;
     this.casting = 0;
+    // Refresh layered armor look (equip / unequip / repair).
+    this.avatar?.applyEquipment?.(inv.eq, this.cosmetics);
   }
 
   /** 0–1 progress through the current reload, or 0 if not reloading. */
@@ -554,6 +556,8 @@ export class Player {
     }
     s.fx.ring(this.x, this.y, r, 0x7fd0ff, 320, 0.85);
     this.tryPhaseStep(true);
+    // Switch broken slot to damaged art.
+    this.avatar?.applyEquipment?.(this.inv.eq, this.cosmetics);
   }
 
   tryPhaseStep(fromBreak = false) {
@@ -994,6 +998,7 @@ export class Player {
       t: 'ps', x: Math.round(this.x), y: Math.round(this.y), a: +this.aim.toFixed(2), m: this.sprite.body.speed > 8 ? 1 : 0, hp: Math.round(this.hp), hm: this.stats.hp,
       def: Math.round(this.stats.def || 0), dr: +((this.stats.dr || 0).toFixed(3)),
       dh: Math.round(this.inv.eq.helmet?.durability ?? 0), dv: Math.round(this.inv.eq.vest?.durability ?? 0), db: Math.round(this.inv.eq.boots?.durability ?? 0),
+      ih: this.inv.eq.helmet?.id || null, iv: this.inv.eq.vest?.id || null, ib: this.inv.eq.boots?.id || null,
       set: this.stats.armorSetId || null, sh: 0, sm: 0,
       dn: this.downed ? 1 : 0, dd: this.dead ? 1 : 0, ex: this.extracted ? 1 : 0, w: heldTextureFor(w, ITEMS), vx: Math.round(this.vx), vy: Math.round(this.vy), lr: Math.round(this.lightRadius), lk: +this.stats.luck.toFixed(2), sp: this.sprinting ? 1 : 0,
       cos: this.cosmetics,

@@ -3,9 +3,13 @@
 Top-down dark-gothic painted extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.3.0`
+**Version:** `3.4.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.4.0
+
+**Layered armor:** armorless player base in simple clothes; each of the 17 sets draws as separate helmet / vest / boots overlays (damaged art at 0 durability); cosmetic hats replace helmets; outfits tint clothes only; armored enemies (Dread Knight, Bone Archer, Cultists, Tomb Lich) split into base + fixed armor layers; lobby and co-op sync each member’s own look. Hitboxes and stats unchanged.
 
 ### v3.3.0
 

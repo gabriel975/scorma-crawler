@@ -1,81 +1,61 @@
 // @ts-check
 /**
- * Dark-gothic explorer + cosmetic overlays (realistic dark-fantasy proportions).
+ * Armorless gothic crawler base + cosmetic overlays.
  * player_side faces LEFT so Avatar flipX (aim right) mirrors correctly.
+ * Armor pieces are drawn separately in armorLayers.js and composited in playerLook.js.
  */
 import {
-  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, GOTHIC, rgba, prepStroke, roundRectPath,
+  ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, GOTHIC, rgba, prepStroke,
   softShadow, rimHighlight, moonRim, emissiveCore, fillGrad, fillRound, strokeInk,
   drawBoot, drawEye, metaBox, detailLine, poly, hatchGrain, dirShadow,
 } from './common.js';
 
+/** Simple-clothes palette (armorless). Outfit cosmetics remint these at composite time. */
+export const BASE_CLOTHES = {
+  tunic: '#8a6a48',
+  tunicHi: '#b08858',
+  tunicDark: '#4a3828',
+  trousers: '#4a4038',
+  trousersHi: '#6a5850',
+  trousersDark: '#2a2420',
+  shoes: '#3a3028',
+  hair: '#1a1410',
+  hairHi: '#3a2820',
+  belt: '#2a2018',
+};
+
 /**
- * Compact stylized crawler facing a direction. Canvas is 16*ART_SCALE square.
+ * Armorless player in simple clothes: tan tunic, cloth trousers, wrapped shoes, dark hair.
+ * No hood, pauldrons, chest plate, or armored boots.
  *
- * Convention (matches original PLAYER.side pixel art + Avatar.setVisual):
- * `side` faces LEFT. Runtime flipX when cos(aim) > 0 makes the character face RIGHT.
- *
- * Tapered dark-fantasy silhouette: pointed hood, angled pauldrons, belted coat,
- * tattered cloak folds, boots — never a wide boxy torso rectangle.
+ * Convention: `side` faces LEFT. Runtime flipX when cos(aim) > 0 faces RIGHT.
  * @param {CanvasRenderingContext2D} ctx
  * @param {'down'|'up'|'side'} dir
+ * @param {number} [frame]
+ * @param {number} [ox]
+ * @param {number} [oy]
+ * @param {{ tunic?: string, tunicHi?: string, tunicDark?: string, trousers?: string, trousersHi?: string, trousersDark?: string, shoes?: string, hair?: string, hairHi?: string, belt?: string }} [clothes]
  */
-export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
+export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0, clothes = BASE_CLOTHES) {
   const s = ART_SCALE;
   const bob = frame ? -1 * s * 0.15 : 0;
   const cx = ox + 8 * s;
   const cy = oy + 8.2 * s + bob;
-  // Contact shadow only (ellipse) — no rectangular backdrop fill
+  const C = { ...BASE_CLOTHES, ...clothes };
   softShadow(ctx, ox + 3 * s, oy + 12.5 * s, 10 * s, 3.2 * s);
 
-  // Tattered cloak folds (behind figure)
-  if (dir === 'side') {
-    fillGrad(ctx, cx - 2 * s, cy - 1 * s, cx + 6 * s, cy + 6 * s, GOTHIC.cloakHi, GOTHIC.cloak, GOTHIC.obsidian);
-    poly(ctx, [
-      [cx - 1.8 * s, cy - 0.8 * s],
-      [cx + 1.8 * s, cy - 0.5 * s],
-      [cx + 5.5 * s, cy + 3.8 * s],
-      [cx + 4.2 * s, cy + 5.4 * s],
-      [cx + 2.5 * s, cy + 4.6 * s],
-      [cx + 0.8 * s, cy + 5.8 * s],
-      [cx - 0.5 * s, cy + 4.2 * s],
-      [cx - 2.5 * s, cy + 5.0 * s],
-      [cx - 3.2 * s, cy + 2.8 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 3 * s, cy - 0.8 * s, 9 * s, 6.5 * s, 0.11, 2.8);
-  } else if (dir !== 'up') {
-    fillGrad(ctx, cx - 5 * s, cy - 1 * s, cx + 5 * s, cy + 6 * s, GOTHIC.cloakHi, GOTHIC.cloak, GOTHIC.obsidian);
-    // Ragged cloak wings — break the rectangular reading
-    poly(ctx, [
-      [cx - 2.8 * s, cy - 0.8 * s],
-      [cx + 2.8 * s, cy - 0.8 * s],
-      [cx + 5.6 * s, cy + 3.5 * s],
-      [cx + 4.4 * s, cy + 5.2 * s],
-      [cx + 3.0 * s, cy + 4.2 * s],
-      [cx + 2.0 * s, cy + 5.8 * s],
-      [cx + 0.6 * s, cy + 4.6 * s],
-      [cx, cy + 5.5 * s],
-      [cx - 0.6 * s, cy + 4.6 * s],
-      [cx - 2.0 * s, cy + 5.8 * s],
-      [cx - 3.0 * s, cy + 4.2 * s],
-      [cx - 4.4 * s, cy + 5.2 * s],
-      [cx - 5.6 * s, cy + 3.5 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 5.5 * s, cy - 0.8 * s, 11 * s, 6.8 * s, 0.1, 3);
-  }
-
-  // Boots
+  // Wrapped cloth shoes (base — boots overlay covers them when equipped)
   const legSpread = frame ? 2.0 * s : 1.2 * s;
   if (dir === 'side') {
-    drawBoot(ctx, cx - 2.6 * s, cy + 4.6 * s, 2.4 * s, 2.4 * s, GOTHIC.leatherDark);
-    drawBoot(ctx, cx + 0.1 * s, cy + 4.7 * s, 2.1 * s, 2.3 * s, GOTHIC.leatherDark);
+    drawBoot(ctx, cx - 2.6 * s, cy + 4.6 * s, 2.4 * s, 2.4 * s, C.shoes);
+    drawBoot(ctx, cx + 0.1 * s, cy + 4.7 * s, 2.1 * s, 2.3 * s, C.shoes);
   } else {
-    drawBoot(ctx, cx - legSpread - 1.1 * s, cy + 4.6 * s, 2.2 * s, 2.5 * s, GOTHIC.leatherDark);
-    drawBoot(ctx, cx + legSpread - 1.1 * s, cy + 4.6 * s, 2.2 * s, 2.5 * s, GOTHIC.leatherDark);
+    drawBoot(ctx, cx - legSpread - 1.1 * s, cy + 4.6 * s, 2.2 * s, 2.5 * s, C.shoes);
+    drawBoot(ctx, cx + legSpread - 1.1 * s, cy + 4.6 * s, 2.2 * s, 2.5 * s, C.shoes);
   }
 
-  // Legs (tapered into boots)
-  fillGrad(ctx, cx - 2.2 * s, cy + 2.4 * s, cx + 2.2 * s, cy + 5.2 * s, GOTHIC.leatherHi, GOTHIC.leather, GOTHIC.leatherDark);
+  // Cloth trousers
+  fillGrad(ctx, cx - 2.2 * s, cy + 2.4 * s, cx + 2.2 * s, cy + 5.2 * s, C.trousersHi, C.trousers, C.trousersDark);
   if (dir === 'side') {
     poly(ctx, [
       [cx - 2.4 * s, cy + 2.6 * s],
@@ -95,132 +75,85 @@ export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
       [cx + legSpread + 0.85 * s, cy + 2.6 * s],
       [cx + legSpread + 1.05 * s, cy + 4.8 * s],
       [cx + legSpread - 0.95 * s, cy + 4.8 * s],
-    ], GOTHIC.leather, INK_WIDTH);
+    ], C.trousers, INK_WIDTH);
   }
 
-  // Tapered belted coat — shoulders wide, waist cinched (never a box)
+  // Simple tan tunic — tapered, no iron plate / pauldrons
   if (dir === 'side') {
-    fillGrad(ctx, cx - 3.2 * s, cy - 2.2 * s, cx + 2.2 * s, cy + 4 * s, GOTHIC.leatherHi, GOTHIC.leather, GOTHIC.leatherDark);
+    fillGrad(ctx, cx - 3.0 * s, cy - 2.2 * s, cx + 2.0 * s, cy + 4 * s, C.tunicHi, C.tunic, C.tunicDark);
     poly(ctx, [
-      [cx - 3.0 * s, cy - 1.6 * s],
-      [cx - 1.6 * s, cy - 2.1 * s],
-      [cx + 1.4 * s, cy - 1.9 * s],
-      [cx + 2.2 * s, cy - 1.2 * s],
-      [cx + 1.6 * s, cy + 2.0 * s],
-      [cx + 2.0 * s, cy + 3.8 * s],
-      [cx - 0.2 * s, cy + 3.4 * s],
-      [cx - 2.6 * s, cy + 3.9 * s],
-      [cx - 2.2 * s, cy + 2.0 * s],
+      [cx - 2.8 * s, cy - 1.5 * s],
+      [cx - 1.4 * s, cy - 2.0 * s],
+      [cx + 1.2 * s, cy - 1.8 * s],
+      [cx + 1.9 * s, cy - 1.1 * s],
+      [cx + 1.4 * s, cy + 2.0 * s],
+      [cx + 1.7 * s, cy + 3.6 * s],
+      [cx - 0.2 * s, cy + 3.2 * s],
+      [cx - 2.4 * s, cy + 3.7 * s],
+      [cx - 2.0 * s, cy + 2.0 * s],
     ], ctx.fillStyle, INK_WIDTH);
-    dirShadow(ctx, cx - 3.0 * s, cy - 2.1 * s, 5.2 * s, 6 * s, 0.4);
-    hatchGrain(ctx, cx - 3.0 * s, cy - 2.1 * s, 5.2 * s, 6 * s, 0.1, 2.8);
-    // Iron plate + crimson sash + belt
-    fillGrad(ctx, cx - 2.0 * s, cy - 0.5 * s, cx + 1.0 * s, cy + 2.2 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.ironDark);
+    dirShadow(ctx, cx - 2.8 * s, cy - 2.0 * s, 4.8 * s, 5.8 * s, 0.35);
+    hatchGrain(ctx, cx - 2.8 * s, cy - 2.0 * s, 4.8 * s, 5.8 * s, 0.09, 2.6);
+    fillRound(ctx, cx - 2.2 * s, cy + 2.85 * s, 3.8 * s, 0.65 * s, 0.15 * s, C.belt, INK_WIDTH);
+  } else if (dir === 'up') {
+    fillGrad(ctx, cx - 3.6 * s, cy - 2.2 * s, cx + 3.6 * s, cy + 4 * s, C.tunicHi, C.tunic, C.tunicDark);
     poly(ctx, [
-      [cx - 1.9 * s, cy - 0.4 * s],
-      [cx + 0.9 * s, cy - 0.3 * s],
-      [cx + 0.7 * s, cy + 2.0 * s],
-      [cx - 1.7 * s, cy + 2.1 * s],
-    ], ctx.fillStyle, DETAIL_WIDTH);
-    fillRound(ctx, cx - 2.4 * s, cy - 2.05 * s, 4.0 * s, 0.85 * s, s * 0.25, GOTHIC.crimson, INK_WIDTH);
-    fillRound(ctx, cx - 2.5 * s, cy + 3.0 * s, 4.4 * s, 0.75 * s, 0.18 * s, GOTHIC.obsidian, INK_WIDTH);
-    fillRound(ctx, cx - 1.2 * s, cy + 2.85 * s, 1.2 * s, 1.0 * s, 0.18 * s, GOTHIC.brass, DETAIL_WIDTH);
-    // Angled pauldron (leading / left)
-    poly(ctx, [
-      [cx - 3.2 * s, cy - 1.8 * s],
-      [cx - 4.6 * s, cy - 1.2 * s],
-      [cx - 4.2 * s, cy + 0.6 * s],
-      [cx - 2.8 * s, cy - 0.2 * s],
-    ], GOTHIC.ironDark, INK_WIDTH);
+      [cx - 3.4 * s, cy - 1.2 * s],
+      [cx - 1.8 * s, cy - 2.1 * s],
+      [cx + 1.8 * s, cy - 2.1 * s],
+      [cx + 3.4 * s, cy - 1.2 * s],
+      [cx + 2.0 * s, cy + 1.6 * s],
+      [cx + 2.4 * s, cy + 3.5 * s],
+      [cx, cy + 3.2 * s],
+      [cx - 2.4 * s, cy + 3.5 * s],
+      [cx - 2.0 * s, cy + 1.6 * s],
+    ], ctx.fillStyle, INK_WIDTH);
+    hatchGrain(ctx, cx - 3.4 * s, cy - 2.1 * s, 6.8 * s, 5.8 * s, 0.09, 2.6);
+    fillRound(ctx, cx - 2.0 * s, cy + 2.7 * s, 4.0 * s, 0.65 * s, 0.15 * s, C.belt, INK_WIDTH);
   } else {
-    fillGrad(ctx, cx - 4 * s, cy - 2.4 * s, cx + 4 * s, cy + 4 * s, GOTHIC.leatherHi, GOTHIC.leather, GOTHIC.leatherDark);
-    // Strong taper: wide shoulders → cinched waist → flared ragged hem (never a rectangle)
+    fillGrad(ctx, cx - 3.8 * s, cy - 2.4 * s, cx + 3.8 * s, cy + 4 * s, C.tunicHi, C.tunic, C.tunicDark);
     poly(ctx, [
-      [cx - 4.2 * s, cy - 1.3 * s],
-      [cx - 2.2 * s, cy - 2.25 * s],
-      [cx + 2.2 * s, cy - 2.25 * s],
-      [cx + 4.2 * s, cy - 1.3 * s],
-      [cx + 2.2 * s, cy + 1.5 * s],
-      [cx + 2.8 * s, cy + 3.7 * s],
-      [cx + 1.2 * s, cy + 3.2 * s],
-      [cx + 0.4 * s, cy + 4.1 * s],
-      [cx, cy + 3.5 * s],
-      [cx - 0.4 * s, cy + 4.1 * s],
-      [cx - 1.2 * s, cy + 3.2 * s],
-      [cx - 2.8 * s, cy + 3.7 * s],
-      [cx - 2.2 * s, cy + 1.5 * s],
+      [cx - 3.6 * s, cy - 1.2 * s],
+      [cx - 1.8 * s, cy - 2.15 * s],
+      [cx + 1.8 * s, cy - 2.15 * s],
+      [cx + 3.6 * s, cy - 1.2 * s],
+      [cx + 2.0 * s, cy + 1.5 * s],
+      [cx + 2.4 * s, cy + 3.5 * s],
+      [cx + 0.8 * s, cy + 3.1 * s],
+      [cx, cy + 3.6 * s],
+      [cx - 0.8 * s, cy + 3.1 * s],
+      [cx - 2.4 * s, cy + 3.5 * s],
+      [cx - 2.0 * s, cy + 1.5 * s],
     ], ctx.fillStyle, INK_WIDTH);
-    dirShadow(ctx, cx - 4.2 * s, cy - 2.25 * s, 8.4 * s, 6.4 * s, 0.38);
-    hatchGrain(ctx, cx - 4.2 * s, cy - 2.25 * s, 8.4 * s, 6.4 * s, 0.09, 3);
-
-    // Angled iron/leather pauldrons (read clearly beyond torso width)
-    for (const side of [-1, 1]) {
-      poly(ctx, [
-        [cx + side * 2.0 * s, cy - 2.1 * s],
-        [cx + side * 4.6 * s, cy - 1.9 * s],
-        [cx + side * 5.2 * s, cy - 0.4 * s],
-        [cx + side * 3.6 * s, cy + 0.7 * s],
-        [cx + side * 2.2 * s, cy - 0.3 * s],
-      ], GOTHIC.ironDark, INK_WIDTH);
-      detailLine(ctx, cx + side * 2.4 * s, cy - 1.5 * s, cx + side * 4.4 * s, cy - 0.5 * s, rgba(GOTHIC.ironHi, 0.5), DETAIL_WIDTH);
-      // Pauldron spike
-      poly(ctx, [
-        [cx + side * 4.4 * s, cy - 1.7 * s],
-        [cx + side * 5.4 * s, cy - 2.8 * s],
-        [cx + side * 4.8 * s, cy - 1.3 * s],
-      ], GOTHIC.ironHi, DETAIL_WIDTH);
-    }
-
-    // Iron chest plate (tapered diamond-ish)
-    fillGrad(ctx, cx - 2.2 * s, cy - 0.7 * s, cx + 2.2 * s, cy + 2.2 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.ironDark);
+    dirShadow(ctx, cx - 3.6 * s, cy - 2.15 * s, 7.2 * s, 5.8 * s, 0.32);
+    hatchGrain(ctx, cx - 3.6 * s, cy - 2.15 * s, 7.2 * s, 5.8 * s, 0.08, 2.8);
+    // Cloth collar fold
     poly(ctx, [
-      [cx - 2.1 * s, cy - 0.5 * s],
-      [cx + 2.1 * s, cy - 0.5 * s],
-      [cx + 1.55 * s, cy + 2.0 * s],
-      [cx - 1.55 * s, cy + 2.0 * s],
-    ], ctx.fillStyle, DETAIL_WIDTH);
-    detailLine(ctx, cx - 1.4 * s, cy + 0.25 * s, cx + 1.4 * s, cy + 0.25 * s, rgba('#000', 0.4), 1);
-    detailLine(ctx, cx, cy - 0.3 * s, cx, cy + 1.8 * s, rgba('#000', 0.35), 1);
-    for (const dx of [-1.2, 1.2]) {
-      ctx.fillStyle = GOTHIC.brass;
-      ctx.beginPath();
-      ctx.arc(cx + dx * s, cy + 0.1 * s, 0.3 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Crimson sash follows shoulder curve (not a flat strip across a box)
-    poly(ctx, [
-      [cx - 3.4 * s, cy - 2.0 * s],
-      [cx + 3.4 * s, cy - 2.0 * s],
-      [cx + 3.0 * s, cy - 1.15 * s],
-      [cx - 3.0 * s, cy - 1.15 * s],
-    ], GOTHIC.crimson, INK_WIDTH);
-    // Belt at cinched waist
-    poly(ctx, [
-      [cx - 2.2 * s, cy + 2.7 * s],
-      [cx + 2.2 * s, cy + 2.7 * s],
-      [cx + 2.4 * s, cy + 3.4 * s],
-      [cx - 2.4 * s, cy + 3.4 * s],
-    ], GOTHIC.obsidian, INK_WIDTH);
-    fillRound(ctx, cx - 0.65 * s, cy + 2.6 * s, 1.3 * s, 1.0 * s, 0.18 * s, GOTHIC.brass, DETAIL_WIDTH);
+      [cx - 1.6 * s, cy - 2.0 * s],
+      [cx + 1.6 * s, cy - 2.0 * s],
+      [cx + 1.2 * s, cy - 1.35 * s],
+      [cx - 1.2 * s, cy - 1.35 * s],
+    ], C.tunicDark, DETAIL_WIDTH);
+    fillRound(ctx, cx - 2.0 * s, cy + 2.7 * s, 4.0 * s, 0.7 * s, 0.15 * s, C.belt, INK_WIDTH);
+    fillRound(ctx, cx - 0.55 * s, cy + 2.55 * s, 1.1 * s, 0.9 * s, 0.15 * s, GOTHIC.brassDark, DETAIL_WIDTH);
   }
 
-  // Arms
+  // Arms in tunic sleeves
   if (dir === 'side') {
-    fillRound(ctx, cx - 5.0 * s, cy - 0.3 * s, 1.55 * s, 3.4 * s, s * 0.35, GOTHIC.leather, INK_WIDTH);
-    ellipseSkin(ctx, cx - 4.3 * s, cy + 3.3 * s, 0.65 * s);
-    fillRound(ctx, cx + 1.4 * s, cy + 0.15 * s, 1.1 * s, 2.2 * s, s * 0.28, GOTHIC.leatherDark, DETAIL_WIDTH);
+    fillRound(ctx, cx - 4.6 * s, cy - 0.2 * s, 1.45 * s, 3.2 * s, s * 0.35, C.tunic, INK_WIDTH);
+    ellipseSkin(ctx, cx - 4.0 * s, cy + 3.2 * s, 0.6 * s);
+    fillRound(ctx, cx + 1.2 * s, cy + 0.2 * s, 1.05 * s, 2.1 * s, s * 0.28, C.tunicDark, DETAIL_WIDTH);
   } else if (dir !== 'up') {
-    fillRound(ctx, cx - 4.9 * s, cy + 0.15 * s, 1.4 * s, 3.1 * s, s * 0.35, GOTHIC.leather, INK_WIDTH);
-    fillRound(ctx, cx + 3.5 * s, cy + 0.15 * s, 1.4 * s, 3.1 * s, s * 0.35, GOTHIC.leather, INK_WIDTH);
-    ellipseSkin(ctx, cx - 4.2 * s, cy + 3.4 * s, 0.7 * s);
-    ellipseSkin(ctx, cx + 4.2 * s, cy + 3.4 * s, 0.7 * s);
+    fillRound(ctx, cx - 4.5 * s, cy + 0.2 * s, 1.3 * s, 2.9 * s, s * 0.35, C.tunic, INK_WIDTH);
+    fillRound(ctx, cx + 3.2 * s, cy + 0.2 * s, 1.3 * s, 2.9 * s, s * 0.35, C.tunic, INK_WIDTH);
+    ellipseSkin(ctx, cx - 3.85 * s, cy + 3.3 * s, 0.65 * s);
+    ellipseSkin(ctx, cx + 3.85 * s, cy + 3.3 * s, 0.65 * s);
   } else {
-    fillRound(ctx, cx - 4.2 * s, cy + 0.35 * s, 1.3 * s, 2.7 * s, s * 0.3, GOTHIC.leatherDark, INK_WIDTH);
-    fillRound(ctx, cx + 2.9 * s, cy + 0.35 * s, 1.3 * s, 2.7 * s, s * 0.3, GOTHIC.leatherDark, INK_WIDTH);
+    fillRound(ctx, cx - 3.9 * s, cy + 0.4 * s, 1.2 * s, 2.5 * s, s * 0.3, C.tunicDark, INK_WIDTH);
+    fillRound(ctx, cx + 2.7 * s, cy + 0.4 * s, 1.2 * s, 2.5 * s, s * 0.3, C.tunicDark, INK_WIDTH);
   }
 
-  // Head under pointed/draped hood
+  // Head + dark hair (no hood)
   const headY = cy - 3.9 * s;
   const headR = 2.0 * s;
   if (dir !== 'up') {
@@ -233,40 +166,50 @@ export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
     ctx.arc(cx, headY, headR, 0, Math.PI * 2);
     ctx.fill();
     strokeInk(ctx, INK_WIDTH);
-    dirShadow(ctx, cx - headR, headY - headR, headR * 2, headR * 2, 0.4);
+    dirShadow(ctx, cx - headR, headY - headR, headR * 2, headR * 2, 0.35);
   }
 
-  // Pointed draped hood casting shadow over upper face
+  // Dark hair
   if (dir === 'up') {
-    fillGrad(ctx, cx - 3.2 * s, headY - 3.2 * s, cx + 3.2 * s, headY + 1 * s, GOTHIC.cloakHi, GOTHIC.cloak, GOTHIC.obsidian);
+    fillGrad(ctx, cx - 2.6 * s, headY - 2.8 * s, cx + 2.6 * s, headY + 0.5 * s, C.hairHi, C.hair, GOTHIC.obsidian);
     poly(ctx, [
-      [cx - 3.0 * s, headY + 0.6 * s],
-      [cx - 3.3 * s, headY - 2.0 * s],
-      [cx, headY - 3.8 * s],
-      [cx + 3.3 * s, headY - 2.0 * s],
-      [cx + 3.0 * s, headY + 0.6 * s],
-      [cx, headY + 1.2 * s],
+      [cx - 2.4 * s, headY + 0.2 * s],
+      [cx - 2.5 * s, headY - 1.6 * s],
+      [cx, headY - 2.9 * s],
+      [cx + 2.5 * s, headY - 1.6 * s],
+      [cx + 2.4 * s, headY + 0.2 * s],
+      [cx, headY - 0.4 * s],
     ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 3.3 * s, headY - 3.8 * s, 6.6 * s, 5.5 * s, 0.12, 2.8);
+  } else if (dir === 'side') {
+    fillGrad(ctx, cx - 2.4 * s, headY - 2.8 * s, cx + 2.2 * s, headY + 1.2 * s, C.hairHi, C.hair, GOTHIC.obsidian);
+    poly(ctx, [
+      [cx - 0.2 * s, headY - 1.8 * s],
+      [cx - 1.6 * s, headY - 2.6 * s],
+      [cx - 2.3 * s, headY - 1.2 * s],
+      [cx - 2.1 * s, headY + 0.8 * s],
+      [cx - 0.8 * s, headY + 1.4 * s],
+      [cx + 0.4 * s, headY + 0.6 * s],
+      [cx + 1.6 * s, headY + 0.9 * s],
+      [cx + 2.0 * s, headY - 0.4 * s],
+      [cx + 1.4 * s, headY - 2.0 * s],
+      [cx, headY - 2.5 * s],
+    ], ctx.fillStyle, INK_WIDTH);
   } else {
-    fillGrad(ctx, cx - 3.8 * s, headY - 4.0 * s, cx + 3.8 * s, headY + 1.8 * s, GOTHIC.cloakHi, GOTHIC.cloak, GOTHIC.obsidian);
+    fillGrad(ctx, cx - 2.8 * s, headY - 3.0 * s, cx + 2.8 * s, headY + 0.8 * s, C.hairHi, C.hair, GOTHIC.obsidian);
     poly(ctx, [
-      [cx - 3.2 * s, headY + 0.2 * s],
-      [cx - 3.5 * s, headY - 2.2 * s],
-      [cx - 1.2 * s, headY - 3.5 * s],
-      [cx, headY - 4.0 * s],
-      [cx + 1.2 * s, headY - 3.5 * s],
-      [cx + 3.5 * s, headY - 2.2 * s],
-      [cx + 3.2 * s, headY + 0.2 * s],
-      [cx + 2.4 * s, headY + 1.4 * s],
-      [cx, headY + 0.5 * s],
-      [cx - 2.4 * s, headY + 1.4 * s],
+      [cx - 2.5 * s, headY - 0.2 * s],
+      [cx - 2.6 * s, headY - 1.8 * s],
+      [cx - 1.2 * s, headY - 2.8 * s],
+      [cx, headY - 3.0 * s],
+      [cx + 1.2 * s, headY - 2.8 * s],
+      [cx + 2.6 * s, headY - 1.8 * s],
+      [cx + 2.5 * s, headY - 0.2 * s],
+      [cx + 1.8 * s, headY + 0.9 * s],
+      [cx + 0.8 * s, headY + 0.2 * s],
+      [cx, headY + 0.6 * s],
+      [cx - 0.8 * s, headY + 0.2 * s],
+      [cx - 1.8 * s, headY + 0.9 * s],
     ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 3.5 * s, headY - 4.0 * s, 7 * s, 5.5 * s, 0.12, 2.8);
-    ctx.fillStyle = rgba('#000000', 0.72);
-    ctx.beginPath();
-    ctx.ellipse(cx, headY + 0.05 * s, 1.7 * s, 0.95 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // Small natural eyes — muted icy iris (passes facing LEFT cyan bias test)
@@ -280,11 +223,7 @@ export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
     ctx.lineTo(cx + 0.4 * s, headY + 0.9 * s);
     ctx.stroke();
   } else if (dir === 'side') {
-    // Face LEFT — hood peak + eye + nose on leading (left) edge
-    ctx.fillStyle = rgba('#000000', 0.55);
-    ctx.beginPath();
-    ctx.ellipse(cx - 0.7 * s, headY + 0.1 * s, 1.4 * s, 0.95 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Face LEFT — eye + nose on leading (left) edge
     drawEye(ctx, cx - 1.4 * s, headY + 0.05 * s, 0.36 * s, iris, 'slit');
     prepStroke(ctx, DETAIL_WIDTH * 0.85, rgba('#3a2018', 0.7));
     ctx.beginPath();
@@ -297,8 +236,8 @@ export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
     ctx.stroke();
   }
 
-  rimHighlight(ctx, cx - 0.8 * s, cy - 0.5 * s, 2.6 * s, 3.5 * s, 0.22);
-  moonRim(ctx, cx + 0.5 * s, cy + 0.5 * s, 2.4 * s, 3.2 * s, 0.14);
+  rimHighlight(ctx, cx - 0.8 * s, cy - 0.5 * s, 2.6 * s, 3.5 * s, 0.18);
+  moonRim(ctx, cx + 0.5 * s, cy + 0.5 * s, 2.4 * s, 3.2 * s, 0.12);
 }
 
 function ellipseSkin(ctx, cx, cy, r) {
@@ -312,16 +251,19 @@ function ellipseSkin(ctx, cx, cy, r) {
   strokeInk(ctx, DETAIL_WIDTH);
 }
 
-/** @param {CanvasRenderingContext2D} ctx */
-export function drawPlayerDowned(ctx, ox = 0, oy = 0) {
+/** Armorless downed pose — simple clothes, no armor shapes. */
+export function drawPlayerDowned(ctx, ox = 0, oy = 0, clothes = BASE_CLOTHES) {
   const s = ART_SCALE;
+  const C = { ...BASE_CLOTHES, ...clothes };
   softShadow(ctx, ox + 1.5 * s, oy + 11 * s, 13 * s, 4.5 * s);
-  fillGrad(ctx, ox, oy, ox + 16 * s, oy + 16 * s, GOTHIC.cloakHi, GOTHIC.cloak, GOTHIC.obsidian);
+  fillGrad(ctx, ox, oy, ox + 16 * s, oy + 16 * s, C.tunicHi, C.tunic, C.tunicDark);
   ctx.beginPath();
   ctx.ellipse(ox + 8 * s, oy + 10.5 * s, 6.5 * s, 3.0 * s, -0.15, 0, Math.PI * 2);
   ctx.fill();
   strokeInk(ctx, INK_WIDTH);
   hatchGrain(ctx, ox + 2 * s, oy + 8 * s, 12 * s, 5 * s, 0.1, 3);
+  // Trousers band
+  fillRound(ctx, ox + 9 * s, oy + 9.2 * s, 5.5 * s, 2.2 * s, s * 0.3, C.trousers, DETAIL_WIDTH);
   // Head
   const skin = ctx.createRadialGradient(ox + 4 * s, oy + 7 * s, 0, ox + 5 * s, oy + 8 * s, 2.6 * s);
   skin.addColorStop(0, GOTHIC.skinHi);
@@ -333,7 +275,36 @@ export function drawPlayerDowned(ctx, ox = 0, oy = 0) {
   strokeInk(ctx, INK_WIDTH);
   drawEye(ctx, ox + 4.3 * s, oy + 7.7 * s, 0.45 * s, '#5a7080', 'closed');
   drawEye(ctx, ox + 5.8 * s, oy + 7.7 * s, 0.45 * s, '#5a7080', 'closed');
-  fillRound(ctx, ox + 2.2 * s, oy + 5.4 * s, 5.4 * s, 1.4 * s, s * 0.4, GOTHIC.cloak, DETAIL_WIDTH);
+  // Dark hair
+  fillRound(ctx, ox + 2.4 * s, oy + 5.5 * s, 5.0 * s, 1.5 * s, s * 0.4, C.hair, DETAIL_WIDTH);
+}
+
+/** Map outfit cosmetic id → clothes color overrides (tint base clothes only). */
+export function clothesForOutfit(outfitId) {
+  if (!outfitId || outfitId === 'outfit_none') return BASE_CLOTHES;
+  if (outfitId.includes('foundry')) {
+    return {
+      ...BASE_CLOTHES,
+      tunic: '#8a4a30',
+      tunicHi: '#b06038',
+      tunicDark: '#4a2010',
+      trousers: '#5a3828',
+      trousersHi: '#7a5040',
+      trousersDark: '#2a1810',
+    };
+  }
+  if (outfitId.includes('void')) {
+    return {
+      ...BASE_CLOTHES,
+      tunic: '#4a3060',
+      tunicHi: '#6a4880',
+      tunicDark: '#241838',
+      trousers: '#3a2848',
+      trousersHi: '#5a4068',
+      trousersDark: '#1a1028',
+    };
+  }
+  return BASE_CLOTHES;
 }
 
 /** Cosmetics — dark gothic finishes. */
@@ -343,7 +314,6 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, size = 16 * ART_SCAL
   const cy = oy + size * 0.55;
   softShadow(ctx, ox + size * 0.2, oy + size * 0.7, size * 0.6, size * 0.2);
   if (hatId === 'hat_archon_crown' || hatId?.includes('archon')) {
-    // Compact tarnished crown — must not read as giant glowing eye orbs
     fillGrad(ctx, cx - 4 * s, cy - 4.5 * s, cx + 4 * s, cy + 1.5 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
     poly(ctx, [
       [cx - 4.0 * s, cy + 0.6 * s],
@@ -366,7 +336,6 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, size = 16 * ART_SCAL
       strokeInk(ctx, DETAIL_WIDTH * 0.8);
     }
   } else {
-    // Scout iron visor / helm
     fillGrad(ctx, cx - 5 * s, cy - 3 * s, cx + 5 * s, cy + 2 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.ironDark);
     fillRound(ctx, cx - 4.2 * s, cy - 2.0 * s, 8.4 * s, 3.0 * s, s * 0.55, ctx.fillStyle, INK_WIDTH);
     fillRound(ctx, cx - 5.2 * s, cy + 0.5 * s, 10.4 * s, 1.1 * s, 0.3 * s, GOTHIC.obsidian, INK_WIDTH);
@@ -382,7 +351,6 @@ export function drawCosmeticAura(ctx, auraId, ox = 0, oy = 0, size = 32 * ART_SC
   const cy = oy + size / 2;
   const wide = auraId === 'aura_rift_wide' || auraId?.includes('rift');
   const col = wide ? '#4a7088' : '#8a4030';
-  // Keep radius well inside the canvas so glow never clips into a translucent square.
   const r = size * (wide ? 0.28 : 0.22);
   emissiveCore(ctx, cx, cy, r, col, 0.4);
   prepStroke(ctx, DETAIL_WIDTH, rgba(col, 0.55));
@@ -434,20 +402,21 @@ export function drawCosmeticWeaponSkin(ctx, skinId, ox = 0, oy = 0, size = 16 * 
 }
 
 /**
- * Crisp lobby portrait at arbitrary pixel size with optional cosmetics.
+ * Lobby / stash portrait with layered armor + cosmetics.
+ * Prefer `drawLookPortrait` from playerLook.js when armor look fields are available;
+ * this path keeps cosmetics-only callers working and paints armor when set ids are passed.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} size
- * @param {{ hat?: string, aura?: string, outfit?: string, weaponSkin?: string }} [cosmetics]
+ * @param {{ hat?: string, aura?: string, outfit?: string, weaponSkin?: string, helmetSet?: string|null, vestSet?: string|null, bootsSet?: string|null, helmetDmg?: boolean, vestDmg?: boolean, bootsDmg?: boolean, hideHelmet?: boolean }} [opts]
  */
-export function drawPlayerPortrait(ctx, size = 128, cosmetics = {}) {
-  // Fully transparent canvas — never paint a square backdrop behind the explorer.
+export function drawPlayerPortrait(ctx, size = 128, opts = {}) {
   if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, size, size);
   const scale = size / (16 * ART_SCALE);
   ctx.save();
   ctx.scale(scale, scale);
-  if (cosmetics.aura && cosmetics.aura !== 'aura_none') {
-    // Underfoot / body-local glow only — small enough that canvas corners stay fully clear.
-    const wide = cosmetics.aura.includes('rift');
+  const cos = opts;
+  if (cos.aura && cos.aura !== 'aura_none') {
+    const wide = cos.aura.includes('rift');
     const col = wide ? '#4a7088' : '#8a4030';
     const s = ART_SCALE;
     emissiveCore(ctx, 8 * s, 11.5 * s, wide ? 4.2 * s : 3.2 * s, col, 0.35);
@@ -461,25 +430,22 @@ export function drawPlayerPortrait(ctx, size = 128, cosmetics = {}) {
       ctx.stroke();
     }
   }
-  drawPlayer(ctx, 'down', 0, 0, 0);
-  if (cosmetics.outfit && cosmetics.outfit !== 'outfit_none') {
-    const foundry = cosmetics.outfit.includes('foundry');
-    const col = foundry ? '#6a3020' : '#3a2050';
-    const s = ART_SCALE;
-    const cx = 8 * s;
-    const cy = 8 * s;
-    poly(ctx, [
-      [cx - 2.6 * s, cy - 2.05 * s],
-      [cx + 2.6 * s, cy - 2.05 * s],
-      [cx + 2.2 * s, cy - 1.15 * s],
-      [cx - 2.2 * s, cy - 1.15 * s],
-    ], col, DETAIL_WIDTH);
-  }
-  if (cosmetics.hat && cosmetics.hat !== 'hat_none') {
-    drawCosmeticHat(ctx, cosmetics.hat, 0, -5.5 * ART_SCALE, 16 * ART_SCALE);
+  const clothes = clothesForOutfit(cos.outfit);
+  drawPlayer(ctx, 'down', 0, 0, 0, clothes);
+  // Lazy armor overlay — armorLayers imports only common.js (no cycle with characters).
+  try {
+    const armor = portraitArmor();
+    const hideHelm = cos.hideHelmet || (cos.hat && cos.hat !== 'hat_none');
+    if (armor) {
+      if (cos.bootsSet) armor.drawArmorBoots(ctx, cos.bootsSet, 'down', 0, !!cos.bootsDmg, 0, 0);
+      if (cos.vestSet) armor.drawArmorVest(ctx, cos.vestSet, 'down', 0, !!cos.vestDmg, 0, 0);
+      if (cos.helmetSet && !hideHelm) armor.drawArmorHelmet(ctx, cos.helmetSet, 'down', 0, !!cos.helmetDmg, 0, 0);
+    }
+  } catch (_) { /* armor module not ready in isolation */ }
+  if (cos.hat && cos.hat !== 'hat_none') {
+    drawCosmeticHat(ctx, cos.hat, 0, -5.5 * ART_SCALE, 16 * ART_SCALE);
   }
   ctx.restore();
-  // Scrub residual translucent plate pixels so lobby never shows a square backdrop.
   if (typeof ctx.getImageData === 'function' && typeof ctx.putImageData === 'function') {
     try {
       const img = ctx.getImageData(0, 0, size, size);
@@ -490,12 +456,10 @@ export function drawPlayerPortrait(ctx, size = 128, cosmetics = {}) {
           const i = (y * size + x) * 4;
           const a = d[i + 3];
           const edge = x < margin || y < margin || x >= size - margin || y >= size - margin;
-          // Clear weak glow / softShadow fringe near canvas edges
           if (edge && a < 90) {
             d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0;
             continue;
           }
-          // Clear near-black translucent haze anywhere (clipped aura leftovers)
           if (a > 0 && a < 55 && d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 55) {
             d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0;
           }
@@ -504,6 +468,14 @@ export function drawPlayerPortrait(ctx, size = 128, cosmetics = {}) {
       ctx.putImageData(img, 0, 0);
     } catch (_) { /* Node stub may lack putImageData */ }
   }
+}
+
+/** @type {null | typeof import('./armorLayers.js')} */
+let _portraitArmor = null;
+function portraitArmor() {
+  if (_portraitArmor) return _portraitArmor;
+  // Synchronous dynamic import is unavailable; use a side-channel set by armorLayers.
+  return /** @type {any} */ (globalThis).__scormaArmorLayers || null;
 }
 
 function drawerPlayer(dir) {

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Layered armor capture board</title>
+  <style>
+    html, body { margin: 0; background: #0a0810; color: #c8c0d0; font: 12px/1.4 monospace; }
+    #status { padding: 8px; }
+  </style>
+</head>
+<body>
+  <div id="status">drawing…</div>
+  <script type="module">
+    import { ART_SCALE } from '../../src/config.js';
+    import { ARMOR_SET_IDS, drawArmorBoots, drawArmorVest, drawArmorHelmet } from '../../src/gen/vector/armorLayers.js';
+    import { drawPlayer, drawPlayerDowned, drawCosmeticHat } from '../../src/gen/vector/characters.js';
+    import { drawLookFrame } from '../../src/gen/playerLook.js';
+    import {
+      ENEMY_DRAWERS,
+      drawDreadKnightBase,
+      drawDreadKnightArmor,
+    } from '../../src/gen/vector/enemies.js';
+    import { metaBox } from '../../src/gen/vector/common.js';
+
+    const cell = 16 * ART_SCALE;
+    const S = 3;
+    const status = document.getElementById('status');
+
+    function sheet(cols, rows, paint) {
+      const c = document.createElement('canvas');
+      c.width = cols * cell * S;
+      c.height = rows * cell * S;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#141018';
+      ctx.fillRect(0, 0, c.width, c.height);
+      paint(ctx);
+      return c.toDataURL('image/png');
+    }
+
+    /** @type {Record<string, string>} */
+    const shots = {};
+
+    shots['armorless-base-poses'] = sheet(5, 1, (ctx) => {
+      const poses = [['down', 0], ['side', 0], ['up', 0], ['down', 1], ['downed', 0]];
+      poses.forEach(([p, f], i) => {
+        ctx.save();
+        ctx.translate(i * cell * S, 0);
+        ctx.scale(S, S);
+        if (p === 'downed') drawPlayerDowned(ctx);
+        else drawPlayer(ctx, p, f);
+        ctx.restore();
+      });
+    });
+
+    shots['all-17-armor-sets'] = sheet(6, 3, (ctx) => {
+      ARMOR_SET_IDS.forEach((setId, i) => {
+        const x = (i % 6) * cell * S;
+        const y = Math.floor(i / 6) * cell * S;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(S, S);
+        drawLookFrame(ctx, {
+          helmetSet: setId, vestSet: setId, bootsSet: setId,
+          helmetDmg: false, vestDmg: false, bootsDmg: false,
+          outfit: 'outfit_none', hat: 'hat_none', hideHelmet: false,
+        }, 'down', 0);
+        ctx.restore();
+      });
+    });
+
+    shots['mixed-and-damaged-armor'] = sheet(4, 1, (ctx) => {
+      const looks = [
+        { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: false, vestDmg: false, bootsDmg: false },
+        { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: false, vestDmg: true, bootsDmg: false },
+        { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: true, vestDmg: true, bootsDmg: true },
+        { helmetSet: 'titan', vestSet: 'shadowstep', bootsSet: 'scrap', helmetDmg: false, vestDmg: false, bootsDmg: false },
+      ];
+      looks.forEach((L, i) => {
+        ctx.save();
+        ctx.translate(i * cell * S, 0);
+        ctx.scale(S, S);
+        drawLookFrame(ctx, {
+          ...L, outfit: 'outfit_none', hat: 'hat_none', hideHelmet: false,
+        }, 'down', 0);
+        ctx.restore();
+      });
+    });
+
+    shots['cosmetics-with-armor'] = sheet(4, 1, (ctx) => {
+      const looks = [
+        { L: { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', hideHelmet: false, outfit: 'outfit_none' }, hat: null },
+        { L: { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', hideHelmet: true, outfit: 'outfit_none' }, hat: 'hat_scout' },
+        { L: { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', hideHelmet: true, outfit: 'outfit_foundry' }, hat: 'hat_archon_crown' },
+        { L: { helmetSet: null, vestSet: null, bootsSet: null, hideHelmet: false, outfit: 'outfit_void' }, hat: null },
+      ];
+      looks.forEach(({ L, hat }, i) => {
+        ctx.save();
+        ctx.translate(i * cell * S, 0);
+        ctx.scale(S, S);
+        drawLookFrame(ctx, {
+          helmetDmg: false, vestDmg: false, bootsDmg: false, hat: 'hat_none', ...L,
+        }, 'down', 0);
+        if (hat) drawCosmeticHat(ctx, hat, 0, -5.5 * ART_SCALE, 16 * ART_SCALE);
+        ctx.restore();
+      });
+    });
+
+    shots['equipped-layer-build'] = sheet(5, 1, (ctx) => {
+      const steps = [
+        (cx) => drawPlayer(cx, 'down', 0),
+        (cx) => { drawPlayer(cx, 'down', 0); drawArmorBoots(cx, 'ironclad', 'down', 0, false); },
+        (cx) => {
+          drawPlayer(cx, 'down', 0);
+          drawArmorBoots(cx, 'ironclad', 'down', 0, false);
+          drawArmorVest(cx, 'ironclad', 'down', 0, false);
+        },
+        (cx) => {
+          drawPlayer(cx, 'down', 0);
+          drawArmorBoots(cx, 'ironclad', 'down', 0, false);
+          drawArmorVest(cx, 'ironclad', 'down', 0, false);
+          drawArmorHelmet(cx, 'ironclad', 'down', 0, false);
+        },
+        (cx) => drawLookFrame(cx, {
+          helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad',
+          helmetDmg: false, vestDmg: false, bootsDmg: false,
+          outfit: 'outfit_none', hat: 'hat_none', hideHelmet: false,
+        }, 'down', 0),
+      ];
+      steps.forEach((fn, i) => {
+        ctx.save();
+        ctx.translate(i * cell * S, 0);
+        ctx.scale(S, S);
+        fn(ctx);
+        ctx.restore();
+      });
+    });
+
+    {
+      const keys = [
+        ['e_dread_knight', 20],
+        ['e_skeleton_archer', 16],
+        ['e_cult_gunner', 16],
+        ['e_cult_caster', 16],
+        ['e_tomb_lich', 32],
+      ];
+      const max = 32 * ART_SCALE * S;
+      const c = document.createElement('canvas');
+      c.width = keys.length * max;
+      c.height = max;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0c0a10';
+      ctx.fillRect(0, 0, c.width, c.height);
+      keys.forEach(([key, size], i) => {
+        ctx.save();
+        ctx.translate(i * max + (max - size * ART_SCALE * S) / 2, (max - size * ART_SCALE * S) / 2);
+        ctx.scale(S, S);
+        ENEMY_DRAWERS[key](ctx, { w: size, h: size, frame: 0 });
+        ctx.restore();
+      });
+      shots['armored-enemies'] = c.toDataURL('image/png');
+    }
+
+    {
+      const size = 20;
+      const px = size * ART_SCALE * S;
+      const c = document.createElement('canvas');
+      c.width = px * 3;
+      c.height = px;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0c0a10';
+      ctx.fillRect(0, 0, c.width, c.height);
+      const box = metaBox({ w: size, h: size, frame: 0 }, size, size);
+      [
+        (cx) => drawDreadKnightBase(cx, box),
+        (cx) => drawDreadKnightArmor(cx, box),
+        (cx) => ENEMY_DRAWERS.e_dread_knight(cx, { w: size, h: size, frame: 0 }),
+      ].forEach((fn, i) => {
+        ctx.save();
+        ctx.translate(i * px, 0);
+        ctx.scale(S, S);
+        fn(ctx);
+        ctx.restore();
+      });
+      shots['dread-knight-layers'] = c.toDataURL('image/png');
+    }
+
+    window.__shots = shots;
+    window.__ready = true;
+    status.textContent = `ready (${Object.keys(shots).length} shots)`;
+  </script>
+</body>
+</html>

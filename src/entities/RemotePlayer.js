@@ -63,6 +63,9 @@ export class RemotePlayer {
     this.dh = m.dh || 0;
     this.dv = m.dv || 0;
     this.db = m.db || 0;
+    this.ih = m.ih || null;
+    this.iv = m.iv || null;
+    this.ib = m.ib || null;
     this.set = m.set || null;
     this.shield = 0;
     this.shieldMax = 0;
@@ -93,9 +96,15 @@ export class RemotePlayer {
     this.lightRadius = m.lr || 40;
     this.luck = m.lk || 0;
     this.sprinting = !!m.sp;
-    if (m.cos) {
-      this.cosmetics = sanitizeCosmetics(m.cos);
-      this.avatar.applyCosmetics(this.cosmetics);
+    // Cosmetics + per-slot armor piece ids / durability → layered look
+    if (m.cos || m.ih !== undefined || m.iv !== undefined || m.ib !== undefined
+      || m.dh !== undefined || m.dv !== undefined || m.db !== undefined) {
+      if (m.cos) this.cosmetics = sanitizeCosmetics(m.cos);
+      this.avatar.applyNetAppearance({
+        cos: this.cosmetics,
+        ih: this.ih, iv: this.iv, ib: this.ib,
+        dh: this.dh, dv: this.dv, db: this.db,
+      });
     }
     this.lastUpdate = this.scene.time.now;
     // teleport on big jumps (blink / spawn)

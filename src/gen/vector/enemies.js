@@ -224,6 +224,294 @@ export function drawObservatoryArchon(ctx, ox = 0, oy = 0, tw = 44, th = 44) {
   drawEye(ctx, cx + 1.1 * s, cy - 1.2 * s, 0.48 * s, '#c8a0ff', 'glow');
 }
 
+// ─── Armored enemies: base body + fixed armor layers (not player sets) ───────
+
+/** Cloak layer for Bone Archer. */
+export function drawSkeletonArcherArmor(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  fillGrad(ctx, cx - 4 * s, y - 1 * s, cx + 5 * s, y + 6 * s, GOTHIC.ash, '#2a2830', GOTHIC.obsidian);
+  poly(ctx, [
+    [cx - 2.5 * s, y - 1.5 * s],
+    [cx + 2.8 * s, y - 1.2 * s],
+    [cx + 4.8 * s, y + 5.2 * s],
+    [cx + 2.2 * s, y + 4.4 * s],
+    [cx + 0.5 * s, y + 5.6 * s],
+    [cx - 1.5 * s, y + 4.2 * s],
+    [cx - 4.2 * s, y + 5.0 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  hatchGrain(ctx, cx - 4 * s, y - 1.5 * s, 9 * s, 7 * s, 0.11, 2.8);
+}
+
+/** Skeleton + bow + quiver (no cloak). */
+export function drawSkeletonArcherBase(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
+  drawBoot(ctx, cx - 2.0 * s, y + 4.5 * s, 1.7 * s, 2.0 * s, '#3a3428');
+  drawBoot(ctx, cx + 0.3 * s, y + 4.5 * s, 1.7 * s, 2.0 * s, '#3a3428');
+  fillGrad(ctx, cx - 2.8 * s, y - 1.5 * s, cx + 2.8 * s, y + 3.5 * s, GOTHIC.bone, GOTHIC.boneDark, '#3a3428');
+  poly(ctx, [
+    [cx - 2.6 * s, y - 1.2 * s],
+    [cx + 2.6 * s, y - 1.2 * s],
+    [cx + 2.0 * s, y + 3.2 * s],
+    [cx - 2.0 * s, y + 3.2 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  ribCage(ctx, cx, y - 0.5 * s, s, GOTHIC.bone);
+  detailLine(ctx, cx, y - 1.2 * s, cx, y + 3.0 * s, rgba('#3a3428', 0.8), DETAIL_WIDTH);
+  skullHead(ctx, cx, y - 3.7 * s, s, { iris: GOTHIC.brassHi });
+  prepStroke(ctx, INK_WIDTH * 1.1, INK);
+  ctx.beginPath();
+  ctx.moveTo(cx + 2.8 * s, y - 4.2 * s);
+  ctx.quadraticCurveTo(cx + 6.2 * s, y - 0.5 * s, cx + 2.8 * s, y + 3.5 * s);
+  ctx.stroke();
+  prepStroke(ctx, DETAIL_WIDTH * 1.2, GOTHIC.leatherHi);
+  ctx.beginPath();
+  ctx.moveTo(cx + 2.8 * s, y - 4.2 * s);
+  ctx.quadraticCurveTo(cx + 5.6 * s, y - 0.5 * s, cx + 2.8 * s, y + 3.5 * s);
+  ctx.stroke();
+  detailLine(ctx, cx + 2.8 * s, y - 4.0 * s, cx + 2.8 * s, y + 3.3 * s, rgba(GOTHIC.bone, 0.7), DETAIL_WIDTH);
+  fillRound(ctx, cx - 3.6 * s, y - 1.5 * s, 1.2 * s, 3.8 * s, 0.3 * s, GOTHIC.leatherDark, INK_WIDTH);
+  for (let i = 0; i < 3; i++) {
+    detailLine(ctx, cx - 3.4 * s + i * 0.25 * s, y - 2.2 * s, cx - 3.4 * s + i * 0.25 * s, y - 1.3 * s, GOTHIC.bone, DETAIL_WIDTH * 0.8);
+  }
+  rimHighlight(ctx, cx - 0.8 * s, y, 2.4 * s, 3 * s, 0.2);
+}
+
+/** Coat + crimson hood for Cult Gunner. */
+export function drawCultGunnerArmor(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  taperedCoat(ctx, cx, y, s, { hi: '#8a4040', mid: '#4a1818', dark: '#1a0808' }, {
+    shoulder: 3.5, waist: 2.3, hem: 3.5, tall: 5.6,
+  });
+  detailLine(ctx, cx - 2.8 * s, y - 0.8 * s, cx + 2.8 * s, y - 0.8 * s, GOTHIC.brass, DETAIL_WIDTH);
+  detailLine(ctx, cx - 2.2 * s, y + 2.0 * s, cx + 2.2 * s, y + 2.0 * s, rgba(GOTHIC.brass, 0.6), DETAIL_WIDTH);
+  fillRound(ctx, cx - 0.7 * s, y + 1.6 * s, 1.4 * s, 1.2 * s, 0.2 * s, GOTHIC.brass, DETAIL_WIDTH);
+  fillGrad(ctx, cx - 3.5 * s, y - 7 * s, cx + 3.5 * s, y - 1 * s, '#6a2028', '#2a080c', GOTHIC.obsidian);
+  poly(ctx, [
+    [cx, y - 7.2 * s],
+    [cx + 3.4 * s, y - 3.2 * s],
+    [cx + 2.8 * s, y - 1.0 * s],
+    [cx, y - 1.8 * s],
+    [cx - 2.8 * s, y - 1.0 * s],
+    [cx - 3.4 * s, y - 3.2 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  hatchGrain(ctx, cx - 3.4 * s, y - 7 * s, 6.8 * s, 6 * s, 0.1, 2.8);
+  ctx.fillStyle = rgba('#000000', 0.65);
+  ctx.beginPath();
+  ctx.ellipse(cx, y - 3.2 * s, 1.7 * s, 1.1 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  drawEye(ctx, cx - 0.7 * s, y - 3.25 * s, 0.42 * s, '#8c1f2e', 'glow');
+  drawEye(ctx, cx + 0.7 * s, y - 3.25 * s, 0.42 * s, '#8c1f2e', 'glow');
+}
+
+/** Body + musket + boots for Cult Gunner. */
+export function drawCultGunnerBase(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
+  drawBoot(ctx, cx - 2.1 * s, y + 4.5 * s, 1.9 * s, 2.1 * s, '#1a0808');
+  drawBoot(ctx, cx + 0.2 * s, y + 4.5 * s, 1.9 * s, 2.1 * s, '#1a0808');
+  fillGrad(ctx, cx + 1.5 * s, y - 1 * s, cx + 7 * s, y + 1.5 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.ironDark);
+  fillRound(ctx, cx + 1.8 * s, y - 0.55 * s, 5.8 * s, 1.15 * s, 0.25 * s, ctx.fillStyle, INK_WIDTH);
+  fillRound(ctx, cx + 1.2 * s, y + 0.3 * s, 1.6 * s, 2.4 * s, 0.25 * s, GOTHIC.leatherDark, DETAIL_WIDTH);
+  fillRound(ctx, cx + 6.8 * s, y - 0.75 * s, 1.0 * s, 1.5 * s, 0.2 * s, GOTHIC.brass, DETAIL_WIDTH);
+  detailLine(ctx, cx + 2.2 * s, y - 0.05 * s, cx + 6.5 * s, y - 0.05 * s, rgba(GOTHIC.brassHi, 0.5), DETAIL_WIDTH * 0.7);
+  rimHighlight(ctx, cx - 0.6 * s, y, 2.4 * s, 3 * s, 0.2);
+}
+
+/** Mantle + pointed hood for Cult Caster. */
+export function drawCultCasterArmor(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  taperedCoat(ctx, cx, y, s, { hi: '#6a4a7a', mid: '#3a2048', dark: '#140818' }, {
+    shoulder: 3.6, waist: 2.1, hem: 3.8, tall: 5.8,
+  });
+  for (const dx of [-2.5, 0, 2.5]) {
+    detailLine(ctx, cx + dx * s, y - 1.2 * s, cx + dx * 0.7 * s, y + 4.5 * s, rgba('#1a1020', 0.45), DETAIL_WIDTH);
+  }
+  fillGrad(ctx, cx - 3.4 * s, y - 7 * s, cx + 3.4 * s, y - 1 * s, '#5a3a70', '#1a1028', GOTHIC.obsidian);
+  poly(ctx, [
+    [cx, y - 7.4 * s],
+    [cx + 3.3 * s, y - 3.0 * s],
+    [cx + 2.6 * s, y - 1.0 * s],
+    [cx, y - 1.9 * s],
+    [cx - 2.6 * s, y - 1.0 * s],
+    [cx - 3.3 * s, y - 3.0 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  ctx.fillStyle = rgba('#000000', 0.6);
+  ctx.beginPath();
+  ctx.ellipse(cx, y - 3.3 * s, 1.6 * s, 1.0 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Body + staff + boots for Cult Caster (eyes drawn with armor for face shadow). */
+export function drawCultCasterBase(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
+  drawBoot(ctx, cx - 2.0 * s, y + 4.5 * s, 1.8 * s, 2.0 * s, '#140818');
+  drawBoot(ctx, cx + 0.2 * s, y + 4.5 * s, 1.8 * s, 2.0 * s, '#140818');
+}
+
+/** Greaves + plate + pauldrons + greathelm for Dread Knight. */
+export function drawDreadKnightArmor(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  drawBoot(ctx, cx - 2.4 * s, y + 5.0 * s, 2.2 * s, 2.3 * s, GOTHIC.obsidian);
+  drawBoot(ctx, cx + 0.2 * s, y + 5.0 * s, 2.2 * s, 2.3 * s, GOTHIC.obsidian);
+  taperedCoat(ctx, cx, y, s, { hi: GOTHIC.ironHi, mid: GOTHIC.iron, dark: GOTHIC.obsidian }, {
+    shoulder: 4.0, waist: 2.4, hem: 3.4, tall: 6.2,
+  });
+  // Crimson tabard stripe
+  detailLine(ctx, cx, y - 1.5 * s, cx, y + 3.5 * s, GOTHIC.crimson, DETAIL_WIDTH * 1.4);
+  for (const side of [-1, 1]) {
+    poly(ctx, [
+      [cx + side * 2.5 * s, y - 1.8 * s],
+      [cx + side * 5.2 * s, y - 2.8 * s],
+      [cx + side * 5.8 * s, y - 1.0 * s],
+      [cx + side * 4.0 * s, y + 0.5 * s],
+      [cx + side * 2.8 * s, y - 0.5 * s],
+    ], GOTHIC.ironDark, INK_WIDTH);
+    poly(ctx, [
+      [cx + side * 4.5 * s, y - 2.5 * s],
+      [cx + side * 5.5 * s, y - 4.2 * s],
+      [cx + side * 5.0 * s, y - 2.2 * s],
+    ], GOTHIC.ironHi, DETAIL_WIDTH);
+  }
+  fillGrad(ctx, cx - 3 * s, y - 7.5 * s, cx + 3 * s, y - 1 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.obsidian);
+  poly(ctx, [
+    [cx - 2.8 * s, y - 2.0 * s],
+    [cx - 3.0 * s, y - 5.0 * s],
+    [cx - 1.2 * s, y - 6.8 * s],
+    [cx, y - 7.5 * s],
+    [cx + 1.2 * s, y - 6.8 * s],
+    [cx + 3.0 * s, y - 5.0 * s],
+    [cx + 2.8 * s, y - 2.0 * s],
+    [cx, y - 1.2 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  fillRound(ctx, cx - 1.6 * s, y - 4.0 * s, 3.2 * s, 0.55 * s, 0.15 * s, rgba('#000', 0.9), 0);
+  drawEye(ctx, cx - 0.7 * s, y - 3.95 * s, 0.32 * s, '#5a3a7a', 'glow');
+  drawEye(ctx, cx + 0.7 * s, y - 3.95 * s, 0.32 * s, '#5a3a7a', 'glow');
+  for (const dx of [-1.8, 0, 1.8]) {
+    poly(ctx, [
+      [cx + dx * s - 0.4 * s, y - 6.5 * s],
+      [cx + dx * s, y - 8.2 * s],
+      [cx + dx * s + 0.4 * s, y - 6.5 * s],
+    ], GOTHIC.ironDark, DETAIL_WIDTH);
+  }
+}
+
+/** Skeleton body + shield + halberd for Dread Knight. */
+export function drawDreadKnightBase(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
+  // Armorless skeleton under the plate
+  fillGrad(ctx, cx - 2.4 * s, y - 1.2 * s, cx + 2.4 * s, y + 4 * s, GOTHIC.bone, GOTHIC.boneDark, '#3a3428');
+  poly(ctx, [
+    [cx - 2.2 * s, y - 1.0 * s],
+    [cx + 2.2 * s, y - 1.0 * s],
+    [cx + 1.6 * s, y + 3.6 * s],
+    [cx - 1.6 * s, y + 3.6 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  ribCage(ctx, cx, y - 0.2 * s, s, GOTHIC.bone);
+  skullHead(ctx, cx, y - 3.5 * s, s, { iris: '#c03030' });
+  fillRound(ctx, cx - 1.8 * s, y + 3.4 * s, 3.6 * s, 1.2 * s, 0.25 * s, GOTHIC.obsidian, DETAIL_WIDTH);
+  // Tower shield
+  fillGrad(ctx, cx - 7 * s, y - 3 * s, cx - 2 * s, y + 5 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.obsidian);
+  poly(ctx, [
+    [cx - 3.2 * s, y - 3.5 * s],
+    [cx - 6.5 * s, y - 2.5 * s],
+    [cx - 6.8 * s, y + 3.5 * s],
+    [cx - 5.0 * s, y + 5.2 * s],
+    [cx - 3.0 * s, y + 4.0 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  detailLine(ctx, cx - 4.8 * s, y - 2 * s, cx - 4.8 * s, y + 3.5 * s, GOTHIC.crimson, DETAIL_WIDTH);
+  // Halberd
+  fillRound(ctx, cx + 3.5 * s, y - 6.5 * s, 1.0 * s, 11 * s, 0.25 * s, GOTHIC.iron, INK_WIDTH);
+  poly(ctx, [
+    [cx + 2.8 * s, y - 6.2 * s],
+    [cx + 4.0 * s, y - 9.0 * s],
+    [cx + 5.2 * s, y - 6.2 * s],
+    [cx + 4.0 * s, y - 5.5 * s],
+  ], GOTHIC.ironHi, INK_WIDTH);
+  fillRound(ctx, cx + 3.2 * s, y + 3.5 * s, 1.6 * s, 1.4 * s, 0.25 * s, GOTHIC.leatherDark, DETAIL_WIDTH);
+}
+
+/** Tall bone-and-gold crown for Tomb Lich. */
+export function drawTombLichArmor(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  fillGrad(ctx, cx - 5 * s, y - 12 * s, cx + 5 * s, y - 7 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
+  poly(ctx, [
+    [cx - 4.8 * s, y - 8.5 * s],
+    [cx - 3.5 * s, y - 11.5 * s],
+    [cx - 2.0 * s, y - 9.5 * s],
+    [cx - 0.8 * s, y - 12.5 * s],
+    [cx, y - 10 * s],
+    [cx + 0.8 * s, y - 12.5 * s],
+    [cx + 2.0 * s, y - 9.5 * s],
+    [cx + 3.5 * s, y - 11.5 * s],
+    [cx + 4.8 * s, y - 8.5 * s],
+    [cx + 3.5 * s, y - 7.8 * s],
+    [cx - 3.5 * s, y - 7.8 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+}
+
+/** Robes + skeletal head/hands + staff for Tomb Lich. */
+export function drawTombLichBase(ctx, box) {
+  const { cx, cy, s, bob } = box;
+  const y = cy + bob * s;
+  softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.76, box.W * 0.7, box.H * 0.16);
+  fillGrad(ctx, cx - 9 * s, y - 8 * s, cx + 9 * s, y + 12 * s, '#5a3a70', '#2a1838', '#0a0414');
+  poly(ctx, [
+    [cx - 4 * s, y - 4 * s],
+    [cx + 4 * s, y - 4 * s],
+    [cx + 7 * s, y + 4 * s],
+    [cx + 8.5 * s, y + 11 * s],
+    [cx + 4 * s, y + 9 * s],
+    [cx + 1.5 * s, y + 12 * s],
+    [cx, y + 10 * s],
+    [cx - 1.5 * s, y + 12 * s],
+    [cx - 4 * s, y + 9 * s],
+    [cx - 8.5 * s, y + 11 * s],
+    [cx - 7 * s, y + 4 * s],
+  ], ctx.fillStyle, INK_WIDTH);
+  hatchGrain(ctx, cx - 8 * s, y - 4 * s, 16 * s, 16 * s, 0.1, 3.5);
+  poly(ctx, [
+    [cx - 4.5 * s, y - 3.5 * s],
+    [cx - 5.5 * s, y - 7.5 * s],
+    [cx - 2 * s, y - 5.5 * s],
+    [cx, y - 4.5 * s],
+    [cx + 2 * s, y - 5.5 * s],
+    [cx + 5.5 * s, y - 7.5 * s],
+    [cx + 4.5 * s, y - 3.5 * s],
+  ], '#3a2048', INK_WIDTH);
+  skullHead(ctx, cx, y - 6.2 * s, s * 1.15, { iris: '#6a3a8a', skin: GOTHIC.bone, dark: GOTHIC.boneDark });
+  for (const side of [-1, 1]) {
+    fillRound(ctx, cx + side * 5.5 * s - 0.6 * s, y + 1.5 * s, 1.2 * s, 2.5 * s, 0.3 * s, GOTHIC.bone, DETAIL_WIDTH);
+    for (let f = 0; f < 3; f++) {
+      detailLine(ctx,
+        cx + side * 5.5 * s + (f - 1) * 0.35 * s, y + 3.8 * s,
+        cx + side * 5.5 * s + (f - 1) * 0.55 * s, y + 5.2 * s,
+        GOTHIC.bone, DETAIL_WIDTH * 0.8);
+    }
+  }
+  fillRound(ctx, cx + 6.5 * s, y - 10 * s, 0.9 * s, 16 * s, 0.25 * s, GOTHIC.boneDark, INK_WIDTH);
+  for (let i = 0; i < 5; i++) {
+    detailLine(ctx, cx + 6.1 * s, y - 8 * s + i * 2.5 * s, cx + 7.6 * s, y - 7.2 * s + i * 2.5 * s, rgba('#6a3a8a', 0.75), DETAIL_WIDTH);
+  }
+  emissiveCore(ctx, cx + 7 * s, y - 10.5 * s, 2.2 * s, '#6a3a8a', 0.8);
+  poly(ctx, [
+    [cx + 7 * s, y - 12.5 * s],
+    [cx + 8.5 * s, y - 10.5 * s],
+    [cx + 7 * s, y - 8.5 * s],
+    [cx + 5.5 * s, y - 10.5 * s],
+  ], '#4a2868', INK_WIDTH);
+}
+
 export const ENEMY_DRAWERS = {
   e_zombie: mk(16, (ctx, box) => {
     const { cx, cy, s, bob } = box;
@@ -286,19 +574,7 @@ export const ENEMY_DRAWERS = {
     softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
     drawBoot(ctx, cx - 2.0 * s, y + 4.5 * s, 1.7 * s, 2.0 * s, '#3a3428');
     drawBoot(ctx, cx + 0.3 * s, y + 4.5 * s, 1.7 * s, 2.0 * s, '#3a3428');
-    // Tattered bone-grey cloak
-    fillGrad(ctx, cx - 4 * s, y - 1 * s, cx + 5 * s, y + 6 * s, GOTHIC.ash, '#2a2830', GOTHIC.obsidian);
-    poly(ctx, [
-      [cx - 2.5 * s, y - 1.5 * s],
-      [cx + 2.8 * s, y - 1.2 * s],
-      [cx + 4.8 * s, y + 5.2 * s],
-      [cx + 2.2 * s, y + 4.4 * s],
-      [cx + 0.5 * s, y + 5.6 * s],
-      [cx - 1.5 * s, y + 4.2 * s],
-      [cx - 4.2 * s, y + 5.0 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 4 * s, y - 1.5 * s, 9 * s, 7 * s, 0.11, 2.8);
-    // Ribcage torso
+    drawSkeletonArcherArmor(ctx, box);
     fillGrad(ctx, cx - 2.8 * s, y - 1.5 * s, cx + 2.8 * s, y + 3.5 * s, GOTHIC.bone, GOTHIC.boneDark, '#3a3428');
     poly(ctx, [
       [cx - 2.6 * s, y - 1.2 * s],
@@ -307,10 +583,8 @@ export const ENEMY_DRAWERS = {
       [cx - 2.0 * s, y + 3.2 * s],
     ], ctx.fillStyle, INK_WIDTH);
     ribCage(ctx, cx, y - 0.5 * s, s, GOTHIC.bone);
-    // Spine
     detailLine(ctx, cx, y - 1.2 * s, cx, y + 3.0 * s, rgba('#3a3428', 0.8), DETAIL_WIDTH);
     skullHead(ctx, cx, y - 3.7 * s, s, { iris: GOTHIC.brassHi });
-    // Recurve bone/wood bow
     prepStroke(ctx, INK_WIDTH * 1.1, INK);
     ctx.beginPath();
     ctx.moveTo(cx + 2.8 * s, y - 4.2 * s);
@@ -322,7 +596,6 @@ export const ENEMY_DRAWERS = {
     ctx.quadraticCurveTo(cx + 5.6 * s, y - 0.5 * s, cx + 2.8 * s, y + 3.5 * s);
     ctx.stroke();
     detailLine(ctx, cx + 2.8 * s, y - 4.0 * s, cx + 2.8 * s, y + 3.3 * s, rgba(GOTHIC.bone, 0.7), DETAIL_WIDTH);
-    // Quiver
     fillRound(ctx, cx - 3.6 * s, y - 1.5 * s, 1.2 * s, 3.8 * s, 0.3 * s, GOTHIC.leatherDark, INK_WIDTH);
     for (let i = 0; i < 3; i++) {
       detailLine(ctx, cx - 3.4 * s + i * 0.25 * s, y - 2.2 * s, cx - 3.4 * s + i * 0.25 * s, y - 1.3 * s, GOTHIC.bone, DETAIL_WIDTH * 0.8);
@@ -336,32 +609,7 @@ export const ENEMY_DRAWERS = {
     softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
     drawBoot(ctx, cx - 2.1 * s, y + 4.5 * s, 1.9 * s, 2.1 * s, '#1a0808');
     drawBoot(ctx, cx + 0.2 * s, y + 4.5 * s, 1.9 * s, 2.1 * s, '#1a0808');
-    // Brass-trimmed coat + draped mantle
-    taperedCoat(ctx, cx, y, s, { hi: '#8a4040', mid: '#4a1818', dark: '#1a0808' }, {
-      shoulder: 3.5, waist: 2.3, hem: 3.5, tall: 5.6,
-    });
-    // Brass trim lines
-    detailLine(ctx, cx - 2.8 * s, y - 0.8 * s, cx + 2.8 * s, y - 0.8 * s, GOTHIC.brass, DETAIL_WIDTH);
-    detailLine(ctx, cx - 2.2 * s, y + 2.0 * s, cx + 2.2 * s, y + 2.0 * s, rgba(GOTHIC.brass, 0.6), DETAIL_WIDTH);
-    fillRound(ctx, cx - 0.7 * s, y + 1.6 * s, 1.4 * s, 1.2 * s, 0.2 * s, GOTHIC.brass, DETAIL_WIDTH);
-    // Pointed crimson-black gothic hood
-    fillGrad(ctx, cx - 3.5 * s, y - 7 * s, cx + 3.5 * s, y - 1 * s, '#6a2028', '#2a080c', GOTHIC.obsidian);
-    poly(ctx, [
-      [cx, y - 7.2 * s],
-      [cx + 3.4 * s, y - 3.2 * s],
-      [cx + 2.8 * s, y - 1.0 * s],
-      [cx, y - 1.8 * s],
-      [cx - 2.8 * s, y - 1.0 * s],
-      [cx - 3.4 * s, y - 3.2 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 3.4 * s, y - 7 * s, 6.8 * s, 6 * s, 0.1, 2.8);
-    ctx.fillStyle = rgba('#000000', 0.65);
-    ctx.beginPath();
-    ctx.ellipse(cx, y - 3.2 * s, 1.7 * s, 1.1 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    drawEye(ctx, cx - 0.7 * s, y - 3.25 * s, 0.42 * s, '#8c1f2e', 'angry');
-    drawEye(ctx, cx + 0.7 * s, y - 3.25 * s, 0.42 * s, '#8c1f2e', 'angry');
-    // Long-barrel musket
+    drawCultGunnerArmor(ctx, box);
     fillGrad(ctx, cx + 1.5 * s, y - 1 * s, cx + 7 * s, y + 1.5 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.ironDark);
     fillRound(ctx, cx + 1.8 * s, y - 0.55 * s, 5.8 * s, 1.15 * s, 0.25 * s, ctx.fillStyle, INK_WIDTH);
     fillRound(ctx, cx + 1.2 * s, y + 0.3 * s, 1.6 * s, 2.4 * s, 0.25 * s, GOTHIC.leatherDark, DETAIL_WIDTH);
@@ -376,30 +624,9 @@ export const ENEMY_DRAWERS = {
     softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
     drawBoot(ctx, cx - 2.0 * s, y + 4.5 * s, 1.8 * s, 2.0 * s, '#140818');
     drawBoot(ctx, cx + 0.2 * s, y + 4.5 * s, 1.8 * s, 2.0 * s, '#140818');
-    taperedCoat(ctx, cx, y, s, { hi: '#6a4a7a', mid: '#3a2048', dark: '#140818' }, {
-      shoulder: 3.6, waist: 2.1, hem: 3.8, tall: 5.8,
-    });
-    // Mantle folds
-    for (const dx of [-2.5, 0, 2.5]) {
-      detailLine(ctx, cx + dx * s, y - 1.2 * s, cx + dx * 0.7 * s, y + 4.5 * s, rgba('#1a1020', 0.45), DETAIL_WIDTH);
-    }
-    // Pointed hood
-    fillGrad(ctx, cx - 3.4 * s, y - 7 * s, cx + 3.4 * s, y - 1 * s, '#5a3a70', '#1a1028', GOTHIC.obsidian);
-    poly(ctx, [
-      [cx, y - 7.4 * s],
-      [cx + 3.3 * s, y - 3.0 * s],
-      [cx + 2.6 * s, y - 1.0 * s],
-      [cx, y - 1.9 * s],
-      [cx - 2.6 * s, y - 1.0 * s],
-      [cx - 3.3 * s, y - 3.0 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    ctx.fillStyle = rgba('#000000', 0.6);
-    ctx.beginPath();
-    ctx.ellipse(cx, y - 3.3 * s, 1.6 * s, 1.0 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drawCultCasterArmor(ctx, box);
     drawEye(ctx, cx - 0.7 * s, y - 3.3 * s, 0.42 * s, '#6a3a8a', 'glow');
     drawEye(ctx, cx + 0.7 * s, y - 3.3 * s, 0.42 * s, '#6a3a8a', 'glow');
-    // Runed staff
     fillRound(ctx, cx + 3.0 * s, y - 5.5 * s, 0.85 * s, 9.5 * s, 0.25 * s, GOTHIC.boneDark, INK_WIDTH);
     for (let i = 0; i < 4; i++) {
       detailLine(ctx, cx + 2.7 * s, y - 4 * s + i * 1.8 * s, cx + 4.0 * s, y - 3.5 * s + i * 1.8 * s, rgba('#6a3a8a', 0.7), DETAIL_WIDTH * 0.8);
@@ -776,55 +1003,11 @@ export const ENEMY_DRAWERS = {
   }),
 
   e_dread_knight: mk(20, (ctx, box) => {
+    // Base skeleton + weapons, then plate layers, then weapons again on top for readability.
+    drawDreadKnightBase(ctx, box);
+    drawDreadKnightArmor(ctx, box);
     const { cx, cy, s, bob } = box;
     const y = cy + bob * s;
-    softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.72, box.W * 0.7, box.H * 0.2);
-    drawBoot(ctx, cx - 2.4 * s, y + 5.0 * s, 2.2 * s, 2.3 * s, GOTHIC.obsidian);
-    drawBoot(ctx, cx + 0.2 * s, y + 5.0 * s, 2.2 * s, 2.3 * s, GOTHIC.obsidian);
-    // Layered plate pauldrons + tapered armor
-    taperedCoat(ctx, cx, y, s, { hi: GOTHIC.ironHi, mid: GOTHIC.iron, dark: GOTHIC.obsidian }, {
-      shoulder: 4.0, waist: 2.4, hem: 3.4, tall: 6.2,
-    });
-    // Pauldrons with spikes
-    for (const side of [-1, 1]) {
-      poly(ctx, [
-        [cx + side * 2.5 * s, y - 1.8 * s],
-        [cx + side * 5.2 * s, y - 2.8 * s],
-        [cx + side * 5.8 * s, y - 1.0 * s],
-        [cx + side * 4.0 * s, y + 0.5 * s],
-        [cx + side * 2.8 * s, y - 0.5 * s],
-      ], GOTHIC.ironDark, INK_WIDTH);
-      poly(ctx, [
-        [cx + side * 4.5 * s, y - 2.5 * s],
-        [cx + side * 5.5 * s, y - 4.2 * s],
-        [cx + side * 5.0 * s, y - 2.2 * s],
-      ], GOTHIC.ironHi, DETAIL_WIDTH);
-    }
-    // Spiked gothic greathelm with narrow visor slit
-    fillGrad(ctx, cx - 3 * s, y - 7.5 * s, cx + 3 * s, y - 1 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.obsidian);
-    poly(ctx, [
-      [cx - 2.8 * s, y - 2.0 * s],
-      [cx - 3.0 * s, y - 5.0 * s],
-      [cx - 1.2 * s, y - 6.8 * s],
-      [cx, y - 7.5 * s],
-      [cx + 1.2 * s, y - 6.8 * s],
-      [cx + 3.0 * s, y - 5.0 * s],
-      [cx + 2.8 * s, y - 2.0 * s],
-      [cx, y - 1.2 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    // Visor slit
-    fillRound(ctx, cx - 1.6 * s, y - 4.0 * s, 3.2 * s, 0.55 * s, 0.15 * s, rgba('#000', 0.9), 0);
-    drawEye(ctx, cx - 0.7 * s, y - 3.95 * s, 0.32 * s, '#5a3a7a', 'glow');
-    drawEye(ctx, cx + 0.7 * s, y - 3.95 * s, 0.32 * s, '#5a3a7a', 'glow');
-    // Crown spikes
-    for (const dx of [-1.8, 0, 1.8]) {
-      poly(ctx, [
-        [cx + dx * s - 0.4 * s, y - 6.5 * s],
-        [cx + dx * s, y - 8.2 * s],
-        [cx + dx * s + 0.4 * s, y - 6.5 * s],
-      ], GOTHIC.ironDark, DETAIL_WIDTH);
-    }
-    // Weathered tower shield
     fillGrad(ctx, cx - 7 * s, y - 3 * s, cx - 2 * s, y + 5 * s, GOTHIC.ironHi, GOTHIC.iron, GOTHIC.obsidian);
     poly(ctx, [
       [cx - 3.2 * s, y - 3.5 * s],
@@ -834,7 +1017,6 @@ export const ENEMY_DRAWERS = {
       [cx - 3.0 * s, y + 4.0 * s],
     ], ctx.fillStyle, INK_WIDTH);
     detailLine(ctx, cx - 4.8 * s, y - 2 * s, cx - 4.8 * s, y + 3.5 * s, GOTHIC.crimson, DETAIL_WIDTH);
-    // Halberd / greatsword
     fillRound(ctx, cx + 3.5 * s, y - 6.5 * s, 1.0 * s, 11 * s, 0.25 * s, GOTHIC.iron, INK_WIDTH);
     poly(ctx, [
       [cx + 2.8 * s, y - 6.2 * s],
@@ -1010,74 +1192,8 @@ export const ENEMY_DRAWERS = {
   }),
 
   e_tomb_lich: mk(32, (ctx, box) => {
-    const { cx, cy, s, bob } = box;
-    const y = cy + bob * s;
-    softShadow(ctx, box.ox + box.W * 0.15, box.oy + box.H * 0.76, box.W * 0.7, box.H * 0.16);
-    // Flowing tattered purple-black robes
-    fillGrad(ctx, cx - 9 * s, y - 8 * s, cx + 9 * s, y + 12 * s, '#5a3a70', '#2a1838', '#0a0414');
-    poly(ctx, [
-      [cx - 4 * s, y - 4 * s],
-      [cx + 4 * s, y - 4 * s],
-      [cx + 7 * s, y + 4 * s],
-      [cx + 8.5 * s, y + 11 * s],
-      [cx + 4 * s, y + 9 * s],
-      [cx + 1.5 * s, y + 12 * s],
-      [cx, y + 10 * s],
-      [cx - 1.5 * s, y + 12 * s],
-      [cx - 4 * s, y + 9 * s],
-      [cx - 8.5 * s, y + 11 * s],
-      [cx - 7 * s, y + 4 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    hatchGrain(ctx, cx - 8 * s, y - 4 * s, 16 * s, 16 * s, 0.1, 3.5);
-    // High gothic collar
-    poly(ctx, [
-      [cx - 4.5 * s, y - 3.5 * s],
-      [cx - 5.5 * s, y - 7.5 * s],
-      [cx - 2 * s, y - 5.5 * s],
-      [cx, y - 4.5 * s],
-      [cx + 2 * s, y - 5.5 * s],
-      [cx + 5.5 * s, y - 7.5 * s],
-      [cx + 4.5 * s, y - 3.5 * s],
-    ], '#3a2048', INK_WIDTH);
-    // Skeletal head
-    skullHead(ctx, cx, y - 6.2 * s, s * 1.15, { iris: '#6a3a8a', skin: GOTHIC.bone, dark: GOTHIC.boneDark });
-    // Tall ornate bone/gold crown
-    fillGrad(ctx, cx - 5 * s, y - 12 * s, cx + 5 * s, y - 7 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
-    poly(ctx, [
-      [cx - 4.8 * s, y - 8.5 * s],
-      [cx - 3.5 * s, y - 11.5 * s],
-      [cx - 2.0 * s, y - 9.5 * s],
-      [cx - 0.8 * s, y - 12.5 * s],
-      [cx, y - 10 * s],
-      [cx + 0.8 * s, y - 12.5 * s],
-      [cx + 2.0 * s, y - 9.5 * s],
-      [cx + 3.5 * s, y - 11.5 * s],
-      [cx + 4.8 * s, y - 8.5 * s],
-      [cx + 3.5 * s, y - 7.8 * s],
-      [cx - 3.5 * s, y - 7.8 * s],
-    ], ctx.fillStyle, INK_WIDTH);
-    // Skeletal hands
-    for (const side of [-1, 1]) {
-      fillRound(ctx, cx + side * 5.5 * s - 0.6 * s, y + 1.5 * s, 1.2 * s, 2.5 * s, 0.3 * s, GOTHIC.bone, DETAIL_WIDTH);
-      for (let f = 0; f < 3; f++) {
-        detailLine(ctx,
-          cx + side * 5.5 * s + (f - 1) * 0.35 * s, y + 3.8 * s,
-          cx + side * 5.5 * s + (f - 1) * 0.55 * s, y + 5.2 * s,
-          GOTHIC.bone, DETAIL_WIDTH * 0.8);
-      }
-    }
-    // Eldritch rune staff
-    fillRound(ctx, cx + 6.5 * s, y - 10 * s, 0.9 * s, 16 * s, 0.25 * s, GOTHIC.boneDark, INK_WIDTH);
-    for (let i = 0; i < 5; i++) {
-      detailLine(ctx, cx + 6.1 * s, y - 8 * s + i * 2.5 * s, cx + 7.6 * s, y - 7.2 * s + i * 2.5 * s, rgba('#6a3a8a', 0.75), DETAIL_WIDTH);
-    }
-    emissiveCore(ctx, cx + 7 * s, y - 10.5 * s, 2.2 * s, '#6a3a8a', 0.8);
-    poly(ctx, [
-      [cx + 7 * s, y - 12.5 * s],
-      [cx + 8.5 * s, y - 10.5 * s],
-      [cx + 7 * s, y - 8.5 * s],
-      [cx + 5.5 * s, y - 10.5 * s],
-    ], '#4a2868', INK_WIDTH);
+    drawTombLichBase(ctx, box);
+    drawTombLichArmor(ctx, box);
   }),
 
   e_aethelgard: (ctx, opts = {}) => drawAethelgard(ctx, opts.ox || 0, opts.oy || 0, opts.w || 44, opts.h || 44),

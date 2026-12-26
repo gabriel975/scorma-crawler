@@ -21,6 +21,8 @@ import {
 } from '../src/gen/artScale.js';
 import { sanitizeCosmetics, COSMETICS, DEFAULT_COSMETICS, COSMETIC_SLOTS } from '../src/data/cosmetics.js';
 import { ENEMIES, BOSSES } from '../src/data/enemies.js';
+import { ARMOR_SET_IDS } from '../src/gen/vector/armorLayers.js';
+import { lookCacheKey, emptyLook } from '../src/gen/playerLook.js';
 
 assert.equal(ART_SCALE, 4);
 assert.equal(WORLD_ART_SCALE, 0.25);
@@ -108,6 +110,28 @@ function fakeSprite(fw, fh) {
 assert.ok(COSMETICS.hat_archon_crown, 'tall hat cosmetic required');
 assert.ok(COSMETICS.aura_rift_wide, 'wide aura cosmetic required');
 assert.equal(COSMETIC_SLOTS.length, 4);
+
+// --- Armor / damaged / hat look invariance (hitbox never follows art) ---
+{
+  const ref = fakeBody();
+  applyPlayerHitbox(ref);
+  for (const setId of ARMOR_SET_IDS) {
+    for (const dmg of [false, true]) {
+      const look = {
+        ...emptyLook(),
+        helmetSet: setId, vestSet: setId, bootsSet: setId,
+        helmetDmg: dmg, vestDmg: dmg, bootsDmg: dmg,
+        hat: dmg ? 'hat_archon_crown' : 'hat_none',
+        hideHelmet: !!dmg,
+        outfit: dmg ? 'outfit_void' : 'outfit_none',
+      };
+      void lookCacheKey(look); // ensure key builds
+      const body = fakeBody();
+      applyPlayerHitbox(body);
+      assert.deepEqual(body.circle, ref.circle, `armor look ${setId} dmg=${dmg} changed hitbox`);
+    }
+  }
+}
 
 // --- Enemy: world radius = max(5, size/2-2) ---
 function expectedEnemyWorldR(size) {

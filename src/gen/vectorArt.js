@@ -48,12 +48,33 @@ export {
   drawCosmeticAura,
   drawCosmeticOutfit,
   drawCosmeticWeaponSkin,
+  clothesForOutfit,
+  BASE_CLOTHES,
   CHARACTER_DRAWERS,
 } from './vector/characters.js';
 
 export {
+  drawArmorBoots,
+  drawArmorVest,
+  drawArmorHelmet,
+  drawArmorPiece,
+  drawArmorLayersDowned,
+  ARMOR_SET_IDS,
+} from './vector/armorLayers.js';
+
+export {
   drawAethelgard,
   ENEMY_DRAWERS,
+  drawSkeletonArcherBase,
+  drawSkeletonArcherArmor,
+  drawCultGunnerBase,
+  drawCultGunnerArmor,
+  drawCultCasterBase,
+  drawCultCasterArmor,
+  drawDreadKnightBase,
+  drawDreadKnightArmor,
+  drawTombLichBase,
+  drawTombLichArmor,
 } from './vector/enemies.js';
 
 export { WEAPON_DRAWERS } from './vector/weapons.js';

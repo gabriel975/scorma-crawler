@@ -1,12 +1,15 @@
 // @ts-check
 /**
  * Shared visuals for local and remote players: directional body, rotating held weapon,
- * cosmetic layers (aura / outfit / hat / weaponSkin), label.
- * Cosmetics are purely visual — physics hitbox is owned by Player via PLAYER_HITBOX_*.
+ * layered armor composites, cosmetic layers (aura / hat / weaponSkin), label.
+ * Cosmetics and armor art are purely visual — physics hitbox is owned by Player via PLAYER_HITBOX_*.
  */
 import { WORLD_ART_SCALE, ART_SCALE } from '../config.js';
 import { applyArtScale } from '../gen/artScale.js';
 import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosmetics.js';
+import {
+  emptyLook, lookFromEquipment, lookFromNet, lookCacheKey, ensureLookTextures,
+} from '../gen/playerLook.js';
 
 /**
  * `player_side` vector/pixel art faces LEFT. Flip when horizontal aim is RIGHT.
@@ -22,16 +25,23 @@ export class Avatar {
    * @param {any} scene
    * @param {number} x
    * @param {number} y
-   * @param {{ physics?: boolean, label?: string|null, color?: string, cosmetics?: object }} [opts]
+   * @param {{ physics?: boolean, label?: string|null, color?: string, cosmetics?: object, look?: object }} [opts]
    */
-  constructor(scene, x, y, { physics = false, label = null, color = '#ffd35a', cosmetics = null } = {}) {
+  constructor(scene, x, y, { physics = false, label = null, color = '#ffd35a', cosmetics = null, look = null } = {}) {
     this.scene = scene;
     this.cosmetics = sanitizeCosmetics(cosmetics || DEFAULT_COSMETICS);
+    this.look = look || emptyLook();
+    this.look.outfit = this.cosmetics.outfit || 'outfit_none';
+    this.look.hat = this.cosmetics.hat || 'hat_none';
+    this.look.hideHelmet = !getCosmetic(this.cosmetics.hat, 'hat').none;
+    this._lookKey = '';
+    this._texPrefix = 'player';
 
     // Aura sits behind the body
     this.aura = scene.add.image(x, y, 'glow_soft').setDepth(9).setVisible(false).setBlendMode('ADD');
     applyArtScale(this.aura);
 
+    // Start with armorless base sheets; applyLook upgrades to composites.
     this.body = physics
       ? scene.physics.add.sprite(x, y, 'player_down', 0)
       : scene.add.sprite(x, y, 'player_down', 0);
@@ -55,7 +65,7 @@ export class Avatar {
     this.dot = label
       ? scene.add.image(x, y - 18, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12)
       : null;
-    if (this.dot) applyArtScale(this.dot, 0.6 / WORLD_ART_SCALE); // net ~0.6 visual
+    if (this.dot) applyArtScale(this.dot, 0.6 / WORLD_ART_SCALE);
 
     for (const d of ['down', 'up', 'side']) {
       const key = `player_${d}_walk`;
@@ -81,6 +91,7 @@ export class Avatar {
     this._ghosts = [];
 
     this.applyCosmetics(this.cosmetics);
+    this.applyLook(this.look);
   }
 
   /**
@@ -93,9 +104,9 @@ export class Avatar {
     const aura = getCosmetic(this.cosmetics.aura, 'aura');
     const skin = getCosmetic(this.cosmetics.weaponSkin, 'weaponSkin');
 
-    // Outfit tint on body
-    if (outfit.none || outfit.tint == null) this.body.clearTint();
-    else this.body.setTint(outfit.tint);
+    // Outfit is baked into clothes in the look composite — never tint the whole body
+    // (that would wash armor colors).
+    this.body.clearTint();
 
     // Hat overlay — prefer crisp baked vector cosmetic textures over tinted px4.
     if (hat.none) {
@@ -136,17 +147,66 @@ export class Avatar {
       this.aura.setScale(WORLD_ART_SCALE * (aura.scale ?? 1.2));
     }
 
-    // Weapon skin tint remembered for setVisual (vector finishes also tint held sprite)
     this._weaponTint = skin.none ? null : (skin.tint ?? null);
     this._outfitKey = outfit.none ? null : `cosmetic_${outfit.id}`;
     this._weaponSkinKey = skin.none ? null : `cosmetic_${skin.id}`;
+
+    // Sync look cosmetics fields and rebuild composite when outfit/hat change.
+    if (this.look) {
+      this.look.outfit = this.cosmetics.outfit || 'outfit_none';
+      this.look.hat = this.cosmetics.hat || 'hat_none';
+      this.look.hideHelmet = !hat.none;
+      this.applyLook(this.look);
+    }
+  }
+
+  /**
+   * Apply / rebuild layered armor look textures.
+   * @param {import('../gen/playerLook.js').PlayerLook|object|null|undefined} look
+   */
+  applyLook(look) {
+    this.look = look ? { ...emptyLook(), ...look } : emptyLook();
+    this.look.outfit = this.cosmetics?.outfit || this.look.outfit || 'outfit_none';
+    this.look.hat = this.cosmetics?.hat || this.look.hat || 'hat_none';
+    this.look.hideHelmet = !getCosmetic(this.look.hat, 'hat').none;
+    const key = lookCacheKey(this.look);
+    if (key === this._lookKey && this.scene.textures?.exists?.(`${this._texPrefix}_down`)) return;
+    this._lookKey = key;
+    try {
+      this._texPrefix = ensureLookTextures(this.scene, this.look);
+    } catch (err) {
+      console.warn('[Avatar] look bake failed, falling back to base', err);
+      this._texPrefix = 'player';
+    }
+    // Swap body to new sheet if currently showing a directional texture
+    const cur = this.body?.texture?.key || '';
+    const dir = cur.includes('_up') ? 'up' : cur.includes('_side') ? 'side' : cur.includes('downed') ? 'downed' : 'down';
+    if (dir === 'downed') {
+      if (this.scene.textures.exists(`${this._texPrefix}_downed`)) {
+        this.body.setTexture(`${this._texPrefix}_downed`, 0);
+      }
+    } else if (this.scene.textures.exists(`${this._texPrefix}_${dir}`)) {
+      const frame = this.body.frame?.name ?? this.body.frame?.textureFrame ?? 0;
+      this.body.setTexture(`${this._texPrefix}_${dir}`, typeof frame === 'number' ? frame : 0);
+    }
+  }
+
+  /** Convenience: rebuild look from equipment slots. */
+  applyEquipment(eq, cosmetics) {
+    if (cosmetics) this.applyCosmetics(cosmetics);
+    this.applyLook(lookFromEquipment(eq, this.cosmetics));
+  }
+
+  /** Convenience: rebuild look from network appearance fields. */
+  applyNetAppearance(m) {
+    if (m?.cos) this.applyCosmetics(m.cos);
+    this.applyLook(lookFromNet(m));
   }
 
   setVisual(x, y, aim, moving, heldTex, downed, sprinting = false) {
     const b = this.body;
     if (!b.active) return;
 
-    // Procedural breath / bob (feet-anchored scaleY)
     this._breath += 0.045;
     const breath = 1 + Math.sin(this._breath) * 0.015;
     const bob = moving ? Math.sin(this._breath * 2.2) * 1.2 : Math.sin(this._breath) * 0.4;
@@ -156,14 +216,16 @@ export class Avatar {
     if (!this.scene.physics || b.body == null) b.setPosition(x, y);
     this.shadow.setPosition(x, y + 7);
 
-    // Aura follows body
     if (this.aura.visible) {
       this.aura.setPosition(x, y + 2);
       this.aura.setDepth(y - 2);
     }
 
+    const prefix = this._texPrefix || 'player';
+
     if (downed) {
-      b.setTexture('player_downed', 0);
+      const downedKey = this.scene.textures.exists(`${prefix}_downed`) ? `${prefix}_downed` : 'player_downed';
+      b.setTexture(downedKey, 0);
       b.anims.stop();
       this.held.setVisible(false);
       this.hat.setVisible(false);
@@ -173,7 +235,6 @@ export class Avatar {
       return;
     }
 
-    // Re-show hat if cosmetic equipped
     const hatDef = getCosmetic(this.cosmetics.hat, 'hat');
     if (!hatDef.none) this.hat.setVisible(true);
 
@@ -183,23 +244,24 @@ export class Avatar {
     let dir = 'side';
     if (cy > 0.72) dir = 'down';
     else if (cy < -0.72) dir = 'up';
-    const tex = `player_${dir}`;
+    const tex = this.scene.textures.exists(`${prefix}_${dir}`) ? `${prefix}_${dir}` : `player_${dir}`;
     if (b.texture.key !== tex) b.setTexture(tex, 0);
     // player_side art faces LEFT; flipX when aiming RIGHT (cos > 0).
     b.setFlipX(dir === 'side' && playerSideNeedsFlipX(cx));
+    const walkKey = `${prefix}_${dir}_walk`;
+    const fallbackWalk = `player_${dir}_walk`;
+    const anim = this.scene.anims.exists(walkKey) ? walkKey : fallbackWalk;
     if (moving) {
-      b.anims.play(`${tex}_walk`, true);
+      b.anims.play(anim, true);
       if (b.anims.currentAnim) b.anims.msPerFrame = sprinting ? 70 : 110;
     } else {
       b.anims.stop();
       b.setFrame(0);
     }
 
-    // Squash/breath scale (visual only — arcade body uses fixed source size × scale)
     b.setScale(WORLD_ART_SCALE * this._squash.x, WORLD_ART_SCALE * breath * this._squash.y);
     b.setRotation(lean);
 
-    // Hat anchored above head with bob
     if (this.hat.visible) {
       const hy = (hatDef.offsetY ?? -12) + bob * 0.5;
       const hx = (hatDef.offsetX ?? 0) + (dir === 'side' ? (cx > 0 ? 1 : -1) : 0);
@@ -209,7 +271,6 @@ export class Avatar {
       this.hat.setDepth(y + 1.5);
     }
 
-    // Critically damped aim lag ~60ms
     const lag = 1 - Math.exp(-1 / 0.06 * (1 / 60));
     this._aimSmooth += (aim - this._aimSmooth) * Math.min(1, lag * 3);
 
@@ -224,7 +285,7 @@ export class Avatar {
       const k = this.kick;
       const weaponBob = Math.sin(this._breath * 1.5) * 0.4;
       this.held.setPosition(
-        x + Math.cos(a) * (5 - k) ,
+        x + Math.cos(a) * (5 - k),
         y + 3 + Math.sin(a) * (5 - k) + bob * 0.3 + weaponBob,
       );
       this.held.setScale(WORLD_ART_SCALE);
@@ -239,7 +300,6 @@ export class Avatar {
     }
   }
 
-  /** Trigger dodge squash + afterimage ghosts (pooled via juice if present). */
   playDodge(dirX, dirY) {
     this._squash = { x: 1.25, y: 0.75 };
     if (this.juice?.spawnAfterimage) {
@@ -254,7 +314,6 @@ export class Avatar {
   tick(dt) {
     if (this.kick > 0) this.kick = Math.max(0, this.kick - dt * 30);
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 4.5);
-    // Spring squash back to 1
     this._squash.x += (1 - this._squash.x) * Math.min(1, dt * 10);
     this._squash.y += (1 - this._squash.y) * Math.min(1, dt * 10);
     this.juice?.tick?.(dt, this);
@@ -292,12 +351,10 @@ export function heldTextureFor(item, ITEMS) {
   const d = ITEMS[item.id];
   if (!d) return null;
   if (d.type === 'gun') return `held_${d.gunType}`;
-  // Prefer element so spell families share a wand tip color; fall back to school/spell id.
   if (d.type === 'magic') return `held_${d.element || d.school || 'arcane'}`;
   if (d.type === 'melee') return 'held_melee';
   if (d.type === 'consumable' || d.type === 'tool' || d.use?.throw) return d.icon ? `icon_${d.icon}` : null;
   return null;
 }
 
-// Silence unused import lint when ART_SCALE only needed for docs
 void ART_SCALE;

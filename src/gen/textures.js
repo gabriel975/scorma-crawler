@@ -18,6 +18,7 @@ import {
   drawPlayerPortrait,
   VECTOR_DRAWERS,
 } from './vectorArt.js';
+import { prewarmLookTextures } from './playerLook.js';
 
 function normalize(rows, w, h) {
   return normalizeRows(rows, w, h);
@@ -443,12 +444,19 @@ function bakeShadowAndGlowTextures(scene) {
 }
 
 export function bakeAllTextures(scene) {
-  // Player: down/up/side with 2-frame walk
+  // Player: armorless base sheets (fallback + hitbox parity); layered looks cached on demand.
   for (const dir of ['down', 'up', 'side']) {
     const base = normalize(S.PLAYER[dir]);
     bakeSheet(scene, `player_${dir}`, [base, walkFrame(base)], 16, 16);
   }
   bakeSprite(scene, 'player_downed', S.PLAYER_DOWNED);
+
+  // Pre-warm armorless + all 17 full intact sets so first raid frames stay smooth.
+  try {
+    prewarmLookTextures(scene);
+  } catch (e) {
+    console.warn('[textures] look prewarm failed', e);
+  }
 
   const walkers = { zombie: S.ZOMBIE, skeleton_archer: S.SKELETON, cult_gunner: S.CULT_GUNNER, cult_caster: S.CULT_CASTER, hound: S.HOUND, crawler: S.CRAWLER };
   for (const [k, rows] of Object.entries(walkers)) {
