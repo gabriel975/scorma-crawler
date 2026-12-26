@@ -1087,10 +1087,13 @@ export default class RaidScene extends Phaser.Scene {
     if (!me || !rt || !this.vision?.cone?.length) return;
     const cam = this.cameras.main;
     const zoom = cam.zoom || RENDER_SCALE;
-    // Screen-space offset: world → darkRT pixels under camera zoom.
-    const sx = -cam.scrollX * zoom;
-    const sy = -cam.scrollY * zoom;
-    const toScreen = (wx, wy) => [wx * zoom + sx, wy * zoom + sy];
+    // worldView is the zoomed viewport top-left (scrollX/Y alone is NOT — it would
+    // shift every cutout by +(GAME_WIDTH/2)*(zoom-1) = +240,+135 under zoom=2).
+    const wvx = cam.worldView?.x
+      ?? (cam.scrollX + (cam.width - cam.width / zoom) * 0.5);
+    const wvy = cam.worldView?.y
+      ?? (cam.scrollY + (cam.height - cam.height / zoom) * 0.5);
+    const toScreen = (wx, wy) => [(wx - wvx) * zoom, (wy - wvy) * zoom];
     rt.clear();
     rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
     const g = this.coneGfx;

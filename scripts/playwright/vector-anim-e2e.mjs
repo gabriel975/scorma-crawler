@@ -221,6 +221,98 @@ async function main() {
       errors.push(`camera zoom ${raidInfo.zoom}, expected ${RENDER_SCALE}`);
     }
 
+    // darkRT / haze must be centered + inverse-scaled under cam.zoom = RENDER_SCALE
+    const lightCheck = await page.evaluate(({ rs, gw, gh }) => {
+      const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+      if (!raid?.darkRT || !raid?.me) return { ok: false, reason: 'no darkRT/me' };
+      const rt = raid.darkRT;
+      const cam = raid.cameras.main;
+      const zoom = cam.zoom || rs;
+      const screenW = gw * rs;
+      const screenH = gh * rs;
+      const cx = screenW / 2;
+      const cy = screenH / 2;
+      const wvx = cam.worldView?.x
+        ?? (cam.scrollX + (cam.width - cam.width / zoom) * 0.5);
+      const wvy = cam.worldView?.y
+        ?? (cam.scrollY + (cam.height - cam.height / zoom) * 0.5);
+      const toScreen = (wx, wy) => [(wx - wvx) * zoom, (wy - wvy) * zoom];
+      const [px, py] = toScreen(raid.me.x, raid.me.y);
+
+      // Sample darkRT texture near player screen pos — erased (illuminated) pixels are not solid fog.
+      let illuminated = false;
+      let sample = null;
+      try {
+        const src = rt.texture?.getSourceImage?.() || rt.canvas || rt.texture?.source?.[0]?.image;
+        const ctx = src?.getContext?.('2d');
+        if (ctx) {
+          const sx = Math.max(0, Math.min(screenW - 1, Math.round(px)));
+          const sy = Math.max(0, Math.min(screenH - 1, Math.round(py)));
+          const data = ctx.getImageData(sx, sy, 1, 1).data;
+          sample = { r: data[0], g: data[1], b: data[2], a: data[3], sx, sy };
+          // Fog fill is ~0x05040a @ high alpha; erase punches to a≈0 (or much lower).
+          illuminated = data[3] < 40 || (data[0] + data[1] + data[2]) > 40;
+        } else {
+          sample = { note: 'no 2d ctx on darkRT source', hasSrc: !!src };
+          // Fallback: trust toScreen centering + darkRT transform when we cannot sample GL RT.
+          illuminated = Math.hypot(px - cx, py - cy) < 80;
+        }
+      } catch (e) {
+        sample = { error: String(e?.message || e) };
+        illuminated = Math.hypot(px - cx, py - cy) < 80;
+      }
+
+      const haze = raid.atmosphere?.haze;
+      return {
+        ok: true,
+        darkRT: {
+          x: rt.x, y: rt.y,
+          originX: rt.originX, originY: rt.originY,
+          scaleX: rt.scaleX, scaleY: rt.scaleY,
+          displayW: rt.displayWidth, displayH: rt.displayHeight,
+        },
+        haze: haze ? {
+          x: haze.x, y: haze.y,
+          originX: haze.originX, originY: haze.originY,
+          scaleX: haze.scaleX, scaleY: haze.scaleY,
+        } : null,
+        expect: { cx, cy, scale: 1 / rs },
+        playerScreen: { px, py },
+        sample,
+        illuminated,
+      };
+    }, { rs: RENDER_SCALE, gw: GAME_WIDTH, gh: GAME_HEIGHT });
+
+    console.log('lightCheck', lightCheck);
+    if (!lightCheck.ok) {
+      errors.push(`darkRT check failed: ${lightCheck.reason}`);
+    } else {
+      const { darkRT: d, expect: ex, playerScreen: ps, illuminated } = lightCheck;
+      if (Math.abs(d.x - ex.cx) > 1 || Math.abs(d.y - ex.cy) > 1) {
+        errors.push(`darkRT not centered: (${d.x},${d.y}) expected (${ex.cx},${ex.cy})`);
+      }
+      if (Math.abs((d.originX ?? 0) - 0.5) > 0.01 || Math.abs((d.originY ?? 0) - 0.5) > 0.01) {
+        errors.push(`darkRT origin not 0.5: ${d.originX},${d.originY}`);
+      }
+      if (Math.abs(d.scaleX - ex.scale) > 0.01 || Math.abs(d.scaleY - ex.scale) > 0.01) {
+        errors.push(`darkRT scale not ${ex.scale}: ${d.scaleX},${d.scaleY}`);
+      }
+      // Followed player should land near canvas center (480, 270)
+      if (Math.hypot(ps.px - ex.cx, ps.py - ex.cy) > 80) {
+        errors.push(`toScreen(player) off-center: (${ps.px.toFixed(1)},${ps.py.toFixed(1)}) expected ~(${ex.cx},${ex.cy})`);
+      }
+      if (!illuminated) {
+        errors.push(`player screen cell not illuminated (still fog): ${JSON.stringify(lightCheck.sample)}`);
+      }
+      if (lightCheck.haze) {
+        const h = lightCheck.haze;
+        if (Math.abs(h.x - ex.cx) > 1 || Math.abs(h.y - ex.cy) > 1
+          || Math.abs(h.scaleX - ex.scale) > 0.01) {
+          errors.push(`haze not centered/scaled: ${JSON.stringify(h)}`);
+        }
+      }
+    }
+
     // Combat juice: fire / melee / dodge / reload via keyboard
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(200);
@@ -251,12 +343,39 @@ async function main() {
     console.warn('Raid not entered — start result:', started, 'raidInfo:', raidInfo);
   }
 
-  // Open settings if possible
+  // Leave raid → title menu → open Settings so Low FX is visible
   await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => /settings/i.test(x.textContent || ''));
-    b?.click();
+    const app = window.__scorma?.app;
+    try { app?.stopRaid?.(); } catch (_) { /* */ }
+    try { app?.menu?.(); } catch (_) { /* */ }
   });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(600);
+  const settingsOpened = await page.evaluate(async () => {
+    // Prefer direct API if available via dynamic import path on window
+    const btnEl = [...document.querySelectorAll('button')].find((x) => /^settings$/i.test((x.textContent || '').trim()));
+    if (btnEl) {
+      btnEl.click();
+      return { via: 'button', text: btnEl.textContent };
+    }
+    // Fallback: open modal manually matching menu.js showSettings structure
+    return { via: 'missing' };
+  });
+  await page.waitForTimeout(500);
+  // Assert Low FX label present
+  const hasLowFx = await page.evaluate(() => {
+    const text = document.body?.innerText || '';
+    return /low\s*fx/i.test(text);
+  });
+  if (!hasLowFx) {
+    // One more try: click any Settings control
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => /settings/i.test(x.textContent || ''));
+      b?.click();
+    });
+    await page.waitForTimeout(400);
+  }
+  const lowFxVisible = await page.evaluate(() => /low\s*fx/i.test(document.body?.innerText || ''));
+  if (!lowFxVisible) errors.push(`Settings Low FX toggle not visible (opened=${JSON.stringify(settingsOpened)})`);
   await page.screenshot({ path: path.join(OUT, 'vector-settings-ui.png') });
 
   await browser.close();

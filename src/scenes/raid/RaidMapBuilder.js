@@ -340,8 +340,15 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH * RENDER_SCALE, GAME_HEIGHT * RENDER_SCALE)
-      .setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH_DARKNESS);
+    // Under cam.zoom = RENDER_SCALE, scrollFactor(0) objects zoom around the camera center.
+    // Center darkRT and inverse-scale so its 960×540 tex maps 1:1 onto the viewport.
+    const screenW = GAME_WIDTH * RENDER_SCALE;
+    const screenH = GAME_HEIGHT * RENDER_SCALE;
+    this.darkRT = this.add.renderTexture(screenW / 2, screenH / 2, screenW, screenH)
+      .setOrigin(0.5, 0.5)
+      .setScale(1 / RENDER_SCALE)
+      .setScrollFactor(0)
+      .setDepth(DEPTH_DARKNESS);
     this.lightImg = this.make.image({ key: 'light', add: false });
     // Fog mask is screen-space (scrollFactor 0). Camera follow finalizes scroll in preRender.
     const cam = this.cameras.main;
