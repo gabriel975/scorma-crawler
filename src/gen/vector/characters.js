@@ -10,6 +10,10 @@ import {
 
 /**
  * Compact stylized crawler facing a direction. Canvas is 16*ART_SCALE square.
+ *
+ * Convention (matches original PLAYER.side pixel art + Avatar.setVisual):
+ * `side` faces LEFT. Runtime flipX when cos(aim) > 0 makes the character face RIGHT.
+ *
  * @param {CanvasRenderingContext2D} ctx
  * @param {'down'|'up'|'side'} dir
  */
@@ -98,10 +102,11 @@ export function drawPlayer(ctx, dir, frame = 0, ox = 0, oy = 0) {
     ctx.arc(cx, headY + 1.3 * s, 1.1 * s, 0.15, Math.PI - 0.15);
     ctx.stroke();
   } else if (dir === 'side') {
-    drawEye(ctx, cx + 1.5 * s, headY - 0.15 * s, 1.0 * s, '#7fd0ff');
+    // Face LEFT (eye + smile on the left half) — Avatar flips for RIGHT.
+    drawEye(ctx, cx - 1.5 * s, headY - 0.15 * s, 1.0 * s, '#7fd0ff');
     prepStroke(ctx, DETAIL_WIDTH, rgba('#8a4050', 0.85));
     ctx.beginPath();
-    ctx.arc(cx + 1.6 * s, headY + 1.2 * s, 0.7 * s, 0.2, Math.PI - 0.2);
+    ctx.arc(cx - 1.6 * s, headY + 1.2 * s, 0.7 * s, 0.2, Math.PI - 0.2);
     ctx.stroke();
   }
 
