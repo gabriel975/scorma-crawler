@@ -1,9 +1,25 @@
 // @ts-check
-// Low internal resolution scaled up to the window keeps the pixel art chunky and crisp.
+// Logical world resolution (tile grid + gameplay). The Phaser canvas is
+// RENDER_SCALE× larger; textures bake at ART_SCALE× for crisp stylized vector art.
 export const GAME_WIDTH = 480;
 export const GAME_HEIGHT = 270;
 export const TILE = 16;
 export const PIXEL = 1;
+
+/** Internal canvas multiplier: 960×540 vs 480×270 world. */
+export const RENDER_SCALE = 2;
+/** Texture bake multiplier: 64 px per 16 px world tile. */
+export const ART_SCALE = 4;
+/** Display scale to bring ART_SCALE textures back to world size. */
+export const WORLD_ART_SCALE = 1 / ART_SCALE;
+
+/**
+ * Canonical player hitbox in world units — NEVER derived from sprite/cosmetic bounds.
+ * Matches v3.0.0: setCircle(5, 3, 3) on a 16×16 sprite at scale 1.
+ */
+export const PLAYER_HITBOX_RADIUS = 5;
+export const PLAYER_HITBOX_OFFSET_X = 3;
+export const PLAYER_HITBOX_OFFSET_Y = 3;
 
 export const DEBUG = new URLSearchParams(location.search).has('debug');
 export const EDITOR = new URLSearchParams(location.search).has('editor');

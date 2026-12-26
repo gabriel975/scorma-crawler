@@ -8,6 +8,7 @@ import { resolveDeployMapId } from '../data/biomes.js';
 import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, ARMOR_SLOTS, isQuickUseItem } from './inventory.js';
 import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/armor.js';
 import { makeItem } from '../data/items.js';
+import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 
 export const SAVE_VERSION = 6;
 
@@ -91,7 +92,9 @@ function defaults() {
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: true, shake: true },
+    settings: { sound: true, shake: true, lowFx: false },
+    /** Equipped cosmetics (visual only — never affect hitboxes). */
+    cosmetics: { ...DEFAULT_COSMETICS },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
     selectedMap: 'foundry',
     selectedTier: 'standard',
@@ -423,6 +426,13 @@ export function migrateSave(data) {
   data.selectedMap = resolveDeployMapId(data.selectedMap);
   if (typeof data.selectedTier !== 'string') data.selectedTier = 'standard';
   if (!Array.isArray(data.selectedMutators)) data.selectedMutators = [];
+
+  // Cosmetics + lowFx — additive merge into SAVE_VERSION 6 (no version bump).
+  data.cosmetics = sanitizeCosmetics(data.cosmetics);
+  if (!data.settings || typeof data.settings !== 'object') data.settings = { ...defaults().settings };
+  else data.settings = { ...defaults().settings, ...data.settings };
+  data.settings.lowFx = !!data.settings.lowFx;
+
   data.version = SAVE_VERSION;
   return data;
 }

@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import {
   MAX_AMBIENT_PARTICLES,
   MAX_GLOW_SPRITES,
+  MAX_COMBAT_PARTICLES,
+  MAX_TRAIL_SEGMENTS,
+  MAX_AFTERIMAGES,
   DEPTH_GROUND,
   DEPTH_DECALS,
   DEPTH_SHADOWS,
@@ -21,6 +24,9 @@ import { ParticleBudget, allocateGlowSlots } from '../src/scenes/raid/visualBudg
 assert.equal(MAX_AMBIENT_PARTICLES, 120);
 assert.equal(MAX_GLOW_SPRITES, 40);
 assert.equal(TILE_ANIM_FPS, 6);
+assert.equal(MAX_COMBAT_PARTICLES, 160);
+assert.equal(MAX_TRAIL_SEGMENTS, 48);
+assert.equal(MAX_AFTERIMAGES, 24);
 
 // Depth ordering: ground < decals < shadows < glow < fog tint < particles < fog
 assert.ok(DEPTH_GROUND < DEPTH_DECALS);

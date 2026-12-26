@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import './ui/style.css';
 // Register recipes + Blueprint items before BootScene bakes textures / loot rolls.
 import './data/recipes.js';
-import { GAME_WIDTH, GAME_HEIGHT, DEBUG, EDITOR } from './config.js';
+import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE, DEBUG, EDITOR } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import RaidScene from './scenes/RaidScene.js';
 import { sfx } from './systems/sfx.js';
@@ -17,12 +17,12 @@ mountVersionBadge();
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
-  width: GAME_WIDTH,
-  height: GAME_HEIGHT,
+  width: GAME_WIDTH * RENDER_SCALE,
+  height: GAME_HEIGHT * RENDER_SCALE,
   backgroundColor: '#0b0a0e',
-  pixelArt: true,
-  roundPixels: true,
-  antialias: false,
+  pixelArt: false,
+  roundPixels: false,
+  antialias: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

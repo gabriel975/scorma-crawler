@@ -4,7 +4,8 @@ import {
   maxUnlockedTier, formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
-import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR } from '../../config.js';
+import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE, ART_SCALE, WORLD_ART_SCALE } from '../../config.js';
+import { applyRectHitbox, applyArtScale, bodyPx } from '../../gen/artScale.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
@@ -61,13 +62,14 @@ import { RaidAtmosphere, buildGlowSprites } from './RaidAtmosphere.js';
 export const RaidMapBuilder = {
   buildMap() {
     const lvl = this.level;
-    const map = this.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: lvl.w, height: lvl.h });
+    const tilePx = TILE * ART_SCALE;
+    const map = this.make.tilemap({ tileWidth: tilePx, tileHeight: tilePx, width: lvl.w, height: lvl.h });
     // Prefer biome-specific sheet (training now bakes its own); fall back to mines.
     const prefer = `tiles_${this.biome.id}`;
     const tileKey = this.textures.exists(prefer) ? prefer : (this.textures.exists('tiles_foundry') ? 'tiles_foundry' : 'tiles_mines');
-    const tiles = map.addTilesetImage(tileKey, tileKey, TILE, TILE, 0, 0);
-    const ground = map.createBlankLayer('ground', tiles).setDepth(DEPTH_GROUND);
-    const fog = map.createBlankLayer('fog', tiles).setDepth(DEPTH_FOG);
+    const tiles = map.addTilesetImage(tileKey, tileKey, tilePx, tilePx, 0, 0);
+    const ground = map.createBlankLayer('ground', tiles).setDepth(DEPTH_GROUND).setScale(WORLD_ART_SCALE);
+    const fog = map.createBlankLayer('fog', tiles).setDepth(DEPTH_FOG).setScale(WORLD_ART_SCALE);
     const rng = new Rng(this.seed + 1);
     for (let y = 0; y < lvl.h; y++)
       for (let x = 0; x < lvl.w; x++) {
@@ -254,7 +256,8 @@ export const RaidMapBuilder = {
       const wy = p.y * TILE + 8;
       if (PROP_SOLID.has(p.kind)) {
         const s = this.propGroup.create(wx, wy, p.kind).setDepth(wy);
-        s.body.setCircle(5, 3, 3);
+        applyArtScale(s);
+        s.body.setCircle(bodyPx(5), bodyPx(3), bodyPx(3));
         s.refreshBody();
         this.blockedTiles.add(p.y * lvl.w + p.x);
       } else this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
@@ -270,8 +273,7 @@ export const RaidMapBuilder = {
       const wy = c.y * TILE + 8;
       const tex = this.containerTex(c.kind);
       const sprite = this.propGroup.create(wx, wy, tex).setDepth(wy);
-      sprite.body.setSize(14, 12).setOffset(1, 4);
-      sprite.refreshBody();
+      applyRectHitbox(sprite, 14, 12, 1, 4);
       this.blockedTiles.add(c.y * lvl.w + c.x);
       const entry = {
         ...c,
@@ -318,8 +320,7 @@ export const RaidMapBuilder = {
     if (lvl.generator && Number.isFinite(lvl.generator.x) && Number.isFinite(lvl.generator.y)) {
       this.gen = { tx: lvl.generator.x, ty: lvl.generator.y, x: lvl.generator.x * TILE + 8, y: lvl.generator.y * TILE + 8 };
       this.gen.sprite = this.propGroup.create(this.gen.x, this.gen.y, 'generator').setDepth(this.gen.y);
-      this.gen.sprite.body.setSize(20, 16).setOffset(2, 4);
-      this.gen.sprite.refreshBody();
+      applyRectHitbox(this.gen.sprite, 20, 16, 2, 4);
       this.blockedTiles.add(this.gen.ty * lvl.w + this.gen.tx);
       this.generator = this.gen;
     } else {
@@ -339,12 +340,19 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    this.darkRT = this.add.renderTexture(0, 0, GAME_WIDTH, GAME_HEIGHT).setOrigin(0, 0).setScrollFactor(0).setDepth(DEPTH_DARKNESS);
+    // Under cam.zoom = RENDER_SCALE, scrollFactor(0) objects zoom around the camera center.
+    // Center darkRT and inverse-scale so its 960×540 tex maps 1:1 onto the viewport.
+    const screenW = GAME_WIDTH * RENDER_SCALE;
+    const screenH = GAME_HEIGHT * RENDER_SCALE;
+    this.darkRT = this.add.renderTexture(screenW / 2, screenH / 2, screenW, screenH)
+      .setOrigin(0.5, 0.5)
+      .setScale(1 / RENDER_SCALE)
+      .setScrollFactor(0)
+      .setDepth(DEPTH_DARKNESS);
     this.lightImg = this.make.image({ key: 'light', add: false });
-    // Fog mask is screen-space (scrollFactor 0). Camera follow + roundPixels finalize
-    // scrollX/Y in preRender — after scene.update. Drawing the mask here keeps it in
-    // lockstep with the world (avoids 1px shimmer while moving).
+    // Fog mask is screen-space (scrollFactor 0). Camera follow finalizes scroll in preRender.
     const cam = this.cameras.main;
+    cam.setZoom(RENDER_SCALE);
     const prevPreRender = cam.preRender;
     cam.preRender = (resolution) => {
       prevPreRender.call(cam, resolution);
@@ -386,7 +394,8 @@ export const RaidMapBuilder = {
     this.physics.add.collider(this.me.sprite, this.propGroup);
     const cam = this.cameras.main;
     cam.startFollow(this.me.sprite, true, 0.12, 0.12);
-    cam.setRoundPixels(true);
+    cam.setZoom(RENDER_SCALE);
+    cam.setRoundPixels(false);
     for (const r of this.roster) {
       if (r.id === this.myId) continue;
       const s = this.spawnFor(r.index, r.team);

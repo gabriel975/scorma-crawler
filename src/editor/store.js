@@ -339,6 +339,13 @@ export function applyTextureOverrides(scene) {
     const img = new Image();
     img.onload = () => {
       try {
+        // Skip legacy smaller-resolution Pixel-tab PNG overrides — do not stretch over 4× vector art.
+        const existing = scene.textures.exists(key) ? scene.textures.get(key) : null;
+        const src = existing?.getSourceImage?.() || existing?.source?.[0]?.image;
+        if (src && (img.width < src.width * 0.75 || img.height < src.height * 0.75)) {
+          console.info('[editor] skip undersized texture override for', key, `${img.width}x${img.height} < ${src.width}x${src.height}`);
+          return;
+        }
         updateTextureInPlace(scene, key, img, payload.frames);
       } catch (e) {
         console.warn('applyTextureOverrides failed for', key, e);
