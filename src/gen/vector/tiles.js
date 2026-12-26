@@ -1,10 +1,12 @@
 // @ts-check
 /**
- * Richly textured stylized vector biome tiles (floors, walls, liquids, decals).
+ * Dark-gothic biome tiles — cracked stone, soot, moss, bone, obsidian.
+ * Strong figure-ground contrast so entities pop at WORLD_ART_SCALE.
  */
 import {
   ART_SCALE, INK, INK_WIDTH, DETAIL_WIDTH, TILE_IDX, rgba, prepStroke,
   roundRectPath, rimHighlight, emissiveCore, fillRound, strokeInk, detailLine,
+  hatchGrain,
 } from './common.js';
 
 /**
@@ -53,14 +55,18 @@ export function drawTile(ctx, index, palette, biomeId, ox, oy, rand = Math.rando
     || index === TILE_IDX.DETAIL_B || index === TILE_IDX.RUBBLE || index === TILE_IDX.PAD;
 
   if (isFloor) {
+    // Darken floors slightly for figure-ground contrast against painted actors
     fill(floor0);
-    // Plate bevel without grid seams — soft inset gradient only
+    ctx.fillStyle = rgba('#000000', 0.18);
+    ctx.fillRect(ox, oy, T, T);
+    // Soft inset bevel — no grid seams
     const g = ctx.createLinearGradient(ox, oy, ox + T, oy + T);
-    g.addColorStop(0, rgba('#ffffff', 0.08));
+    g.addColorStop(0, rgba('#c9a06a', 0.05));
     g.addColorStop(0.5, rgba('#ffffff', 0));
-    g.addColorStop(1, rgba('#000000', 0.16));
+    g.addColorStop(1, rgba('#000000', 0.22));
     ctx.fillStyle = g;
     ctx.fillRect(ox, oy, T, T);
+    hatchGrain(ctx, ox, oy, T, T, 0.06, 5);
 
     // Biome-flavored detail
     const accent = p.floorDetail || p.accent || p.wallEdge || '#888';
@@ -137,12 +143,13 @@ export function drawTile(ctx, index, palette, biomeId, ox, oy, rand = Math.rando
   } else if (index === TILE_IDX.WALL || index === TILE_IDX.CRACKED) {
     fill(p.wallTop || p.wall || '#3a3844');
     const g = ctx.createLinearGradient(ox, oy, ox, oy + T);
-    g.addColorStop(0, rgba('#ffffff', 0.12));
-    g.addColorStop(1, rgba('#000000', 0.28));
+    g.addColorStop(0, rgba('#c9a06a', 0.08));
+    g.addColorStop(1, rgba('#000000', 0.38));
     ctx.fillStyle = g;
     ctx.fillRect(ox, oy, T, T);
+    hatchGrain(ctx, ox, oy, T, T, 0.08, 4.5);
     // Soft edge only — avoid hard per-tile box seams
-    prepStroke(ctx, 1.2, rgba('#000000', 0.25));
+    prepStroke(ctx, 1.2, rgba('#000000', 0.3));
     ctx.strokeRect(ox + 0.5, oy + 0.5, T - 1, T - 1);
     if (index === TILE_IDX.CRACKED) {
       prepStroke(ctx, DETAIL_WIDTH, rgba('#000000', 0.55));

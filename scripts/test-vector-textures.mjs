@@ -1,6 +1,7 @@
 /**
- * v3.2.0 — assert ZERO textures use paintStylizedPixels / pixel fallback.
- * Every baked key has a bespoke VECTOR_DRAWER.
+ * v3.3.0 — assert ZERO textures use paintStylizedPixels / pixel fallback.
+ * Every baked key has a bespoke VECTOR_DRAWER. Also checks natural eye sizes
+ * and player_side facing LEFT (Avatar flipX convention).
  *
  * Run: node scripts/test-vector-textures.mjs
  */
@@ -119,6 +120,39 @@ assert.equal(ICON_KEYS.length, 97);
 assert.ok(Object.keys(S.HELD).length >= 10);
 assert.ok(S.ZOMBIE && S.DRILL_COLOSSUS && S.ROOTMOTHER && S.TOMB_LICH);
 assert.ok(ALL_TEXTURE_KEYS.length >= 200, `expected 200+ drawers, got ${ALL_TEXTURE_KEYS.length}`);
+
+// Natural eye sizes: rootmother / lich must not paint giant glowing orbs.
+// Heuristic — count bright near-white/emissive pixels in the upper face band; keep restrained.
+{
+  const size = 44 * ART_SCALE;
+  const c = createCanvas(size, size);
+  drawTextureKey(c.getContext('2d'), 'e_rootmother', { w: 44, h: 44 });
+  const data = c.getContext('2d').getImageData(0, 0, size, size).data;
+  let hot = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]; const g = data[i + 1]; const b = data[i + 2]; const a = data[i + 3];
+    if (a > 200 && r > 180 && g > 160 && b < 120) hot += 1; // brass/gold eye glints
+  }
+  assert.ok(hot < 900, `rootmother eyes too large/hot (hotPixels=${hot})`);
+}
+
+// player_side faces LEFT: more opaque ink/face mass on the left half of the head band.
+{
+  const size = 16 * ART_SCALE;
+  const c = createCanvas(size, size);
+  drawTextureKey(c.getContext('2d'), 'player_side', { w: 16, h: 16 });
+  const data = c.getContext('2d').getImageData(0, 0, size, size).data;
+  let left = 0; let right = 0;
+  // Sample mid head band (y ~ 3–7 source px)
+  for (let y = 3 * ART_SCALE; y < 7 * ART_SCALE; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      if (data[i + 3] < 40) continue;
+      if (x < size / 2) left += 1; else right += 1;
+    }
+  }
+  assert.ok(left >= right * 0.85, `player_side should face LEFT (left=${left} right=${right})`);
+}
 
 console.log(`ART_SCALE=${ART_SCALE} drawers=${ALL_TEXTURE_KEYS.length} required=${required.length}`);
 console.log('test-vector-textures: PASS');

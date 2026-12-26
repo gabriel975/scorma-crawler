@@ -1,11 +1,15 @@
 # Scorma Crawler
 
-Top-down stylized-vector extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
+Top-down dark-gothic painted extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.2.0`
+**Version:** `3.3.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.3.0
+
+**Dark Gothic / Painted art overhaul** (Darkest Dungeon / Diablo aesthetic): hooded gothic explorer with spiked pauldrons and tattered cloak, full dark-gothic redraws for all 21 enemies and bosses with natural eye proportions, distinct painted item/weapon/gem icons, weathered stone biome tiles, and torchlit obsidian-and-gold lobby/stash UI.
 
 ### Phase 5 / v3.2.0
 

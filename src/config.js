@@ -1,6 +1,6 @@
 // @ts-check
 // Logical world resolution (tile grid + gameplay). The Phaser canvas is
-// RENDER_SCALE× larger; textures bake at ART_SCALE× for crisp stylized vector art.
+// RENDER_SCALE× larger; textures bake at ART_SCALE× for crisp dark-gothic painterly art.
 export const GAME_WIDTH = 480;
 export const GAME_HEIGHT = 270;
 export const TILE = 16;
