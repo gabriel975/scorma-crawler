@@ -96,7 +96,7 @@ export function softShadow(ctx, x, y, w, h) {
 
 /**
  * Heavy directional ink shadow (light from upper-left / torch).
- * Call after a filled shape; uses current path or a soft overlay AABB.
+ * Soft elliptical overlay — never a hard rectangular fill (avoids lobby "square box").
  */
 export function dirShadow(ctx, x, y, w, h, strength = 0.45) {
   const g = ctx.createLinearGradient(x, y, x + w * 0.85, y + h);
@@ -104,7 +104,9 @@ export function dirShadow(ctx, x, y, w, h, strength = 0.45) {
   g.addColorStop(0.35, rgba('#000000', 0));
   g.addColorStop(1, rgba('#000000', strength));
   ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h * 0.52, w * 0.48, h * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /** Warm torch / cold moonlight rim (baked highlight arc). */

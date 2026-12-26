@@ -116,7 +116,8 @@ function baseSave(extra = {}) {
     cosmetics: {
       outfit: 'outfit_foundry',
       hat: 'hat_archon_crown',
-      aura: 'aura_rift_wide',
+      // Ember underfoot glow only — rift halo used to clip into a translucent square plate
+      aura: 'aura_ember',
       weaponSkin: 'weaponSkin_gold',
     },
     selectedMap: 'foundry',
@@ -185,8 +186,9 @@ async function main() {
     port.width = 160;
     port.height = 160;
     art.drawPlayerPortrait(port.getContext('2d'), 160, {
-      outfit: 'outfit_foundry', hat: 'hat_archon_crown', aura: 'aura_rift_wide',
+      outfit: 'outfit_foundry', hat: 'hat_archon_crown', aura: 'aura_ember',
     });
+    // Draw portrait on dark stage without any plate behind it (transparency check)
     ctx.drawImage(port, 24, 48);
 
     const side = 16 * ART_SCALE;

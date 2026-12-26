@@ -762,18 +762,20 @@ export function spriteUrl(rows, scale = 3, opts = {}) {
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
+    const ctx0 = c.getContext('2d');
+    // Transparent portrait canvas — no square backdrop behind explorer/aura.
+    ctx0.clearRect(0, 0, size, size);
     // Prefer drawPlayerPortrait so equipped hat/aura/outfit render on the gothic explorer.
     if (opts.cosmetics || opts.key === 'player_down' || !opts.key) {
-      drawPlayerPortrait(c.getContext('2d'), size, opts.cosmetics || {});
+      drawPlayerPortrait(ctx0, size, opts.cosmetics || {});
     } else if (opts.key && VECTOR_DRAWERS[opts.key]) {
       const src = 16 * ART_SCALE;
-      const ctx = c.getContext('2d');
-      ctx.save();
-      ctx.scale(size / src, size / src);
-      drawTextureKey(ctx, opts.key, { frame: 0 });
-      ctx.restore();
+      ctx0.save();
+      ctx0.scale(size / src, size / src);
+      drawTextureKey(ctx0, opts.key, { frame: 0 });
+      ctx0.restore();
     } else {
-      drawPlayerPortrait(c.getContext('2d'), size, opts.cosmetics || {});
+      drawPlayerPortrait(ctx0, size, opts.cosmetics || {});
     }
     if (scale * 16 === size) return c.toDataURL();
     const c2 = document.createElement('canvas');

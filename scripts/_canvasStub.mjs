@@ -148,6 +148,21 @@ class Ctx {
     }
     return { data: out, width: sw, height: sh };
   }
+
+  putImageData(img, dx = 0, dy = 0) {
+    const W = this.canvas.width;
+    const src = img.data;
+    const sw = img.width;
+    const sh = img.height;
+    const dst = this.canvas._data;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const si = (y * sw + x) * 4;
+        const di = ((dy + y) * W + (dx + x)) * 4;
+        dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = src[si + 3];
+      }
+    }
+  }
 }
 
 export function createCanvas(width, height) {
