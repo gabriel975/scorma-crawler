@@ -11,6 +11,10 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 
 **Death causes:** solo and co-op death screens show the specific enemy, boss, rival player, trap, hazard, explosion, or status that killed you — including who downed you before a bleed-out (e.g. `Bled out (Dread Knight)`). Display names, not internal ids.
 
+### v3.4.2
+
+**Hard-freeze fix:** clear and recreate projectile trail / afterimage pools on raid teardown so Scrap SMG (and other) trails never call Phaser `setTexture` on Images destroyed by the previous raid (`reading 'sys'`).
+
 ### v3.4.0
 
 **Layered armor:** armorless player base in simple clothes; each of the 17 sets draws as separate helmet / vest / boots overlays (damaged art at 0 durability); cosmetic hats replace helmets; outfits tint clothes only; armored enemies (Dread Knight, Bone Archer, Cultists, Tomb Lich) split into base + fixed armor layers; lobby and co-op sync each member’s own look. Hitboxes and stats unchanged.
