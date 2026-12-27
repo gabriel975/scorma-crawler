@@ -145,7 +145,7 @@ export function drawLookFrame(ctx, look, pose, frame = 0) {
  * DOM / Node portrait (lobby). Includes hat when equipped.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} size
- * @param {PlayerLook & { aura?: string }} look
+ * @param {PlayerLook & { aura?: string, weaponSkin?: string }} look
  */
 export function drawLookPortrait(ctx, size, look) {
   if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, size, size);
