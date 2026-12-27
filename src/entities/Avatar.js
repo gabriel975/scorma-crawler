@@ -11,6 +11,13 @@ import {
   emptyLook, lookFromEquipment, lookFromNet, lookCacheKey, ensureLookTextures,
 } from '../gen/playerLook.js';
 
+/** World display scale for overhead name text (~34% smaller than pre-3.6.1 raid labels). */
+const NAME_LABEL_SCALE = 0.21;
+/** Team-color square above the name (world pixels, via applyArtScale extra). */
+const TEAM_DOT_ART_EXTRA = 0.38 / WORLD_ART_SCALE;
+const NAME_OFFSET_BASE = 14;
+const DOT_OFFSET_ABOVE_NAME = 7;
+
 /**
  * `player_side` vector/pixel art faces LEFT. Flip when horizontal aim is RIGHT.
  * Shared by local Avatar, RemotePlayer (via Avatar.setVisual), and cosmetics hat flip.
@@ -61,13 +68,13 @@ export class Avatar {
 
     this.label = label
       ? scene.add.text(x, y - 13, label, {
-        fontFamily: 'monospace', fontSize: '16px', color, stroke: '#000', strokeThickness: 3, resolution: 4,
-      }).setOrigin(0.5).setScale(0.32).setDepth(12)
+        fontFamily: 'monospace', fontSize: '16px', color, stroke: '#000', strokeThickness: 2, resolution: 4,
+      }).setOrigin(0.5).setScale(NAME_LABEL_SCALE).setDepth(12)
       : null;
     this.dot = label
       ? scene.add.image(x, y - 18, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12)
       : null;
-    if (this.dot) applyArtScale(this.dot, 0.6 / WORLD_ART_SCALE);
+    if (this.dot) applyArtScale(this.dot, TEAM_DOT_ART_EXTRA);
 
     for (const d of ['down', 'up', 'side']) {
       const key = `player_${d}_walk`;
@@ -94,6 +101,23 @@ export class Avatar {
 
     this.applyCosmetics(this.cosmetics);
     this.applyLook(this.look);
+  }
+
+  /** Extra lift (world px) so labels clear tall cosmetic hats. */
+  overheadLabelLift() {
+    const hatDef = getCosmetic(this.cosmetics?.hat, 'hat');
+    if (hatDef.none) return 0;
+    const band = Math.abs(hatDef.offsetY ?? 3.9);
+    const top = (hatDef.height ?? 6) * WORLD_ART_SCALE * (hatDef.scale ?? 1);
+    return Math.max(0, band + top - 2);
+  }
+
+  positionOverheadLabel(x, y) {
+    if (!this.label) return;
+    const lift = this.overheadLabelLift();
+    const nameOff = NAME_OFFSET_BASE + lift;
+    this.label.setPosition(x, y - nameOff).setDepth(y + 2);
+    this.dot?.setPosition(x, y - nameOff - DOT_OFFSET_ABOVE_NAME).setDepth(y + 2);
   }
 
   /**
@@ -236,7 +260,7 @@ export class Avatar {
       this.hat.setVisible(false);
       b.setDepth(y);
       b.setScale(WORLD_ART_SCALE * this._squash.x, WORLD_ART_SCALE * breath * this._squash.y);
-      if (this.label) { this.label.setPosition(x, y - 14); this.dot?.setPosition(x, y - 21); }
+      this.positionOverheadLabel(x, y);
       return;
     }
 
@@ -308,10 +332,7 @@ export class Avatar {
     b.setDepth(y);
     this.held.setDepth(cy < -0.2 ? y - 0.5 : y + 0.5);
     this.shadow.setDepth(y - 1);
-    if (this.label) {
-      this.label.setPosition(x, y - 14).setDepth(y + 2);
-      this.dot?.setPosition(x, y - 21).setDepth(y + 2);
-    }
+    this.positionOverheadLabel(x, y);
   }
 
   playDodge(dirX, dirY) {

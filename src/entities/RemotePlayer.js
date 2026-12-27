@@ -28,6 +28,9 @@ export class RemotePlayer {
     this.dh = 0;
     this.dv = 0;
     this.db = 0;
+    this.ih = null;
+    this.iv = null;
+    this.ib = null;
     this.set = null;
     this.downed = false;
     this.dead = false;
