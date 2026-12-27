@@ -10,18 +10,7 @@ import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosme
 import {
   emptyLook, lookFromEquipment, lookFromNet, lookCacheKey, ensureLookTextures,
 } from '../gen/playerLook.js';
-import {
-  RAID_NAME_WORLD_SCALE,
-  configureRaidNameLabel,
-  raidNameLabelStyle,
-} from '../ui/raidNameLabel.js';
-
-/** World display scale for overhead name text (~19% smaller than legacy 0.32). */
-const NAME_LABEL_SCALE = RAID_NAME_WORLD_SCALE;
-/** Team-color marker above the name — small dot, shorter than the text cap height. */
-const TEAM_DOT_ART_EXTRA = 0.22 / WORLD_ART_SCALE;
 const NAME_OFFSET_BASE = 14;
-const DOT_OFFSET_ABOVE_NAME = 6;
 
 /**
  * `player_side` vector/pixel art faces LEFT. Flip when horizontal aim is RIGHT.
@@ -71,15 +60,15 @@ export class Avatar {
     this.shadow = scene.add.image(x, y + 7, 'shadow').setDepth(9).setAlpha(0.6);
     applyArtScale(this.shadow);
 
-    this.label = label
-      ? scene.add.text(x, y - 13, label, raidNameLabelStyle(color, scene))
-        .setOrigin(0.5).setScale(NAME_LABEL_SCALE).setDepth(12)
-      : null;
-    if (this.label) configureRaidNameLabel(this.label, scene);
-    this.dot = label
-      ? scene.add.image(x, y - 18, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12)
-      : null;
-    if (this.dot) applyArtScale(this.dot, TEAM_DOT_ART_EXTRA);
+    this.label = null;
+    this.dot = null;
+    this._labelColor = color;
+    this._labelText = label ? String(label) : '';
+    this._nameOverlayId = null;
+    this._labelVisible = true;
+    if (label && scene.raidNameOverlay) {
+      this._nameOverlayId = scene.raidNameOverlay.register({ text: this._labelText, color });
+    }
 
     for (const d of ['down', 'up', 'side']) {
       const key = `player_${d}_walk`;
@@ -106,6 +95,7 @@ export class Avatar {
 
     this.applyCosmetics(this.cosmetics);
     this.applyLook(this.look);
+    this._ensureNameOverlay();
   }
 
   /** Extra lift (world px) so labels clear tall cosmetic hats. */
@@ -118,16 +108,24 @@ export class Avatar {
   }
 
   positionOverheadLabel(x, y) {
-    if (!this.label) return;
-    const bw = this.scene.game?.scale?.width;
-    if (bw != null && bw !== this._labelBackingW) {
-      this._labelBackingW = bw;
-      configureRaidNameLabel(this.label, this.scene);
-    }
+    if (!this._nameOverlayId || !this.scene.raidNameOverlay) return;
     const lift = this.overheadLabelLift();
-    const nameOff = NAME_OFFSET_BASE + lift;
-    this.label.setPosition(x, y - nameOff).setDepth(y + 2);
-    this.dot?.setPosition(x, y - nameOff - DOT_OFFSET_ABOVE_NAME).setDepth(y + 2);
+    const anchorY = y - (NAME_OFFSET_BASE + lift);
+    this.scene.raidNameOverlay.update(this._nameOverlayId, {
+      worldX: x,
+      worldY: anchorY,
+      visible: this._labelVisible && !!this._labelText,
+      text: this._labelText,
+      color: this._labelColor,
+    });
+  }
+
+  _ensureNameOverlay() {
+    if (!this._labelText || this._nameOverlayId || !this.scene.raidNameOverlay) return;
+    this._nameOverlayId = this.scene.raidNameOverlay.register({
+      text: this._labelText,
+      color: this._labelColor,
+    });
   }
 
   /**
@@ -365,9 +363,19 @@ export class Avatar {
   }
 
   setLabel(text) {
-    if (this.label) {
-      this.label.setText(String(text || ''));
-      configureRaidNameLabel(this.label, this.scene);
+    this._labelText = String(text || '');
+    if (!this._labelText) {
+      if (this._nameOverlayId && this.scene.raidNameOverlay) {
+        this.scene.raidNameOverlay.unregister(this._nameOverlayId);
+        this._nameOverlayId = null;
+      }
+      return;
+    }
+    this._ensureNameOverlay();
+    if (this._nameOverlayId) {
+      const bx = this.body?.x ?? 0;
+      const by = this.body?.y ?? 0;
+      this.positionOverheadLabel(bx, by);
     }
   }
 
@@ -377,18 +385,19 @@ export class Avatar {
     this.shadow.setVisible(v);
     this.aura.setVisible(v && this.aura.visible && !getCosmetic(this.cosmetics.aura, 'aura').none);
     this.hat.setVisible(v && this.hat.visible && !getCosmetic(this.cosmetics.hat, 'hat').none);
-    this.label?.setVisible(v);
-    this.dot?.setVisible(v);
+    this._labelVisible = v;
   }
 
   destroy() {
+    if (this._nameOverlayId && this.scene.raidNameOverlay) {
+      this.scene.raidNameOverlay.unregister(this._nameOverlayId);
+      this._nameOverlayId = null;
+    }
     this.body.destroy();
     this.held.destroy();
     this.shadow.destroy();
     this.aura?.destroy();
     this.hat?.destroy();
-    this.label?.destroy();
-    this.dot?.destroy();
     for (const g of this._ghosts) g.destroy?.();
     this._ghosts.length = 0;
   }

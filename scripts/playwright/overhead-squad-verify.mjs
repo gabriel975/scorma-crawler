@@ -185,9 +185,11 @@ async function injectMates(page) {
         ih: rp.ih, iv: rp.iv, ib: rp.ib,
         dh: rp.dh, dv: rp.dv, db: rp.db,
       });
+      rp.avatar._ensureNameOverlay?.();
       rp.avatar.setVisual(x, y, 0, false, null, rp.downed, false);
       i += 1;
     }
+    raid.raidNameOverlay?.refreshLayout?.();
     if (raid.hud) {
       raid.hud.lastSlow = -999;
       raid.time_ = (raid.time_ || 0) + 1;
@@ -228,20 +230,34 @@ async function main() {
       report.remoteCount = inject.remoteCount;
 
       const labelMeta = await page.evaluate(async () => {
+        const { RAID_NAME_RENDER_MODE } = await import('/scorma-crawler/src/ui/raidNameLabel.js');
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         const rp = raid?.remote?.get?.('mate-no-armor');
-        const label = rp?.avatar?.label;
+        const tagText = document.querySelector('.raid-name-overlay .raid-name-text');
         const gfx = window.__scorma?.getRenderQuality?.();
+        const font = tagText ? getComputedStyle(tagText).fontFamily : '';
         return {
-          scale: label?.scaleX ?? null,
-          font: label?.style?.fontFamily || '',
-          resolution: label?.style?.resolution ?? null,
+          renderMode: RAID_NAME_RENDER_MODE,
+          overlayTags: document.querySelectorAll('.raid-name-tag').length,
+          phaserLabel: rp?.avatar?.label ?? null,
+          phaserDot: rp?.avatar?.dot ?? null,
+          font,
           backingW: raid?.game?.scale?.width ?? null,
+          displayH: raid?.game?.scale?.displaySize?.height ?? null,
           graphics: gfx?.mode ?? null,
         };
       });
       report.labelMeta = labelMeta;
-      if (gfx === 'auto' && vp.w === 1280 && vp.h === 720) report.labelScale = labelMeta.scale;
+      if (gfx === 'auto' && vp.w === 1280 && vp.h === 720) report.renderMode = labelMeta.renderMode;
+      if (labelMeta.renderMode !== 'dom-overlay') {
+        report.errors.push(`render mode @${gfx} ${vp.w}x${vp.h}: ${labelMeta.renderMode}`);
+      }
+      if (labelMeta.phaserLabel != null || labelMeta.phaserDot != null) {
+        report.errors.push(`expected no Phaser name text @${gfx} ${vp.w}x${vp.h}`);
+      }
+      if (labelMeta.overlayTags < 1) {
+        report.errors.push(`no DOM name tags @${gfx} ${vp.w}x${vp.h}`);
+      }
       if (!/system-ui|Segoe UI|Arial/i.test(labelMeta.font || '')) {
         report.errors.push(`font not sans-serif @${gfx} ${vp.w}x${vp.h}: "${labelMeta.font}"`);
       }
@@ -262,19 +278,37 @@ async function main() {
       report.shots.push(shotPath);
 
       const clip = await page.evaluate(() => {
+        const tags = [...document.querySelectorAll('.raid-name-tag')]
+          .filter((t) => t.style.display !== 'none');
         const c = document.querySelector('canvas');
         if (!c) return null;
         const r = c.getBoundingClientRect();
-        const w = r.width * 0.38;
-        const h = r.height * 0.42;
-        return {
-          x: r.x + r.width * 0.34,
-          y: r.y + r.height * 0.28,
-          width: w,
-          height: h,
-        };
+        if (!tags.length) {
+          return {
+            x: r.x + r.width * 0.32,
+            y: r.y + r.height * 0.22,
+            width: r.width * 0.36,
+            height: r.height * 0.38,
+          };
+        }
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const t of tags) {
+          const b = t.getBoundingClientRect();
+          minX = Math.min(minX, b.left);
+          minY = Math.min(minY, b.top);
+          maxX = Math.max(maxX, b.right);
+          maxY = Math.max(maxY, b.bottom);
+        }
+        const pad = 28;
+        const x0 = Math.max(r.x, minX - pad);
+        const y0 = Math.max(r.y, minY - pad * 2);
+        const x1 = Math.min(r.right, maxX + pad);
+        const y1 = Math.min(r.bottom, maxY + pad);
+        const width = Math.max(80, x1 - x0);
+        const height = Math.max(80, y1 - y0);
+        return { x: x0, y: y0, width, height };
       });
-      if (clip) {
+      if (clip && clip.width > 0 && clip.height > 0) {
         const closeName = `overhead-labels-close-${gfx}-${vp.w}x${vp.h}.png`;
         const closePath = path.join(OPT, closeName);
         await page.screenshot({ path: closePath, clip });
@@ -285,8 +319,8 @@ async function main() {
     }
     }
 
-    const scaleOk = report.labelScale != null && report.labelScale > 0.24 && report.labelScale < 0.28;
-    if (!scaleOk) report.errors.push(`label scale out of range: ${report.labelScale}`);
+    const modeOk = report.renderMode === 'dom-overlay';
+    if (!modeOk) report.errors.push(`render mode: ${report.renderMode}`);
     report.ok = report.errors.length === 0 && report.checks.every((c) => c.pass);
 
     console.log(JSON.stringify(report, null, 2));
