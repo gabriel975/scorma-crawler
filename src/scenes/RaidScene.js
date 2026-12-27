@@ -28,7 +28,6 @@ import { RaidCrosshair } from '../ui/raidCrosshair.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
 import { h, btn, ui, modal, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
 import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../systems/raidCombatGate.js';
-import { entityDefNumber } from '../ui/armorUi.js';
 import { app } from '../app.js';
 import { findPath, resetPathBudget } from '../systems/pathfind.js';
 import { updateSquads } from '../systems/squadAI.js';
@@ -36,6 +35,7 @@ import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } fro
 import { ensureGameplayStats, scanReveals } from '../systems/abilities.js';
 import { keystoneScavengerEye } from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
+import { isLiveGameObject } from '../systems/animJuice.js';
 import { PROP_LIGHT } from './raid/constants.js';
 import { updateGlowSprites } from './raid/RaidAtmosphere.js';
 import { getRenderQuality, LIGHT_MASK_SCALE } from '../systems/renderQuality.js';
@@ -1243,30 +1243,15 @@ export default class RaidScene extends Phaser.Scene {
     }
   }
 
-  overheadDefTag(index) {
-    if (!this._defTags) this._defTags = [];
-    let t = this._defTags[index];
-    if (!t) {
-      t = this.add.text(0, 0, '', {
-        fontFamily: 'Courier New, Courier, monospace',
-        fontSize: '9px',
-        color: '#d8e0e8',
-        stroke: '#0b0a0e',
-        strokeThickness: 3,
-      }).setOrigin(0.5, 1).setDepth(3201);
-      this._defTags[index] = t;
-    }
-    return t;
-  }
-
   drawBars() {
     const g = this.barsGfx;
+    // Guard: scene.stop can leave a destroyed Graphics until the next create().
+    if (!isLiveGameObject(g)) return;
     g.clear();
-    let tagI = 0;
     for (const e of this.enemies.values()) {
       if (e.dead || !e.visible) continue;
       if (e.hp >= e.maxHp && this.time_ - e.lastHit > 3) continue;
-      // e.def is the enemy catalog object (size, name); DEF number is defense / entityDefNumber.
+      // e.def is the enemy catalog object (size, name) — not the DEF number.
       const size = (e.def && typeof e.def === 'object' ? e.def.size : 16) || 16;
       const w = Math.max(10, Math.min(24, size));
       const x = e.x - w / 2;
@@ -1279,13 +1264,6 @@ export default class RaidScene extends Phaser.Scene {
         g.fillStyle(0xa8e8ff, 0.5);
         g.fillRect(x, y + 2, w, 1);
       }
-      const defN = entityDefNumber(e);
-      if (defN > 0) {
-        const tag = this.overheadDefTag(tagI++);
-        tag.setVisible(true);
-        tag.setText(`DEF ${Math.round(defN)}`);
-        tag.setPosition(e.x, y - 2);
-      }
     }
     const dr = this.me?.drone;
     if (dr && dr.hp > 0 && dr.maxHp > 0) {
@@ -1296,16 +1274,6 @@ export default class RaidScene extends Phaser.Scene {
       g.fillRect(x - 1, y - 1, w + 2, 3);
       g.fillStyle(0x6be0a0, 1);
       g.fillRect(x, y, Math.max(0, w * (dr.hp / dr.maxHp)), 1);
-      const defN = entityDefNumber(dr);
-      if (defN > 0) {
-        const tag = this.overheadDefTag(tagI++);
-        tag.setVisible(true);
-        tag.setText(`DEF ${Math.round(defN)}`);
-        tag.setPosition(dr.x, y - 1);
-      }
-    }
-    if (this._defTags) {
-      for (let i = tagI; i < this._defTags.length; i++) this._defTags[i].setVisible(false);
     }
     this.drawReloadRing(g);
   }

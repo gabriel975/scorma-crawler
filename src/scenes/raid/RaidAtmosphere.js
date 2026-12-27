@@ -15,6 +15,7 @@ import {
   MAX_GLOW_SPRITES,
 } from './constants.js';
 import { ParticleBudget, allocateGlowSlots } from './visualBudgets.js';
+import { isLiveGameObject } from '../../systems/animJuice.js';
 
 export { ParticleBudget, allocateGlowSlots } from './visualBudgets.js';
 
@@ -77,9 +78,18 @@ export class RaidAtmosphere {
   spawnParticle(scatter = false) {
     if (this.destroyed || !this.budget.trySpawn()) return null;
     const scene = this.scene;
+    if (!scene?.sys) return null;
     const cam = scene.cameras.main;
     const view = cam.worldView;
-    let img = this.pool.pop();
+    // Discard Images destroyed when a prior raid scene stopped.
+    let img = null;
+    while (this.pool.length) {
+      const cand = this.pool.pop();
+      if (isLiveGameObject(cand)) {
+        img = cand;
+        break;
+      }
+    }
     if (!img) {
       img = scene.add.image(0, 0, 'px').setDepth(DEPTH_AMBIENT_PARTICLES);
     } else {
@@ -186,7 +196,7 @@ export function buildGlowSprites(scene, sources, max = MAX_GLOW_SPRITES) {
     const img = scene.add.image(s.x, s.y, 'glow_soft')
       .setDepth(DEPTH_GLOW)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.45)
+      .setAlpha(0.12)
       .setScale(s.scale ?? 1);
     if (s.color != null) img.setTint(s.color);
     sprites.push(img);
@@ -204,7 +214,7 @@ export function updateGlowSprites(sprites, time) {
   for (let i = 0; i < sprites.length; i++) {
     const s = sprites[i];
     if (!s?.active) continue;
-    const pulse = 0.38 + 0.12 * Math.sin(time * 4.2 + i * 1.7) + 0.05 * Math.sin(time * 9.1 + i);
+    const pulse = 0.10 + 0.04 * Math.sin(time * 4.2 + i * 1.7) + 0.02 * Math.sin(time * 9.1 + i);
     s.setAlpha(pulse);
   }
 }
