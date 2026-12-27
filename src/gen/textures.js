@@ -651,8 +651,24 @@ export function bakeAllTextures(scene) {
   bakeSheet(scene, 'portal', S.PORTAL_FRAMES, 24, 24);
   bakeSheet(scene, 'cont_glint', S.CONT_GLINT, 16, 16);
 
-  // Held weapons
-  for (const [k, rows] of Object.entries(S.HELD)) bakeSprite(scene, `held_${k}`, rows);
+  // Held weapons — always bake on a fixed 16×16 art canvas.
+  // Pixel HELD rows are often 8×4 / 12×5 stubs; vector drawers (drawGun /
+  // drawMagicHeld) assume a 16×16 space. Baking to the stub size clipped the
+  // gun to a thin accent bar that floated far from the hand.
+  for (const k of Object.keys(S.HELD)) {
+    const key = `held_${k}`;
+    if (scene.textures.exists(key)) {
+      try { scene.textures.remove(key); } catch (_) { /* ignore */ }
+    }
+    const tex = scene.textures.createCanvas(key, 16 * ART_SCALE, 16 * ART_SCALE);
+    if (!drawTextureKey(tex.getContext(), key, { w: 16, h: 16 })) {
+      const msg = `[textures] missing VECTOR_DRAWER for "${key}"`;
+      console.error(msg);
+      if (DEBUG) throw new Error(msg);
+    }
+    tex.refresh();
+    registerArtTexture(key);
+  }
   for (const [k, rows] of Object.entries(S.ICONS)) bakeSprite(scene, `icon_${k}`, rows);
 
   // Icons as a sheet for in-world pickups

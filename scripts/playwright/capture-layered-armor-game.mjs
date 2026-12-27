@@ -207,9 +207,9 @@ async function main() {
           aura: 'aura_none',
           weaponSkin: 'weaponSkin_gold',
         });
-        me.avatar.held?.setVisible?.(false);
+        // Keep held weapon visible so grip seating can be inspected with the hat.
         // Force one visual tick so hat offsetY is applied before we measure.
-        me.avatar.setVisual(me.x, me.y, Math.PI / 2, false, null, false, false);
+        me.avatar.setVisual(me.x, me.y, Math.PI / 2, false, 'held_pistol', false, false);
         const hat = me.avatar.hat;
         const body = me.avatar.body;
         raid.cameras?.main?.setZoom?.(5.5);
@@ -268,6 +268,91 @@ async function main() {
 
     await captureHat('hat_archon_crown', 'archon');
     await captureHat('hat_scout', 'scout');
+
+    // Weapon grip seating — armored + armorless, all facings (held visible).
+    async function captureWeaponGrip(tag, clearArmor) {
+      await page.evaluate((strip) => {
+        const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+        const me = raid?.me;
+        if (!me?.avatar) return;
+        if (strip && me.inv?.eq) {
+          me.inv.eq.helmet = null;
+          me.inv.eq.vest = null;
+          me.inv.eq.boots = null;
+        }
+        me.cosmetics = {
+          outfit: 'outfit_none', hat: 'hat_none', aura: 'aura_none', weaponSkin: 'weaponSkin_none',
+        };
+        me.avatar.applyCosmetics(me.cosmetics);
+        me.avatar.applyEquipment?.(me.inv?.eq, me.cosmetics);
+        me.activeSlot = 'weapon1';
+        me.selectWeapon?.('weapon1');
+        // Lock aim + force held_pistol so mouse / melee swap cannot drift the shot.
+        me._lockAim = 0;
+        if (!raid._gripLockPatched) {
+          const origGather = raid.gatherInput.bind(raid);
+          raid.gatherInput = () => {
+            const input = origGather();
+            const ang = me._lockAim;
+            if (Number.isFinite(ang)) {
+              input.aimX = me.x + Math.cos(ang) * 160;
+              input.aimY = me.y + Math.sin(ang) * 160;
+            }
+            return input;
+          };
+          const av = me.avatar;
+          const origSV = av.setVisual.bind(av);
+          av.setVisual = (x, y, aim, moving, heldTex, downed, sprinting) => {
+            const a = Number.isFinite(me._lockAim) ? me._lockAim : aim;
+            av._aimSmooth = a;
+            return origSV(x, y, a, moving, 'held_pistol', downed, sprinting);
+          };
+          raid._gripLockPatched = true;
+        }
+        const cam = raid.cameras?.main;
+        if (cam) {
+          cam.stopFollow?.();
+          cam.setZoom(6);
+          cam.centerOn(me.x, me.y);
+          // Snap scroll immediately — centerOn alone can lag one frame.
+          cam.setScroll(me.x - cam.width / (2 * cam.zoom), me.y - cam.height / (2 * cam.zoom));
+        }
+      }, clearArmor);
+      const dirs = [
+        { aim: Math.PI / 2, name: 'down' },
+        { aim: Math.PI, name: 'side-left' },
+        { aim: 0, name: 'side-right' },
+        { aim: -Math.PI / 2, name: 'up' },
+      ];
+      for (const d of dirs) {
+        await page.evaluate((a) => {
+          const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+          const me = raid?.me;
+          if (!me) return;
+          me._lockAim = a;
+          me._facingTestAim = a;
+          me.aim = a;
+          me.avatar._aimSmooth = a;
+          raid.cameras?.main?.centerOn?.(me.x, me.y);
+        }, d.aim);
+        await page.waitForTimeout(350);
+        const name = `raid-weapon-grip-${tag}-${d.name}.png`;
+        await page.screenshot({ path: path.join(OPT, name) });
+        console.log('wrote', path.join(OPT, name));
+      }
+    }
+
+    await captureWeaponGrip('armored', false);
+    await captureWeaponGrip('armorless', true);
+
+    // Version badge proof from live raid HUD (must match latest commit, not 30f960c).
+    await page.evaluate(() => {
+      const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+      raid?.cameras?.main?.setZoom?.(1);
+    });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OPT, 'version-badge-raid.png') });
+    console.log('wrote', path.join(OPT, 'version-badge-raid.png'));
   }
 
   await browser.close();

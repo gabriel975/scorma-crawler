@@ -444,20 +444,23 @@ export function drawDreadKnightBase(ctx, box) {
 export function drawTombLichArmor(ctx, box) {
   const { cx, cy, s, bob } = box;
   const y = cy + bob * s;
-  fillGrad(ctx, cx - 5 * s, y - 12 * s, cx + 5 * s, y - 7 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
+  // Skull center at y-6.2s. Band bottom overlaps the brow so no dark seam.
+  fillGrad(ctx, cx - 5 * s, y - 9.2 * s, cx + 5 * s, y - 4.5 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
   poly(ctx, [
-    [cx - 4.8 * s, y - 8.5 * s],
-    [cx - 3.5 * s, y - 11.5 * s],
-    [cx - 2.0 * s, y - 9.5 * s],
-    [cx - 0.8 * s, y - 12.5 * s],
-    [cx, y - 10 * s],
-    [cx + 0.8 * s, y - 12.5 * s],
-    [cx + 2.0 * s, y - 9.5 * s],
-    [cx + 3.5 * s, y - 11.5 * s],
-    [cx + 4.8 * s, y - 8.5 * s],
-    [cx + 3.5 * s, y - 7.8 * s],
-    [cx - 3.5 * s, y - 7.8 * s],
+    [cx - 4.3 * s, y - 5.35 * s],
+    [cx - 3.25 * s, y - 7.7 * s],
+    [cx - 1.85 * s, y - 6.1 * s],
+    [cx - 0.7 * s, y - 8.5 * s],
+    [cx, y - 6.5 * s],
+    [cx + 0.7 * s, y - 8.5 * s],
+    [cx + 1.85 * s, y - 6.1 * s],
+    [cx + 3.25 * s, y - 7.7 * s],
+    [cx + 4.3 * s, y - 5.35 * s],
+    [cx + 3.1 * s, y - 4.85 * s],
+    [cx - 3.1 * s, y - 4.85 * s],
   ], ctx.fillStyle, INK_WIDTH);
+  // Brow clasp — fills any remaining hairline gap between band and skull.
+  fillRound(ctx, cx - 2.6 * s, y - 5.5 * s, 5.2 * s, 1.3 * s, 0.35 * s, GOTHIC.brassDark, 0);
 }
 
 /** Robes + skeletal head/hands + staff for Tomb Lich. */
@@ -490,15 +493,32 @@ export function drawTombLichBase(ctx, box) {
     [cx + 4.5 * s, y - 3.5 * s],
   ], '#3a2048', INK_WIDTH);
   skullHead(ctx, cx, y - 6.2 * s, s * 1.15, { iris: '#6a3a8a', skin: GOTHIC.bone, dark: GOTHIC.boneDark });
+
+  // Arms as one continuous sleeve→wrist→hand shape (no air gap at the cuff).
   for (const side of [-1, 1]) {
-    fillRound(ctx, cx + side * 5.5 * s - 0.6 * s, y + 1.5 * s, 1.2 * s, 2.5 * s, 0.3 * s, GOTHIC.bone, DETAIL_WIDTH);
+    const sx = cx + side * 3.4 * s;
+    const sy = y - 0.2 * s;
+    const hx = cx + side * 5.4 * s;
+    const hy = y + 4.0 * s;
+    // Full purple sleeve from robe into the hand (hand drawn on top after).
+    poly(ctx, [
+      [sx - side * 0.3 * s, sy - 1.0 * s],
+      [sx + side * 1.9 * s, sy + 0.3 * s],
+      [hx + side * 1.0 * s, hy - 0.8 * s],
+      [hx - side * 0.2 * s, hy + 1.6 * s],
+      [sx - side * 0.1 * s, sy + 2.2 * s],
+    ], '#3a2048', INK_WIDTH);
+    hatchGrain(ctx, Math.min(sx, hx) - s, sy - s, 4.5 * s, 6 * s, 0.08, 3);
+    // Bone hand overlapping the sleeve tip (starts inside the cloth).
+    fillRound(ctx, hx - 0.85 * s, hy - 1.2 * s, 1.7 * s, 3.4 * s, 0.35 * s, GOTHIC.bone, DETAIL_WIDTH);
     for (let f = 0; f < 3; f++) {
       detailLine(ctx,
-        cx + side * 5.5 * s + (f - 1) * 0.35 * s, y + 3.8 * s,
-        cx + side * 5.5 * s + (f - 1) * 0.55 * s, y + 5.2 * s,
-        GOTHIC.bone, DETAIL_WIDTH * 0.8);
+        hx + (f - 1) * 0.45 * s, hy + 1.8 * s,
+        hx + (f - 1) * 0.6 * s, hy + 3.3 * s,
+        GOTHIC.bone, DETAIL_WIDTH * 0.85);
     }
   }
+
   fillRound(ctx, cx + 6.5 * s, y - 10 * s, 0.9 * s, 16 * s, 0.25 * s, GOTHIC.boneDark, INK_WIDTH);
   for (let i = 0; i < 5; i++) {
     detailLine(ctx, cx + 6.1 * s, y - 8 * s + i * 2.5 * s, cx + 7.6 * s, y - 7.2 * s + i * 2.5 * s, rgba('#6a3a8a', 0.75), DETAIL_WIDTH);

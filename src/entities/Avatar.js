@@ -48,6 +48,7 @@ export class Avatar {
     applyArtScale(this.body);
     this.body.setDepth(10);
 
+    // Origin (0.2, 0.5) = grip point in the 16×16 held bake (see drawGun / drawMagicHeld).
     this.held = scene.add.image(x, y, 'held_melee').setOrigin(0.2, 0.5).setDepth(11);
     applyArtScale(this.held);
 
@@ -294,9 +295,13 @@ export class Avatar {
       this.held.setFlipY(cx < 0);
       const k = this.kick;
       const weaponBob = Math.sin(this._breath * 1.5) * 0.4;
+      // Sprites are armless: seat the grip at the torso so the gun emerges from
+      // the body (reads as held). Tiny radial nudge + almost no vertical travel
+      // keeps up-aim at chest height instead of above the helmet.
+      const reach = 0.55 - k * 0.35;
       this.held.setPosition(
-        x + Math.cos(a) * (5 - k),
-        y + 3 + Math.sin(a) * (5 - k) + bob * 0.3 + weaponBob,
+        x + Math.cos(a) * reach,
+        y + 0.7 + Math.sin(a) * reach * 0.12 + bob * 0.15 + weaponBob * 0.25,
       );
       this.held.setScale(WORLD_ART_SCALE);
     }
