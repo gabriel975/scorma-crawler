@@ -1,19 +1,23 @@
 # Scorma Crawler
 
-Top-down dark-gothic painted extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
+Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.4.0`
+**Version:** `3.5.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.5.0
+
+**Original pixel art restored:** v3.0.0 sprites for items, weapons, characters, enemies, and bosses; layered armor redrawn in the same palette; world tiles/props/lighting kept pixel-art with extra detail; nearest-neighbor rendering; distinct Aethelgard boss art. Gameplay, saves, hitboxes, and co-op sync unchanged. Integrates the v3.4.1 frameless lobby.
+
+### v3.4.1
+
+**Lobby:** player figures sit directly on the lobby background with no frame, panel, light bar, or pedestal.
 
 ### v3.4.0
 
 **Layered armor:** armorless player base in simple clothes; each of the 17 sets draws as separate helmet / vest / boots overlays (damaged art at 0 durability); cosmetic hats replace helmets; outfits tint clothes only; armored enemies (Dread Knight, Bone Archer, Cultists, Tomb Lich) split into base + fixed armor layers; lobby and co-op sync each member’s own look. Hitboxes and stats unchanged.
-
-### v3.3.0
-
-**Dark Gothic / Painted art overhaul** (Darkest Dungeon / Diablo aesthetic): hooded gothic explorer with spiked pauldrons and tattered cloak, full dark-gothic redraws for all 21 enemies and bosses with natural eye proportions, distinct painted item/weapon/gem icons, weathered stone biome tiles, and torchlit obsidian-and-gold lobby/stash UI.
 
 ### Phase 5 / v3.2.0
 

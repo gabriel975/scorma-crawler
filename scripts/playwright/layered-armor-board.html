@@ -12,28 +12,25 @@
   <div id="status">drawing…</div>
   <script type="module">
     import { ART_SCALE } from '../../src/config.js';
-    import { ARMOR_SET_IDS, drawArmorBoots, drawArmorVest, drawArmorHelmet } from '../../src/gen/vector/armorLayers.js';
-    import { drawPlayer, drawPlayerDowned, drawCosmeticHat } from '../../src/gen/vector/characters.js';
+    import { ARMOR_SET_IDS, drawArmorBoots, drawArmorVest, drawArmorHelmet, drawDreadKnightArmor } from '../../src/gen/pixel/armorLayers.js';
+    import { drawPlayer, drawPlayerDowned, drawCosmeticHat } from '../../src/gen/pixel/player.js';
     import { drawLookFrame } from '../../src/gen/playerLook.js';
-    import {
-      ENEMY_DRAWERS,
-      drawDreadKnightBase,
-      drawDreadKnightArmor,
-    } from '../../src/gen/vector/enemies.js';
-    import { metaBox } from '../../src/gen/vector/common.js';
+    import { paint, normalizeRows } from '../../src/gen/pixel/paint.js';
+    import * as S from '../../src/gen/sprites.js';
 
     const cell = 16 * ART_SCALE;
-    const S = 3;
+    const Sx = 3;
     const status = document.getElementById('status');
 
-    function sheet(cols, rows, paint) {
+    function sheet(cols, rows, paintFn) {
       const c = document.createElement('canvas');
-      c.width = cols * cell * S;
-      c.height = rows * cell * S;
+      c.width = cols * cell * Sx;
+      c.height = rows * cell * Sx;
       const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#141018';
       ctx.fillRect(0, 0, c.width, c.height);
-      paint(ctx);
+      paintFn(ctx);
       return c.toDataURL('image/png');
     }
 
@@ -45,32 +42,33 @@
       const poses = [['down', 0], ['side', 0], ['up', 0], ['down', 1], ['downed', 0]];
       const labelH = 18;
       const c = document.createElement('canvas');
-      c.width = 5 * cell * S;
-      c.height = cell * S + labelH;
+      c.width = 5 * cell * Sx;
+      c.height = cell * Sx + labelH;
       const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#141018';
       ctx.fillRect(0, 0, c.width, c.height);
       poses.forEach(([p, f], i) => {
         ctx.save();
-        ctx.translate(i * cell * S, 0);
-        ctx.scale(S, S);
+        ctx.translate(i * cell * Sx, 0);
+        ctx.scale(Sx, Sx);
         if (p === 'downed') drawPlayerDowned(ctx);
         else drawPlayer(ctx, p, f);
         ctx.restore();
-        ctx.fillStyle = '#c9a04a';
+        ctx.fillStyle = '#ffd35a';
         ctx.font = '12px monospace';
-        ctx.fillText(labels[i], i * cell * S + 8, cell * S + 14);
+        ctx.fillText(labels[i], i * cell * Sx + 8, cell * Sx + 14);
       });
       return c.toDataURL('image/png');
     })();
 
     shots['all-17-armor-sets'] = sheet(6, 3, (ctx) => {
       ARMOR_SET_IDS.forEach((setId, i) => {
-        const x = (i % 6) * cell * S;
-        const y = Math.floor(i / 6) * cell * S;
+        const x = (i % 6) * cell * Sx;
+        const y = Math.floor(i / 6) * cell * Sx;
         ctx.save();
         ctx.translate(x, y);
-        ctx.scale(S, S);
+        ctx.scale(Sx, Sx);
         drawLookFrame(ctx, {
           helmetSet: setId, vestSet: setId, bootsSet: setId,
           helmetDmg: false, vestDmg: false, bootsDmg: false,
@@ -89,8 +87,8 @@
       ];
       looks.forEach((L, i) => {
         ctx.save();
-        ctx.translate(i * cell * S, 0);
-        ctx.scale(S, S);
+        ctx.translate(i * cell * Sx, 0);
+        ctx.scale(Sx, Sx);
         drawLookFrame(ctx, {
           ...L, outfit: 'outfit_none', hat: 'hat_none', hideHelmet: false,
         }, 'down', 0);
@@ -107,8 +105,8 @@
       ];
       looks.forEach(({ L, hat }, i) => {
         ctx.save();
-        ctx.translate(i * cell * S, 0);
-        ctx.scale(S, S);
+        ctx.translate(i * cell * Sx, 0);
+        ctx.scale(Sx, Sx);
         const look = { helmetDmg: false, vestDmg: false, bootsDmg: false, hat: hat || 'hat_none', ...L };
         drawLookFrame(ctx, look, 'down', 0);
         if (hat) {
@@ -116,7 +114,6 @@
           const isCrown = hat.includes('archon');
           const boxW = 16 * s;
           const boxH = isCrown ? 11 * s : 7 * s;
-          // Seat band into mid-skull so sheet composites show no float.
           const headTopY = (8.2 - 3.55 + 0.85) * s;
           drawCosmeticHat(ctx, hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
         }
@@ -147,77 +144,173 @@
       ];
       steps.forEach((fn, i) => {
         ctx.save();
-        ctx.translate(i * cell * S, 0);
-        ctx.scale(S, S);
+        ctx.translate(i * cell * Sx, 0);
+        ctx.scale(Sx, Sx);
         fn(ctx);
         ctx.restore();
       });
     });
 
     {
-      const keys = [
-        ['e_dread_knight', 20],
-        ['e_skeleton_archer', 16],
-        ['e_cult_gunner', 16],
-        ['e_cult_caster', 16],
-        ['e_tomb_lich', 32],
+      const enemies = [
+        ['dread', S.eliteSprites?.dread_knight || null, 20],
+        ['archer', S.SKELETON, 16],
+        ['gunner', S.CULT_GUNNER, 16],
+        ['caster', S.CULT_CASTER, 16],
+        ['lich', S.TOMB_LICH, 32],
       ];
-      const max = 32 * ART_SCALE * S;
+      // elite dread is inline in textures — use a hand copy matching textures.js
+      const dread = [
+        '...00..........00...',
+        '..0ww0.000000.0ww0..',
+        '...0w00vvvvvv00w0...',
+        '....00vv1111vv00....',
+        '....0vv1zzzz1vv0....',
+        '....0vv1z00z1vv0....',
+        '.....0vvvvvvvv0.....',
+        '..0000vvv00vvv0000..',
+        '.0vvv0vvoooovv0vvv0.',
+        '.0vuv0vvopppvv0vuv0.',
+        '.0vvv0vvoooovv0vvv0.',
+        '.0w0v0vvvvvvvv0v0w0.',
+        '.0w0..0vvvvvv0..00..',
+        '.0w0..0vv00vv0......',
+        '.0w0..0vv0.0vv0.....',
+        '.0w0..0uu0.0uu0.....',
+        '.00...0vv0.0vv0.....',
+        '......0000.0000.....',
+        '....................',
+        '....................',
+      ];
+      enemies[0][1] = dread;
+      const max = 32 * ART_SCALE * Sx;
       const c = document.createElement('canvas');
-      c.width = keys.length * max;
+      c.width = enemies.length * max;
       c.height = max;
       const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#0c0a10';
       ctx.fillRect(0, 0, c.width, c.height);
-      keys.forEach(([key, size], i) => {
+      enemies.forEach(([, rows, size], i) => {
+        const n = normalizeRows(rows);
         ctx.save();
-        ctx.translate(i * max + (max - size * ART_SCALE * S) / 2, (max - size * ART_SCALE * S) / 2);
-        ctx.scale(S, S);
-        ENEMY_DRAWERS[key](ctx, { w: size, h: size, frame: 0 });
+        ctx.translate(i * max + (max - n[0].length * ART_SCALE * Sx) / 2, (max - n.length * ART_SCALE * Sx) / 2);
+        ctx.scale(Sx, Sx);
+        paint(ctx, n, 0, 0, ART_SCALE);
         ctx.restore();
+        void size;
       });
       shots['armored-enemies'] = c.toDataURL('image/png');
     }
 
     {
-      // Solo Tomb Lich close-up for crown / sleeve QA.
       const size = 32;
-      const px = size * ART_SCALE * S;
+      const px = size * ART_SCALE * Sx;
       const c = document.createElement('canvas');
       c.width = px;
       c.height = px;
       const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#0c0a10';
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.save();
-      ctx.scale(S, S);
-      ENEMY_DRAWERS.e_tomb_lich(ctx, { w: size, h: size, frame: 0 });
+      ctx.scale(Sx, Sx);
+      paint(ctx, normalizeRows(S.TOMB_LICH), 0, 0, ART_SCALE);
       ctx.restore();
       shots['tomb-lich-solo'] = c.toDataURL('image/png');
     }
 
     {
+      const dread = [
+        '...00..........00...',
+        '..0ww0.000000.0ww0..',
+        '...0w00vvvvvv00w0...',
+        '....00vv1111vv00....',
+        '....0vv1zzzz1vv0....',
+        '....0vv1z00z1vv0....',
+        '.....0vvvvvvvv0.....',
+        '..0000vvv00vvv0000..',
+        '.0vvv0vvoooovv0vvv0.',
+        '.0vuv0vvopppvv0vuv0.',
+        '.0vvv0vvoooovv0vvv0.',
+        '.0w0v0vvvvvvvv0v0w0.',
+        '.0w0..0vvvvvv0..00..',
+        '.0w0..0vv00vv0......',
+        '.0w0..0vv0.0vv0.....',
+        '.0w0..0uu0.0uu0.....',
+        '.00...0vv0.0vv0.....',
+        '......0000.0000.....',
+        '....................',
+        '....................',
+      ];
       const size = 20;
-      const px = size * ART_SCALE * S;
+      const px = size * ART_SCALE * Sx;
       const c = document.createElement('canvas');
       c.width = px * 3;
       c.height = px;
       const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#0c0a10';
       ctx.fillRect(0, 0, c.width, c.height);
-      const box = metaBox({ w: size, h: size, frame: 0 }, size, size);
       [
-        (cx) => drawDreadKnightBase(cx, box),
-        (cx) => drawDreadKnightArmor(cx, box),
-        (cx) => ENEMY_DRAWERS.e_dread_knight(cx, { w: size, h: size, frame: 0 }),
+        (cx) => paint(cx, normalizeRows(dread), 0, 0, ART_SCALE),
+        (cx) => drawDreadKnightArmor(cx, 0, 0),
+        (cx) => {
+          paint(cx, normalizeRows(dread), 0, 0, ART_SCALE);
+          drawDreadKnightArmor(cx, 0, 0);
+        },
       ].forEach((fn, i) => {
         ctx.save();
         ctx.translate(i * px, 0);
-        ctx.scale(S, S);
+        ctx.scale(Sx, Sx);
         fn(ctx);
         ctx.restore();
       });
       shots['dread-knight-layers'] = c.toDataURL('image/png');
+    }
+
+    // Icons sheet sample
+    {
+      const keys = Object.keys(S.ICONS).slice(0, 48);
+      const cols = 12;
+      const rows = Math.ceil(keys.length / cols);
+      const iw = 12 * ART_SCALE * 2;
+      const c = document.createElement('canvas');
+      c.width = cols * iw;
+      c.height = rows * iw;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#141018';
+      ctx.fillRect(0, 0, c.width, c.height);
+      keys.forEach((k, i) => {
+        const x = (i % cols) * iw;
+        const y = Math.floor(i / cols) * iw;
+        // 12×12 icons at 2× for a readable sheet (24×24 cells)
+        paint(ctx, normalizeRows(S.ICONS[k], 12, 12), x, y, 2);
+      });
+      shots['inventory-icons-sample'] = c.toDataURL('image/png');
+    }
+
+    // Aethelgard vs Colossus
+    {
+      const n1 = normalizeRows(S.DRILL_COLOSSUS);
+      const n2 = normalizeRows(S.AETHELGARD);
+      const w = n1[0].length * ART_SCALE;
+      const h = n1.length * ART_SCALE;
+      const c = document.createElement('canvas');
+      c.width = w * 2 + 16;
+      c.height = h + 24;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#0c0a10';
+      ctx.fillRect(0, 0, c.width, c.height);
+      paint(ctx, n1, 0, 0, ART_SCALE);
+      paint(ctx, n2, w + 16, 0, ART_SCALE);
+      ctx.fillStyle = '#ffd35a';
+      ctx.font = '14px monospace';
+      ctx.fillText('Drill Colossus', 8, h + 16);
+      ctx.fillText('Aethelgard', w + 24, h + 16);
+      shots['aethelgard-vs-colossus'] = c.toDataURL('image/png');
     }
 
     window.__shots = shots;

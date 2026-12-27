@@ -13,8 +13,8 @@ import {
   drawArmorVest,
   drawArmorHelmet,
   drawArmorPiece,
-} from '../src/gen/vector/armorLayers.js';
-import { drawPlayer, drawPlayerDowned, clothesForOutfit } from '../src/gen/vector/characters.js';
+} from '../src/gen/pixel/armorLayers.js';
+import { drawPlayer, drawPlayerDowned, clothesForOutfit } from '../src/gen/pixel/player.js';
 import {
   emptyLook,
   lookFromEquipment,

@@ -397,6 +397,127 @@ export const TOMB_LICH = (() => {
   return c.rows();
 })();
 
+// Aethelgard 44x44, faces right — DRILL_COLOSSUS footprint, shattered brass + astral core.
+function makeAethelgard(archon = false) {
+  const c = canvas(44, 44);
+  const cx = 16;
+  const cy = archon ? 21 : 22;
+
+  // Fractured astrolabe rails (track slots): brass with void gaps.
+  c.box(4, 2, 30, 7, '0');
+  c.rect(5, 3, 28, 5, 't');
+  for (let x = 6; x < 32; x += 3) {
+    const gap = (x + (archon ? 2 : 0)) % 9 === 0;
+    c.rect(x, 4, gap ? 2 : 1, 3, gap ? 'o' : (archon && x % 6 === 0 ? 'p' : 'm'));
+  }
+  c.box(4, 35, 30, 7, '0');
+  c.rect(5, 36, 28, 5, 't');
+  for (let x = 7; x < 33; x += 3) c.rect(x, 37, 1, 3, x % 6 === 0 ? 'c' : 't');
+
+  // Brass hull (steel hull footprint).
+  c.box(2, 8, 32, 28, '0');
+  c.rect(3, 9, 30, 26, 't');
+  c.rect(3, 9, 30, 1, archon ? 'p' : 'm');
+  c.rect(3, 9, 1, 26, 'c');
+
+  // Cracked chest plate (reactor well).
+  c.box(8, 13, 16, 17, '0');
+  c.rect(9, 14, 14, 15, archon ? 'c' : 'm');
+  c.rect(10, 15, 12, 13, 'c');
+  for (let y = 16; y < 29; y += 4) {
+    c.rect(10, y, 12, 1, '0');
+    c.set(13, y, 'o');
+    c.set(14, y, archon ? 'p' : 'f');
+  }
+  c.rect(11, 19, 1, 7, '0');
+  c.set(11, 22, 'p');
+  c.rect(20, 18, 1, 9, '0');
+  c.set(20, 23, 'o');
+
+  // Radial brass spokes into the hull.
+  for (let i = 0; i < 8; i++) {
+    const a = 0.35 + (i / 8) * Math.PI * 1.35;
+    for (let d = 6; d < 13; d++) {
+      const x = Math.round(cx + Math.cos(a) * d);
+      const y = Math.round(cy + Math.sin(a) * d);
+      c.set(x, y, d % 4 === 0 ? '0' : i % 2 ? 't' : 'm');
+    }
+  }
+
+  // Broken astrolabe rings (left / upper arcs).
+  for (const pair of archon
+    ? [[11, 'p'], [9, 'o'], [7, 'm']]
+    : [[11, 'm'], [9, 'c'], [7, 't']]) {
+    const r = /** @type {number} */ (pair[0]);
+    const ch = /** @type {string} */ (pair[1]);
+    for (let a = 0; a < 14; a++) {
+      const ang = Math.PI * 0.62 + (a / 14) * Math.PI * 1.05;
+      const x = Math.round(cx + Math.cos(ang) * r);
+      const y = Math.round(cy + Math.sin(ang) * r);
+      c.set(x, y, ch);
+      if (a % 3 === 0) c.set(x + 1, y, '0');
+    }
+  }
+
+  // Astral / void core (o / p / f).
+  c.disc(cx, cy, 6, '0');
+  c.disc(cx, cy, 5, 'o');
+  c.disc(cx, cy, 4, 'p');
+  c.disc(cx, cy - 1, 2, 'f');
+  c.disc(cx - 1, cy - 2, 1, archon ? 'p' : '5');
+
+  // Brass mask + hood; Archon variant is taller with violet trim.
+  const hoodY = archon ? 7 : 9;
+  const hoodH = archon ? 8 : 5;
+  if (archon) {
+    c.box(12, 4, 8, 4, '0');
+    c.rect(13, 5, 6, 2, 'p');
+    c.rect(15, 3, 2, 3, 'm');
+  }
+  c.box(9, hoodY, 14, hoodH, '0');
+  c.rect(10, hoodY + 1, 12, hoodH - 2, 'm');
+  c.rect(11, hoodY + 2, 10, hoodH - 4, 't');
+  c.rect(12, hoodY + 3, 2, 2, 'f');
+  c.rect(17, hoodY + 3, 2, 2, 'f');
+  c.rect(13, hoodY + hoodH - 2, 6, 1, '0');
+
+  // Void lance (drill arm position).
+  c.box(31, 14, 7, 16, '0');
+  c.rect(32, 15, 5, 14, 't');
+  for (let y = 16; y < 28; y += 3) {
+    c.set(33, y, 'o');
+    c.set(34, y, archon ? 'p' : 'c');
+  }
+  c.box(36, 16, 4, 12, '0');
+  c.rect(37, 17, 2, 10, 'o');
+  c.rect(37, 18, 2, 8, 'p');
+  for (let x = 38; x < 44; x++) {
+    const h = Math.max(1, Math.round(11 - (x - 37) * 2.4));
+    const y = cy - Math.floor(h / 2);
+    c.rect(x, y, 1, h, x % 2 ? 'f' : 'p');
+    c.set(x, y, '0');
+    c.set(x, y + h - 1, '0');
+  }
+
+  // Corner brass pylons (exhaust stacks) — cracked, venting void.
+  c.box(5, 10, 4, 4, 'm');
+  c.box(5, 30, 4, 4, 'c');
+  c.rect(6, 11, 2, 1, '0');
+  c.rect(6, 31, 2, 1, '0');
+  c.set(7, 12, archon ? 'p' : 'o');
+  c.set(7, 32, 'f');
+
+  // Side void vents (steel vent slots).
+  for (let y = 12; y < 32; y += 4) c.rect(27, y, 4, 2, archon ? 'p' : 'o');
+
+  return c.rows();
+}
+
+export const AETHELGARD = makeAethelgard(false);
+
+// Observatory Archon — colder violet rings, taller hood, brighter core fringe.
+export const OBSERVATORY_ARCHON = makeAethelgard(true);
+
 // ---------- Projectiles ----------
 export const BULLET = ['.mm.', 'mnnm', '.mm.'];
 export const PELLET = ['mm', 'mm'];
