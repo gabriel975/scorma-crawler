@@ -527,12 +527,16 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 
 /* ---------- HUD ---------- */
 /* Raid co-op overhead names — DOM overlay at CSS resolution (not pixelated canvas). */
+/* Above Phaser canvas, below #ui HUD (sibling under #game). */
 .raid-name-overlay {
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
   pointer-events: none !important;
-  z-index: 9;
-  overflow: hidden;
+  z-index: 4;
+  overflow: visible;
 }
 .raid-name-tag {
   position: absolute;

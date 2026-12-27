@@ -271,6 +271,71 @@ async function main() {
         if (!pass) report.errors.push(`squad ${spec.name}@${gfx}@${vp.w}: expected ${spec.squadExpect}, got "${text}"`);
       }
 
+      const namePos = await page.evaluate(async ({ mates }) => {
+        const { worldToViewport, RAID_NAME_OFFSET_BASE } = await import(
+          '/scorma-crawler/src/ui/raidNameLabel.js'
+        );
+        const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+        if (!raid) return { ok: false, reason: 'no raid' };
+        raid.raidNameOverlay?.syncFrame?.();
+        const canvas = raid.game?.canvas;
+        const canvasRect = canvas?.getBoundingClientRect?.();
+        const rows = [];
+        for (const spec of mates) {
+          if (spec.id === 'mate-dead') continue;
+          const rp = raid.remote.get(spec.id);
+          if (!rp) {
+            rows.push({ name: spec.name, ok: false, reason: 'missing remote' });
+            continue;
+          }
+          const lift = rp.avatar?.overheadLabelLift?.() || 0;
+          const anchorY = rp.y - (RAID_NAME_OFFSET_BASE + lift);
+          const vp = worldToViewport(raid, rp.x, anchorY);
+          const tag = [...document.querySelectorAll('.raid-name-tag')].find((el) => {
+            const t = el.querySelector('.raid-name-text')?.textContent || '';
+            return t === spec.name;
+          });
+          const style = tag ? getComputedStyle(tag) : null;
+          const rect = tag?.getBoundingClientRect?.();
+          const visible = !!(tag
+            && tag.style.display !== 'none'
+            && style?.visibility !== 'hidden'
+            && style?.opacity !== '0'
+            && rect && rect.width > 2
+            && rect.height > 2);
+          const expectX = (canvasRect?.left ?? 0) + vp.x;
+          const expectY = (canvasRect?.top ?? 0) + vp.y;
+          const dist = visible
+            ? Math.hypot((rect.left + rect.right) / 2 - expectX, rect.bottom - expectY)
+            : 999;
+          rows.push({
+            name: spec.name,
+            ok: visible && vp.inView && dist < 36,
+            visible,
+            inView: vp.inView,
+            dist: Math.round(dist),
+            text: tag?.querySelector('.raid-name-text')?.textContent || '',
+          });
+        }
+        return { ok: rows.every((r) => r.ok), rows };
+      }, { mates: MATES });
+      for (const row of namePos.rows || []) {
+        report.checks.push({
+          mate: `overhead:${row.name}`,
+          text: `${row.text || row.reason || ''} dist=${row.dist}`,
+          pass: !!row.ok,
+          vp: `${gfx}-${vp.w}x${vp.h}`,
+        });
+        if (!row.ok) {
+          report.errors.push(
+            `overhead ${row.name}@${gfx} ${vp.w}x${vp.h}: visible=${row.visible} inView=${row.inView} dist=${row.dist}`,
+          );
+        }
+      }
+
+      const versionBadge = await page.evaluate(() => document.querySelector('.version-badge')?.textContent?.trim() || '');
+      report.versionBadge = report.versionBadge || versionBadge;
+
       await page.waitForTimeout(300);
       const shotName = `overhead-squad-${gfx}-${vp.w}x${vp.h}.png`;
       const shotPath = path.join(OPT, shotName);

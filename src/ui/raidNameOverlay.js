@@ -24,16 +24,21 @@ export class RaidNameOverlay {
     this.root = null;
     /** @type {Map<string, NameTagEntry>} */
     this.entries = new Map();
+    /** @type {Map<string, { text?: string, color?: string, worldX: number, worldY: number, visible: boolean }>} */
+    this._lastPatch = new Map();
   }
 
   mount() {
     if (!this.root) {
       this.root = h('div.raid-name-overlay');
     }
-    const layer = ui();
-    if (layer) {
-      layer.appendChild(this.root);
+    const gameLayer = document.getElementById('game');
+    if (gameLayer) {
+      gameLayer.appendChild(this.root);
+    } else {
+      ui()?.appendChild(this.root);
     }
+    this.syncCanvasLayout();
   }
 
   /**
@@ -60,16 +65,20 @@ export class RaidNameOverlay {
   update(id, patch) {
     const e = this.entries.get(id);
     if (!e) return;
-    if (patch.text != null) e.text.textContent = String(patch.text);
-    if (patch.color != null && patch.color !== e.color) {
-      e.color = patch.color;
-      e.dot.style.background = patch.color;
+    const prev = this._lastPatch.get(id) || {};
+    const merged = { ...prev, ...patch };
+    this._lastPatch.set(id, merged);
+    if (merged.text != null) e.text.textContent = String(merged.text);
+    if (merged.color != null && merged.color !== e.color) {
+      e.color = merged.color;
+      e.dot.style.background = merged.color;
+      e.text.style.color = merged.color;
     }
-    if (!patch.visible) {
+    if (!merged.visible) {
       e.root.style.display = 'none';
       return;
     }
-    const vp = worldToViewport(this.scene, patch.worldX, patch.worldY);
+    const vp = worldToViewport(this.scene, merged.worldX, merged.worldY);
     if (!vp.inView) {
       e.root.style.display = 'none';
       return;
@@ -79,12 +88,33 @@ export class RaidNameOverlay {
     e.root.style.top = `${vp.y}px`;
   }
 
+  /** Match overlay box to the letterboxed canvas; re-project tags after camera scroll. */
+  syncCanvasLayout() {
+    const game = this.scene?.game;
+    const canvas = game?.canvas;
+    const gameEl = document.getElementById('game');
+    if (!this.root || !canvas || !gameEl) return;
+    const g = gameEl.getBoundingClientRect();
+    const c = canvas.getBoundingClientRect();
+    this.root.style.left = `${c.left - g.left}px`;
+    this.root.style.top = `${c.top - g.top}px`;
+    this.root.style.width = `${c.width}px`;
+    this.root.style.height = `${c.height}px`;
+  }
+
+  syncFrame() {
+    this.syncCanvasLayout();
+    this._applyFontSize();
+    for (const [id, patch] of this._lastPatch) this.update(id, patch);
+  }
+
   /** @param {string} id */
   unregister(id) {
     const e = this.entries.get(id);
     if (!e) return;
     e.root.remove();
     this.entries.delete(id);
+    this._lastPatch.delete(id);
   }
 
   _applyFontSize() {
@@ -97,7 +127,7 @@ export class RaidNameOverlay {
 
   /** Recompute font size when backing/display size changes. */
   refreshLayout() {
-    this._applyFontSize();
+    this.syncFrame();
   }
 
   destroy() {

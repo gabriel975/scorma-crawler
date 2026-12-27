@@ -8,6 +8,7 @@ import {
   RAID_NAME_RENDER_MODE,
   PHASER_TEXTURE_FILTER_LINEAR,
   raidNameFontSizeCss,
+  cameraWorldViewOrigin,
   worldToViewport,
 } from '../src/ui/raidNameLabel.js';
 
@@ -16,16 +17,20 @@ assert.equal(PHASER_TEXTURE_FILTER_LINEAR, 0);
 assert.match(RAID_NAME_FONT_STACK, /system-ui/i);
 assert.ok(raidNameFontSizeCss(720) >= 10 && raidNameFontSizeCss(720) <= 14);
 
-const fakeMatrix = {
-  getX: (x, y) => x * 2 + y * 0,
-  getY: (x, y) => y * 2,
+const cam = {
+  zoom: 2,
+  width: 960,
+  height: 540,
+  scrollX: 0,
+  scrollY: 0,
+  shakeEffect: { isRunning: false },
 };
+const origin = cameraWorldViewOrigin(cam);
+assert.equal(origin.x, 240);
 const scene = {
-  cameras: { main: { matrix: fakeMatrix } },
+  cameras: { main: cam },
   game: {
-    canvas: {
-      getBoundingClientRect: () => ({ left: 100, top: 50, width: 960, height: 540 }),
-    },
+    canvas: {},
     scale: {
       width: 960,
       height: 540,
@@ -33,10 +38,11 @@ const scene = {
     },
   },
 };
-const vp = worldToViewport(scene, 50, 40);
+// world (280, 170) → canvas (80, 70) at zoom 2 with origin (240, 135)
+const vp = worldToViewport(scene, 280, 170);
 assert.ok(vp.inView);
-assert.equal(vp.x, 100 + (100 / 960) * 960);
-assert.equal(vp.y, 50 + (80 / 540) * 540);
+assert.equal(vp.x, 80);
+assert.equal(vp.y, 70);
 
 const off = worldToViewport(scene, -200, 40);
 assert.equal(off.inView, false);

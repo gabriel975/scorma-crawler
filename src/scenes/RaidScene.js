@@ -467,6 +467,7 @@ export default class RaidScene extends Phaser.Scene {
       this.updateSpecialRooms(dt);
       this.updatePickups(dt);
       this.updateCamera(dt);
+      this.raidNameOverlay?.syncFrame?.();
       this.updateVision();
       this.updateVisibility();
       this.drawBars();
@@ -501,6 +502,7 @@ export default class RaidScene extends Phaser.Scene {
     // Follow offset before vision paint: Camera#preRender (after this update) uses it
     // when finalizing scroll; darkness is drawn in that same preRender hook.
     this.updateCamera(dt);
+    this.raidNameOverlay?.syncFrame?.();
     this.updateVision();
     this.updateVisibility();
     this.drawBars();
