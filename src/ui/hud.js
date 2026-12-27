@@ -179,7 +179,7 @@ export class Hud {
     const s = p.stats;
     this.hpBar.set(p.hp / s.hp, `HP ${Math.ceil(p.hp)}/${s.hp}`);
     this.renderArmorHud(p);
-    this.stamBar.set(p.stamina / s.stamina, '');
+    this.stamBar.set(p.stamina / s.stamina, `STAM ${Math.floor(p.stamina)}`);
     this.manaBar.set(p.mana / s.mana, `MANA ${Math.floor(p.mana)}`);
     this.hurt.style.boxShadow = `inset 0 0 160px rgba(220,40,40,${Math.min(0.9, p.hurtFlash * 1.2 + (p.hp < s.hp * 0.3 ? 0.25 + Math.sin(raid.time_ * 6) * 0.1 : 0))})`;
     this.miasmaFx.style.background = p.inMiasma ? 'radial-gradient(ellipse at center, transparent 30%, rgba(120,60,180,0.55) 100%)' : 'none';

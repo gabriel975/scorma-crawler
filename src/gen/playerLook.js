@@ -1,13 +1,13 @@
 // @ts-check
 /**
- * Layered player look compositor.
+ * Layered player look compositor (pixel art).
  * Bake base + armor into one cached texture per look / direction / frame so
  * Avatar still draws a single body sprite (60 fps on school laptops).
  */
 import { ART_SCALE } from '../config.js';
 import { registerArtTexture } from './artScale.js';
-import { drawPlayer, drawPlayerDowned, clothesForOutfit, drawCosmeticHat } from './vector/characters.js';
-import { drawArmorBoots, drawArmorVest, drawArmorHelmet, drawArmorLayersDowned } from './vector/armorLayers.js';
+import { drawPlayer, drawPlayerDowned, clothesForOutfit, drawCosmeticHat } from './pixel/player.js';
+import { drawArmorBoots, drawArmorVest, drawArmorHelmet, drawArmorLayersDowned } from './pixel/armorLayers.js';
 import { pieceById, isArmorBroken } from '../data/armor.js';
 import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 
@@ -51,7 +51,6 @@ export function lookFromEquipment(eq, cosmetics) {
     if (!inst?.id) return { set: null, dmg: false };
     const def = pieceById(inst.id);
     if (!def) return { set: null, dmg: false };
-    // pieceById rows omit `type`; defense helpers expect type:'armor'.
     const armorDef = { ...def, type: 'armor' };
     return { set: def.set || null, dmg: isArmorBroken(inst, armorDef) };
   };
@@ -153,21 +152,19 @@ export function drawLookPortrait(ctx, size, look) {
   ctx.scale(scale, scale);
   drawLookFrame(ctx, look, 'down', 0);
   if (look?.hat && look.hat !== 'hat_none') {
-    // Band at bottom of hat bake; seat on skull TOP (not head center).
     const s = ART_SCALE;
     const isCrown = look.hat.includes('archon');
     const boxW = 16 * s;
-    const boxH = isCrown ? 11 * s : 7 * s;
-    // Band flush with texture bottom; seat into mid-skull.
-    const headTopY = (8.2 - 3.55 + 0.85) * s;
-    drawCosmeticHat(ctx, look.hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
+    const boxH = isCrown ? 10 * s : 6 * s;
+    // Crown band overlaps hair (rows 3–4); scout brim stays at the hairline.
+    const seatY = isCrown ? 5 * s : 3 * s;
+    drawCosmeticHat(ctx, look.hat, 0, seatY - boxH, boxW, boxH);
   }
   ctx.restore();
 }
 
 /**
  * Ensure Phaser textures exist for this look. Returns texture key prefix.
- * Keys: `${prefix}_down`, `_up`, `_side` (2-frame sheets), `${prefix}_downed`.
  * @param {any} scene
  * @param {PlayerLook} look
  * @returns {string} prefix
@@ -178,7 +175,6 @@ export function ensureLookTextures(scene, look) {
   if (existing) {
     existing.lastUsed = Date.now();
     const prefix = existing.keys[0]?.replace(/_down$/, '') || existing.keys[0];
-    // Verify textures still exist (scene may have been restarted)
     if (scene.textures?.exists?.(`${prefix}_down`)) return prefix;
     cache.delete(key);
   }
@@ -220,7 +216,6 @@ export function ensureLookTextures(scene, look) {
     registerArtTexture(texKey);
   }
 
-  // Walk anims
   for (const dir of ['down', 'up', 'side']) {
     const animKey = `${prefix}_${dir}_walk`;
     if (scene.anims?.exists?.(animKey)) scene.anims.remove(animKey);

@@ -130,8 +130,8 @@ async function main() {
     };
   });
   if (!cfg) throw new Error('__scorma.game missing — open with ?debug=1');
-  if (cfg.pixelArt === true) throw new Error('pixelArt must be false');
-  // Auto graphics: backing store is DPR-aware (capped ~1920×1080), never below performance 960×540.
+  if (cfg.pixelArt !== true) throw new Error('pixelArt must be true');
+  // Auto graphics: DPR-aware backing (capped ~1920×1080), never below performance 960×540.
   const minW = GAME_WIDTH * RENDER_SCALE;
   const minH = GAME_HEIGHT * RENDER_SCALE;
   if (!(cfg.width >= minW && cfg.height >= minH && cfg.width <= 1920 + 2 && cfg.height <= 1080 + 2)) {

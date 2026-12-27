@@ -292,7 +292,8 @@ export function syncRaidScreenSpace(game, renderScale) {
   const rs = renderScale
     || (game.scale?.width ? game.scale.width / GAME_WIDTH : PERF_RENDER_SCALE);
   cam.setZoom(rs);
-  cam.setRoundPixels(false);
+  // Nearest-neighbor pixel art: snap camera scroll to whole pixels.
+  cam.setRoundPixels(true);
   layoutScreenSpaceFog(raid, rs);
 }
 

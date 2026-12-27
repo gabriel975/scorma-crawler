@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { createCanvas } from './_canvasStub.mjs';
 import { ART_SCALE } from '../src/config.js';
 import * as S from '../src/gen/sprites.js';
-import { drawTextureKey } from '../src/gen/vectorArt.js';
+import { paint, normalizeRows } from '../src/gen/pixel/paint.js';
 import { playerSideNeedsFlipX } from '../src/entities/Avatar.js';
 
 assert.equal(ART_SCALE, 4);
@@ -48,44 +48,27 @@ assert.equal(playerSideNeedsFlipX(-1), false, 'aim left (cos<0) must NOT flipX')
   assert.ok(faceL > faceR, `PLAYER.side face pixels should lean left (L=${faceL} R=${faceR})`);
 }
 
-// --- Vector player_side iris (#7fd0ff) must lean LEFT ---
+// --- Baked player_side skin pixels lean LEFT ---
 {
   const w = 16 * ART_SCALE;
   const h = 16 * ART_SCALE;
   const c = createCanvas(w, h);
-  const ok = drawTextureKey(c.getContext('2d'), 'player_side', { w: 16, h: 16, frame: 0 });
-  assert.equal(ok, true, 'player_side drawer must succeed');
+  paint(c.getContext('2d'), normalizeRows(S.PLAYER.side), 0, 0, ART_SCALE);
   const data = c.getContext('2d').getImageData(0, 0, w, h).data;
   const mid = w / 2;
-  let cyanL = 0;
-  let cyanR = 0;
+  // Skin #f6b78d
+  let skinL = 0;
+  let skinR = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
-      const a = data[i + 3];
-      if (a < 40) continue;
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      // Iris / emissive cyan (~#7fd0ff): strong blue-green, not skin/jacket.
-      const isCyan = b > 180 && g > 140 && r < 160 && b >= g && g > r;
-      if (!isCyan) continue;
-      if (x < mid) cyanL += 1;
-      else cyanR += 1;
+      if (data[i + 3] < 200) continue;
+      if (Math.abs(data[i] - 0xf6) > 20 || Math.abs(data[i + 1] - 0xb7) > 20) continue;
+      if (x < mid) skinL += 1;
+      else skinR += 1;
     }
   }
-  assert.ok(
-    cyanL > cyanR,
-    `player_side eye/iris must face LEFT (cyanL=${cyanL} cyanR=${cyanR}). ` +
-      'Drawer was likely drawn facing right while Avatar expects left-facing art.',
-  );
-  assert.ok(cyanL + cyanR > 0, 'expected some cyan iris pixels on player_side');
+  assert.ok(skinL > skinR, `baked player_side skin should lean left (L=${skinL} R=${skinR})`);
 }
 
-// --- Source comment documents the convention ---
-{
-  const src = readFileSync(new URL('../src/gen/vector/characters.js', import.meta.url), 'utf8');
-  assert.ok(/side.*faces LEFT|faces LEFT.*side/i.test(src), 'characters.js must document side faces LEFT');
-}
-
-console.log('test-player-facing: PASS');
+console.log('test-player-facing: ok');

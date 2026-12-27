@@ -417,7 +417,7 @@ export const RaidMapBuilder = {
     const rs = this._renderScale
       || (this.scale?.width ? this.scale.width / GAME_WIDTH : RENDER_SCALE);
     cam.setZoom(rs);
-    cam.setRoundPixels(false);
+    cam.setRoundPixels(true);
     layoutScreenSpaceFog(this, rs);
     for (const r of this.roster) {
       if (r.id === this.myId) continue;

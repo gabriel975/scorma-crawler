@@ -1,7 +1,7 @@
 // @ts-check
 // Logical world resolution (tile grid + gameplay). Camera zoom maps this view onto
 // the Phaser backing store (see systems/renderQuality.js). Textures bake at ART_SCALE×
-// for crisp dark-gothic painterly art.
+// for crisp nearest-neighbor pixel art.
 export const GAME_WIDTH = 480;
 export const GAME_HEIGHT = 270;
 export const TILE = 16;
@@ -12,7 +12,7 @@ export const PIXEL = 1;
  * Auto/sharp mode uses a DPR-aware backing size (capped ~1920×1080) via renderQuality.
  */
 export const RENDER_SCALE = 2;
-/** Texture bake multiplier: 64 px per 16 px world tile. */
+/** Texture bake multiplier: 64 px per 16 px world tile (sprites as 4×4 blocks). */
 export const ART_SCALE = 4;
 /** Display scale to bring ART_SCALE textures back to world size. */
 export const WORLD_ART_SCALE = 1 / ART_SCALE;
