@@ -22,16 +22,20 @@ export const PERF_RENDER_SCALE = RENDER_SCALE; // 2 → 960×540
 /** Discrete quality fractions of the native auto target (1 = sharpest). */
 export const AUTO_QUALITY_STEPS = [1, 0.75, 0.5];
 
-/** Sustained low FPS before stepping down. */
-export const FPS_DOWN_THRESHOLD = 55;
-export const FPS_DOWN_HOLD_MS = 1500;
+/** Sustained low FPS before stepping down (wall-clock). */
+export const FPS_DOWN_THRESHOLD = 52;
+export const FPS_DOWN_HOLD_MS = 1200;
 
-/** Sustained good FPS before stepping up. */
+/** Sustained good FPS before stepping up (stricter than down — avoids oscillation). */
 export const FPS_UP_THRESHOLD = 58;
-export const FPS_UP_HOLD_MS = 5000;
+export const FPS_UP_HOLD_MS = 8000;
 
-/** Minimum time between resolution changes. */
-export const RES_SWITCH_COOLDOWN_MS = 3000;
+/** Cooldown after any resolution change (wall-clock). */
+export const RES_SWITCH_COOLDOWN_MS = 5000;
+/** Extra cooldown after a downscale before an upscale is allowed. */
+export const RES_DOWNSCALE_COOLDOWN_MS = 12000;
+/** After leaving a quality step via downscale, refuse to return there for this long. */
+export const RES_STEP_BAN_MS = 20000;
 
 /** Ignore tiny parent changes (sub-pixel / browser chrome jitter). */
 export const RESIZE_EPSILON_PX = 8;
@@ -141,62 +145,84 @@ export function computeBackingSize(opts) {
 }
 
 /**
- * Pure FPS quality-step state machine (no Phaser). Pass elapsed ms each tick.
+ * Pure FPS quality-step state machine (no Phaser).
+ * `dtMs` must be wall-clock elapsed (not game-time) so heavy frames still accumulate.
  * @param {{
  *   step: number,
  *   lowMs: number,
  *   highMs: number,
  *   cooldownMs: number,
+ *   upBanMs?: number,
+ *   bannedMinStep?: number,
  * }} state
  * @param {{ fps: number, dtMs: number, maxStep?: number }} sample
  * @returns {{
- *   state: { step: number, lowMs: number, highMs: number, cooldownMs: number },
+ *   state: {
+ *     step: number, lowMs: number, highMs: number, cooldownMs: number,
+ *     upBanMs: number, bannedMinStep: number,
+ *   },
  *   changed: boolean,
  *   step: number,
  * }}
  */
 export function tickAutoQuality(state, sample) {
   const maxStep = sample.maxStep ?? (AUTO_QUALITY_STEPS.length - 1);
+  // Clamp so a long tab-throttle pause cannot skip hysteresis in one tick.
+  const dtMs = Math.min(250, Math.max(0, sample.dtMs || 0));
   let step = Math.min(maxStep, Math.max(0, state.step | 0));
   let lowMs = state.lowMs || 0;
   let highMs = state.highMs || 0;
-  let cooldownMs = Math.max(0, (state.cooldownMs || 0) - sample.dtMs);
+  let cooldownMs = Math.max(0, (state.cooldownMs || 0) - dtMs);
+  let upBanMs = Math.max(0, (state.upBanMs || 0) - dtMs);
+  let bannedMinStep = state.bannedMinStep | 0;
+  if (upBanMs <= 0) bannedMinStep = 0;
   let changed = false;
   const fps = sample.fps;
 
   if (cooldownMs > 0) {
-    // While cooling down, decay hold meters slowly so we don't instantly switch again.
-    lowMs = Math.max(0, lowMs - sample.dtMs * 0.25);
-    highMs = Math.max(0, highMs - sample.dtMs * 0.25);
+    // While cooling down, decay hold meters so we don't instantly switch again.
+    lowMs = Math.max(0, lowMs - dtMs * 0.25);
+    highMs = Math.max(0, highMs - dtMs * 0.25);
   } else if (Number.isFinite(fps)) {
     if (fps < FPS_DOWN_THRESHOLD && step < maxStep) {
-      lowMs += sample.dtMs;
+      lowMs += dtMs;
       highMs = 0;
       if (lowMs >= FPS_DOWN_HOLD_MS) {
+        const left = step;
         step += 1;
         changed = true;
         lowMs = 0;
         highMs = 0;
-        cooldownMs = RES_SWITCH_COOLDOWN_MS;
+        cooldownMs = RES_DOWNSCALE_COOLDOWN_MS;
+        // Refuse returning to the failed (sharper) step for a while.
+        bannedMinStep = left;
+        upBanMs = RES_STEP_BAN_MS;
       }
     } else if (fps >= FPS_UP_THRESHOLD && step > 0) {
-      highMs += sample.dtMs;
-      lowMs = 0;
-      if (highMs >= FPS_UP_HOLD_MS) {
-        step -= 1;
-        changed = true;
-        lowMs = 0;
+      const nextUp = step - 1;
+      const banned = upBanMs > 0 && nextUp <= bannedMinStep;
+      if (banned) {
         highMs = 0;
-        cooldownMs = RES_SWITCH_COOLDOWN_MS;
+        lowMs = Math.max(0, lowMs - dtMs);
+      } else {
+        highMs += dtMs;
+        lowMs = 0;
+        if (highMs >= FPS_UP_HOLD_MS) {
+          step -= 1;
+          changed = true;
+          lowMs = 0;
+          highMs = 0;
+          cooldownMs = RES_SWITCH_COOLDOWN_MS;
+        }
       }
     } else {
-      lowMs = Math.max(0, lowMs - sample.dtMs);
-      highMs = Math.max(0, highMs - sample.dtMs);
+      lowMs = Math.max(0, lowMs - dtMs);
+      highMs = Math.max(0, highMs - dtMs);
     }
   }
 
   return {
-    state: { step, lowMs, highMs, cooldownMs },
+    state: { step, lowMs, highMs, cooldownMs, upBanMs, bannedMinStep },
     changed,
     step,
   };
@@ -314,6 +340,10 @@ export class RenderQualityController {
     this.lowMs = 0;
     this.highMs = 0;
     this.cooldownMs = 0;
+    this.upBanMs = 0;
+    this.bannedMinStep = 0;
+    /** @type {number | null} */
+    this._lastFpsWall = null;
     /** @type {{ w: number, h: number, renderScale: number } | null} */
     this.current = null;
     this._onResize = () => {
@@ -383,25 +413,34 @@ export class RenderQualityController {
 
   /**
    * Call from RaidScene update while mode === 'auto'.
-   * @param {number} dtSec
+   * Uses wall-clock elapsed so a choking frame rate still accumulates hold/cooldown.
+   * @param {number} _dtSec unused (kept for call-site compat)
    * @param {number} fps
    */
-  updateAutoFps(dtSec, fps) {
+  updateAutoFps(_dtSec, fps) {
     if (normalizeGraphicsMode(this.getMode()) !== 'auto') return null;
-    const dtMs = Math.max(0, (dtSec || 0) * 1000);
+    const now = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now()
+      : Date.now();
+    const wallDt = this._lastFpsWall != null ? (now - this._lastFpsWall) : 16;
+    this._lastFpsWall = now;
     const tick = tickAutoQuality(
       {
         step: this.qualityStep,
         lowMs: this.lowMs,
         highMs: this.highMs,
         cooldownMs: this.cooldownMs,
+        upBanMs: this.upBanMs,
+        bannedMinStep: this.bannedMinStep,
       },
-      { fps, dtMs },
+      { fps, dtMs: wallDt },
     );
     this.qualityStep = tick.step;
     this.lowMs = tick.state.lowMs;
     this.highMs = tick.state.highMs;
     this.cooldownMs = tick.state.cooldownMs;
+    this.upBanMs = tick.state.upBanMs;
+    this.bannedMinStep = tick.state.bannedMinStep;
     if (tick.changed) {
       return this.refresh({ reason: 'fps', force: true, qualityStep: tick.step });
     }

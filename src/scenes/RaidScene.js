@@ -229,6 +229,11 @@ export default class RaidScene extends Phaser.Scene {
 
   buildHud() {
     this.hud = new Hud(this);
+    // Paint minimap immediately — do not wait for raid.time_ to crawl past 0.25s
+    // (sharp 1080p frames can stall game-time while the world is already visible).
+    if (this.me) {
+      try { this.hud.updateMaps(this, this.me); } catch (_) { /* ignore */ }
+    }
     this.wheel = new Wheel();
     this.raidInv = new RaidInventory(this.me, {
       drop: (item, qty) => this.dropItem(item, qty),
