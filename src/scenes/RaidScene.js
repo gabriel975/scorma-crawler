@@ -214,7 +214,7 @@ export default class RaidScene extends Phaser.Scene {
     sfx.play('descend');
   }
 
-  /** Destroy tile anim / atmosphere / glow so raids never leak timers or particles. */
+  /** Destroy tile anim / atmosphere / glow / juice so raids never leak timers or particles. */
   teardownVisualEngine() {
     this.tileAnim?.destroy?.();
     this.tileAnim = null;
@@ -224,6 +224,10 @@ export default class RaidScene extends Phaser.Scene {
       for (const s of this.glowSprites) s.destroy();
       this.glowSprites = null;
     }
+    // Must clear animJuice: Phaser scene.stop destroys pooled Images, and a stale
+    // pool would crash spawnTrail via setTexture reading undefined.sys.
+    this.animJuice?.destroy?.();
+    this.animJuice = null;
   }
 
   buildHud() {

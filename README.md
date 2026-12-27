@@ -3,9 +3,13 @@
 Top-down dark-gothic painted extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.4.0`
+**Version:** `3.4.2`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.4.2
+
+**Hard-freeze fix:** clear and recreate projectile trail / afterimage pools on raid teardown so Scrap SMG (and other) trails never call Phaser `setTexture` on Images destroyed by the previous raid (`reading 'sys'`).
 
 ### v3.4.0
 
