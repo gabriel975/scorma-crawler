@@ -195,7 +195,7 @@ export function buildGlowSprites(scene, sources, max = MAX_GLOW_SPRITES) {
     const img = scene.add.image(s.x, s.y, 'glow_soft')
       .setDepth(DEPTH_GLOW)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.45)
+      .setAlpha(0.12)
       .setScale(s.scale ?? 1);
     if (s.color != null) img.setTint(s.color);
     sprites.push(img);
@@ -213,7 +213,7 @@ export function updateGlowSprites(sprites, time) {
   for (let i = 0; i < sprites.length; i++) {
     const s = sprites[i];
     if (!s?.active) continue;
-    const pulse = 0.38 + 0.12 * Math.sin(time * 4.2 + i * 1.7) + 0.05 * Math.sin(time * 9.1 + i);
+    const pulse = 0.10 + 0.04 * Math.sin(time * 4.2 + i * 1.7) + 0.02 * Math.sin(time * 9.1 + i);
     s.setAlpha(pulse);
   }
 }
