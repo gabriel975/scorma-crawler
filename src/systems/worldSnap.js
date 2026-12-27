@@ -1,6 +1,7 @@
 // @ts-check
 import { serializeQuest, applyQuestSnapshot } from './quests.js';
 import { resolveRaidMods } from '../data/raidModifiers.js';
+import { deepDepthStatMul, MAX_DEEP_MUTATORS } from '../data/deepDive.js';
 import { setBlueprintChanceMul, setHealDropMul } from './loot.js';
 import { serializeArchonArena, applyArchonArenaSnap, createArchonArenaState } from '../scenes/raid/RaidBossArena.js';
 
@@ -149,12 +150,33 @@ export function applyWorldSnapshot(scene, snap) {
   if (snap.altarUsed != null) scene.altarUsed = snap.altarUsed;
   if (snap.hatchOpenUntil != null) scene.hatchOpenUntil = snap.hatchOpenUntil;
   if (snap.tier != null || Array.isArray(snap.mutators)) {
-    scene.mods = resolveRaidMods({
+    const deepActive = !!(snap.deepDive?.active || scene.deepDive?.active || scene.cfg?.deepDive?.active);
+    const depth = snap.deepDive?.depth || scene.deepDive?.depth || scene.cfg?.deepDive?.depth || 1;
+    const biomeId = snap.biome || scene.biome?.id || null;
+    const setup = {
       tier: snap.tier || 'standard',
       mutators: Array.isArray(snap.mutators) ? snap.mutators : [],
       seed: snap.seed ?? scene.seed ?? 0,
       training: !!scene.training,
-    });
+      biomeId,
+    };
+    if (deepActive) {
+      Object.assign(setup, {
+        deepDive: true,
+        authoritativeMutators: true,
+        mutatorsMax: MAX_DEEP_MUTATORS,
+      });
+    }
+    let mods = resolveRaidMods(setup);
+    if (deepActive) {
+      const statMul = deepDepthStatMul(depth);
+      mods = { ...mods, hp: mods.hp * statMul, dmg: mods.dmg * statMul };
+    }
+    scene.mods = mods;
+    if (scene.cfg) {
+      scene.cfg.tier = setup.tier;
+      scene.cfg.mutators = [...setup.mutators];
+    }
     if (scene.isAuthority) {
       setBlueprintChanceMul(scene.mods.bpMul);
       setHealDropMul(scene.mods.famine ? 0.5 : 1);

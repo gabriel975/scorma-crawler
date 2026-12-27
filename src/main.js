@@ -76,6 +76,9 @@ if (DEBUG || EDITOR) {
     window.__scorma.net = m.net;
     window.__scorma.createNet = m.createNet;
   });
+  import('./systems/worldSnap.js').then((m) => {
+    window.__scorma.worldSnap = m;
+  });
 }
 if (EDITOR) {
   import('./editor/index.js').then((m) => m.mountEditor()).catch((e) => console.error('Editor failed to load', e));

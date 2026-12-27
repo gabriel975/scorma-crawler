@@ -50,7 +50,7 @@ import { RaidLifecycle } from './raid/RaidLifecycle.js';
 import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
 import { RaidDeepDive } from './raid/RaidDeepDive.js';
-import { deepDepthStatMul, MAX_DEEP_MUTATORS } from '../data/deepDive.js';
+import { deepDepthStatMul, MAX_DEEP_MUTATORS, deepDiveExtractionMul } from '../data/deepDive.js';
 
 /**
  * Raid orchestrator — scene lifecycle, input, and per-frame update.
@@ -233,7 +233,16 @@ export default class RaidScene extends Phaser.Scene {
     if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
     else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
     if (this.deepDive?.active) this.hud.log(`Deep Dive — Depth ${this.deepDive.depth}`);
-    if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
+    if (this.mods?.active) {
+      if (this.deepDive?.active) {
+        this.hud.log(`Raid base (tier+mutators): ${formatRaidModsLabel(this.mods)}`);
+        const est = deepDiveExtractionMul(this.mods, this.deepDive.depth || 1, 0);
+        this.hud.log(`Est. bank ~${est.toFixed(2)}× incl. depth bonus (+score bonus at extract)`);
+      } else {
+        this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
+      }
+    }
+    this.restoreSpectatorAfterDeepCarry?.();
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
     if (!this.training && save.data.settings?.sound) {

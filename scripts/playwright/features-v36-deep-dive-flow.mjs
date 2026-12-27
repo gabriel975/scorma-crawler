@@ -284,6 +284,126 @@ async function coopDeadGuestNotRevived(page) {
   return state;
 }
 
+/** Co-op host must descend when remotes have no inventory (only local carry packed). */
+async function coopHostDescendWithTeammates(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.waitForFunction(() => !!window.__scorma?.worldSnap?.buildWorldSnapshot, { timeout: 15000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave({ name: 'Host' }),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => !!window.__scorma?.worldSnap?.buildWorldSnapshot, { timeout: 15000 });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+
+  const result = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.solo = false;
+    raid.isAuthority = true;
+    raid.remote.set('ally', {
+      id: 'ally', name: 'Ally', dead: false, extracted: false, hp: 80, x: 96, y: 96,
+    });
+    raid.remote.set('fallen', {
+      id: 'fallen', name: 'Fallen', dead: true, extracted: false, hp: 0, x: 64, y: 64,
+    });
+    raid.me.credits = 33;
+    raid.beginDeepDescent();
+    return { ok: true };
+  });
+  await waitRaidDepth(page, 2, 60000);
+  const state = await page.evaluate(() => {
+    const r = window.__scorma.game.scene.getScene('Raid');
+    return {
+      depth: r.deepDive.depth,
+      credits: r.me.credits,
+      raidActive: window.__scorma.game.scene.isActive('Raid'),
+      carryKeys: Object.keys(r.cfg?.deepDiveCarry || {}),
+    };
+  });
+  if (state.depth !== 2 || state.credits !== 33 || !state.raidActive || state.carryKeys.length !== 1) {
+    throw new Error(`coop host descend fail: ${JSON.stringify(state)}`);
+  }
+  return { ...result, ...state };
+}
+
+async function deadSpectatorHudAfterDescend(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave({ name: 'Spec' }),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+
+  await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.solo = false;
+    raid.isAuthority = false;
+    raid.remote.set('ally', { id: 'ally', name: 'Ally', dead: false, extracted: false, hp: 90, x: 120, y: 120 });
+    raid.me.dead = true;
+    raid.me.hp = 0;
+    raid.spectating = true;
+    raid.applyDeepDescendNet({
+      seed: 123456,
+      hasBoss: false,
+      tier: 'nightmare',
+      mutators: raid.mods?.mutators || [],
+      deepDive: {
+        active: true, depth: 2, chainRewardMul: 1.22,
+        baseSeed: raid.deepDive.baseSeed, accKills: 0, accCredits: 0,
+      },
+      carry: {},
+    });
+  });
+  await waitRaidDepth(page, 2, 60000);
+  const state = await page.evaluate(() => ({
+    spectating: window.__scorma.game.scene.getScene('Raid').spectating,
+    hud: !!document.querySelector('.spectate-hud'),
+    title: document.querySelector('.spectate-hud .spectate-title')?.textContent || '',
+  }));
+  if (!state.spectating || !state.hud) {
+    throw new Error(`spectator HUD missing after descend: ${JSON.stringify(state)}`);
+  }
+  return state;
+}
+
+async function coopHostMigrationDeepMods(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.waitForFunction(() => !!window.__scorma?.worldSnap?.applyWorldSnapshot, { timeout: 15000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave(),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => !!window.__scorma?.worldSnap?.applyWorldSnapshot, { timeout: 15000 });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+
+  const state = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const four = ['armored', 'blackout', 'swarm', 'hunted'];
+    raid.mods.mutators = [...four];
+    raid.mods.tier = 'nightmare';
+    raid.deepDive = { active: true, depth: 3, chainRewardMul: 1.44, baseSeed: raid.seed, accKills: 0, accCredits: 0 };
+    raid.cfg.tier = 'nightmare';
+    raid.cfg.mutators = [...four];
+    raid.cfg.deepDive = { ...raid.deepDive };
+    raid.isAuthority = true;
+    const snap = window.__scorma.worldSnap.buildWorldSnapshot(raid);
+    raid.mods.mutators = four.slice(0, 2);
+    raid.cfg.mutators = four.slice(0, 2);
+    window.__scorma.worldSnap.applyWorldSnapshot(raid, snap);
+    return {
+      mutCount: raid.mods.mutators.length,
+      depth: raid.deepDive?.depth,
+      cfgMut: raid.cfg.mutators?.length,
+    };
+  });
+  if (state.mutCount !== 4 || state.depth !== 3 || state.cfgMut !== 4) {
+    throw new Error(`host migration deep mods fail: ${JSON.stringify(state)}`);
+  }
+  return state;
+}
+
 async function coopPartyExtract(page) {
   await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
   await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
@@ -340,7 +460,10 @@ async function main() {
   const vite = await ensurePreview();
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const report = { solo: null, cosmetics: null, coop: null, deadGuest: null, partyExtract: null, errors: [] };
+  const report = {
+    solo: null, cosmetics: null, coop: null, deadGuest: null, partyExtract: null,
+    hostDescend: null, deadSpectatorHud: null, hostMigration: null, errors: [],
+  };
   try {
     const soloPage = await browser.newPage();
     report.solo = await soloDeepDiveFlow(soloPage);
@@ -348,6 +471,9 @@ async function main() {
     const cosPage = await browser.newPage();
     report.cosmetics = await cosmeticBuyEquip(cosPage);
     await cosPage.close();
+    const hostDescPage = await browser.newPage();
+    report.hostDescend = await coopHostDescendWithTeammates(hostDescPage);
+    await hostDescPage.close();
     const coopPage = await browser.newPage();
     report.coop = await coopGuestDescendCarry(coopPage);
     await coopPage.close();
@@ -357,6 +483,12 @@ async function main() {
     const extractPage = await browser.newPage();
     report.partyExtract = await coopPartyExtract(extractPage);
     await extractPage.close();
+    const specHudPage = await browser.newPage();
+    report.deadSpectatorHud = await deadSpectatorHudAfterDescend(specHudPage);
+    await specHudPage.close();
+    const migrPage = await browser.newPage();
+    report.hostMigration = await coopHostMigrationDeepMods(migrPage);
+    await migrPage.close();
   } catch (e) {
     report.errors.push(String(e?.message || e));
     console.error(e);

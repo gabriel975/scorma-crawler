@@ -71,6 +71,7 @@ export const RaidDeepDive = {
         credits: 0,
       };
     }
+    if (!p.inv?.serialize) return null;
     return {
       inv: p.inv.serialize(),
       credits: p.credits || 0,
@@ -80,17 +81,19 @@ export const RaidDeepDive = {
     };
   },
 
+  /** Each client serializes only the local player (remotes have no raid inventory). */
   serializeDeepCarry() {
     const out = {};
     const mePack = this.packDeepCarryPlayer(this.me);
     if (mePack) out[this.myId] = mePack;
-    if (this.isAuthority) {
-      for (const [id, rp] of this.remote || []) {
-        const packed = this.packDeepCarryPlayer(rp);
-        if (packed) out[id] = packed;
-      }
-    }
     return out;
+  },
+
+  restoreSpectatorAfterDeepCarry() {
+    if (!this.spectating || this.solo) return;
+    this.refreshSpectateHud?.();
+    const t = this.spectateTarget?.();
+    if (t) this.ghostPos = { x: t.x, y: t.y };
   },
 
   /** Whole party extracts on deep-dive exit (host chooses Extract & Bank). */

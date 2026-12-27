@@ -8,7 +8,7 @@ import { RULES } from '../data/rules.js';
 import { iconUrl } from '../gen/textures.js';
 import { abilityHudSlots } from '../systems/abilities.js';
 import { mutatorById } from '../data/raidModifiers.js';
-import { deepDiveExtractionMul } from '../data/deepDive.js';
+import { deepDiveExtractionMul, deepChainRewardMul } from '../data/deepDive.js';
 import {
   entityDefNumber, formatDefDr, readArmorHud, readMateArmor, ARMOR_SLOTS,
 } from './armorUi.js';
@@ -195,9 +195,11 @@ export class Hud {
 
     if (raid.deepDive?.active && this.deepTopEl) {
       const haul = raid.deepHaulCredits?.() ?? 0;
-      const mul = deepDiveExtractionMul(raid.mods, raid.deepDive.depth || 1, 0);
+      const depth = raid.deepDive.depth || 1;
+      const est = deepDiveExtractionMul(raid.mods, depth, 0);
+      const depthMul = deepChainRewardMul(depth);
       this.deepTopEl.style.display = 'block';
-      this.deepTopEl.textContent = `Deep Dive · Depth ${raid.deepDive.depth} · Haul ~${haul} cr · ${mul.toFixed(2)}×`;
+      this.deepTopEl.textContent = `Deep Dive · Depth ${depth} · Haul ~${haul} cr · ~${est.toFixed(2)}× est. bank (depth ×${depthMul.toFixed(2)}; +score at extract)`;
       this.root.classList.add('hud-deep-active');
     } else if (this.deepTopEl) {
       this.deepTopEl.style.display = 'none';
