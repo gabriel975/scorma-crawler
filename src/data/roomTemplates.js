@@ -747,21 +747,21 @@ const TEMPLATES_RAW = [
     name: 'Foreman Office',
     roomType: 'foreman_office',
     w: 9, h: 7,
-    grid: (() => {
-      const g = rectRoom(9, 7);
-      // desk block
-      g[3 * 9 + 4] = RT.WALL;
-      g[3 * 9 + 5] = RT.WALL;
-      return g;
-    })(),
+    grid: rectRoom(9, 7),
     doors: [
       { x: 4, y: 0, dir: 'n' },
       { x: 0, y: 3, dir: 'w' },
       { x: 8, y: 3, dir: 'e' },
     ],
     spots: emptySpots({
-      containers: [{ x: 2, y: 2, kind: 'chest' }, { x: 6, y: 5, kind: 'crate' }],
-      props: [{ x: 1, y: 5 }, { x: 7, y: 1 }],
+      containers: [{ x: 2, y: 5, kind: 'chest' }, { x: 6, y: 5, kind: 'crate' }],
+      props: [
+        { x: 4, y: 2, kind: 'desk' },
+        { x: 4, y: 3, kind: 'chair' },
+        { x: 5, y: 2, kind: 'papers' },
+        { x: 6, y: 2, kind: 'files' },
+        { x: 2, y: 2, kind: 'office_lamp' },
+      ],
       quest: [{ x: 4, y: 4, tag: 'desk' }],
       weaponEligible: true,
     }),

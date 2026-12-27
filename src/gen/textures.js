@@ -412,6 +412,8 @@ export function bakeAllTextures(scene) {
     crate: S.CRATE, barrel: S.BARREL, bones: S.BONES, mushroom: S.MUSHROOM, glowshroom: S.GLOWSHROOM, urn: S.URN, pillar: S.PILLAR,
     candles: S.CANDLES, sarcophagus: S.SARCOPHAGUS, minecart: S.MINECART, scrap: S.SCRAP, root: S.ROOT, pod: S.POD, lamp_post: S.LAMP_POST, rail: S.RAIL,
     generator: S.GENERATOR, lift: S.LIFT, hatch: S.HATCH, gate: S.GATE, vault_door: S.VAULT_DOOR, stone_wall: S.STONE_WALL, trap: S.TRAP, flare: S.FLARE,
+    desk: S.DESK, chair: S.CHAIR, papers: S.PAPERS, files: S.FILES, office_lamp: S.OFFICE_LAMP,
+    office_light_red: S.OFFICE_LIGHT_RED, office_light_green: S.OFFICE_LIGHT_GREEN,
     thorn_zone: S.THORN_ZONE, lorepage: S.LOREPAGE, key_item: S.KEY_ITEM, credit_icon: S.CREDIT_ICON, pickup_bag: S.PICKUP_BAG, cracked_wall: S.CRACKED_WALL,
     cont_ammo: S.CONT_AMMO, cont_main_small: S.CONT_MAIN_SMALL, cont_main_big: S.CONT_MAIN_BIG,
     cont_breach: S.CONT_BREACH, cont_vault: S.CONT_VAULT, cont_weapon: S.CONT_WEAPON, jammed_door: S.JAMMED_DOOR,

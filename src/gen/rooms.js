@@ -20,6 +20,7 @@ import {
   WING_META,
 } from './wings.js';
 import { placeBiomeInteractivity } from './mapInteractivityPlace.js';
+import { buildPropForbidden, clearPropsFromPassages, clearInteractivesFromPassages, propSpotAllowed } from './propClearance.js';
 
 // Mirror cave.js tile ids (avoid circular import with cave.js).
 const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
@@ -530,8 +531,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     placeWithVariants(tpl, { roomType, id, wing }, wingBandPlace(wing))
       || placeWithVariants(tpl, { roomType, id, wing });
   };
-  if (rng.chance(U.armoryChance ?? 0.1)) placeUnique('armory', 'armory', 'armory0');
-  if (rng.chance(U.arcaneChance ?? 0.1)) placeUnique('arcane_shrine', 'arcane_shrine', 'arcane0');
+  if (rng.chance(U.armoryChance ?? 0.5)) placeUnique('armory', 'armory', 'armory0');
+  if (rng.chance(U.arcaneChance ?? 0.5)) placeUnique('arcane_shrine', 'arcane_shrine', 'arcane0');
   const supplyN = U.supplyLockers ?? 0;
   for (let i = 0; i < supplyN; i++) placeUnique('supply_locker', 'supply_locker', 'supply' + i);
   const Br = G.rooms.breach;
@@ -1744,7 +1745,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       if (!FAKE.has(pr.kind)) props.push(pr);
     }
     for (const pr of p.spots.props || []) {
-      const kind = propSet.length ? rng.pick(propSet) : 'bones';
+      const kind = pr.kind || (propSet.length ? rng.pick(propSet) : 'bones');
       props.push({ x: pr.x, y: pr.y, kind });
     }
     // Special room prop flavor
@@ -1756,9 +1757,15 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
   const propCells = props.map((p) => [p.x, p.y]);
+  const propForbidden = buildPropForbidden(grid, W, H, roomMask, doorTiles);
   const propCount = Math.round(biome.size * (G.props?.density ?? 0.5) * 0.55);
   for (let i = 0; i < propCount; i++) {
-    const c = pickFloor((c) => farFrom(containerCells, 2)(c) && farFrom(propCells, 3)(c) && farFrom(spawns, 4)(c), 120);
+    const c = pickFloor((c) => (
+      farFrom(containerCells, 2)(c)
+      && farFrom(propCells, 3)(c)
+      && farFrom(spawns, 4)(c)
+      && propSpotAllowed(c[0], c[1], propForbidden, roomMask, W)
+    ), 120);
     if (!c || !propSet.length) continue;
     propCells.push(c);
     props.push({ x: c[0], y: c[1], kind: rng.pick(propSet) });
@@ -2125,7 +2132,27 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       x: p.x, y: p.y, w: p.w, h: p.h, wingId: p.wingId || null,
     })),
     props, spawns,
+    roomMask,
+    doorTiles,
   });
+
+  const occupied = new Set([
+    ...containers.map((c) => `${c.x},${c.y}`),
+    ...spawns.map((s) => `${s[0]},${s[1]}`),
+  ]);
+  const clearedProps = clearPropsFromPassages(props, {
+    grid, W, H, roomMask, doorTiles, occupied,
+  });
+  props.length = 0;
+  props.push(...clearedProps);
+  const clearedCover = clearInteractivesFromPassages(interact.cover, {
+    grid, W, H, roomMask, doorTiles, occupied: new Set(occupied),
+  });
+  const clearedExplosives = clearInteractivesFromPassages(interact.explosives, {
+    grid, W, H, roomMask, doorTiles, occupied: new Set(occupied),
+  });
+  interact.cover = clearedCover;
+  interact.explosives = clearedExplosives;
 
   return {
     w: W, h: H, grid, spawns, rooms,

@@ -12,6 +12,10 @@ import {
   serializeHazardState,
 } from '../../systems/mapInteractivity.js';
 import { DEPTH_MIASMA_HAZARD } from './constants.js';
+import { T } from '../../gen/cave.js';
+import { lowFxEnabled } from '../../systems/animJuice.js';
+import { getRenderQuality } from '../../systems/renderQuality.js';
+import { save } from '../../systems/save.js';
 
 /**
  * @param {any} scene
@@ -69,7 +73,16 @@ export const RaidHazards = {
     this.hazardMarkers = (this.level?.hazardMarkers || []).slice();
     this.hazardSafe = new Set((this.level?.hazardSafe || []).map(([x, y]) => `${x},${y}`));
     this.hazardGfx = this.add.graphics().setDepth(DEPTH_MIASMA_HAZARD + 1);
+    this.slagGfx = this.add.graphics().setDepth(1.2);
     this._hazardTickAcc = 0;
+    this._slagTiles = [];
+    if (this.biome?.liquid === 'slag' && this.level?.grid) {
+      for (let y = 0; y < this.level.h; y++) {
+        for (let x = 0; x < this.level.w; x++) {
+          if (this.level.grid[y * this.level.w + x] === T.WATER) this._slagTiles.push([x, y]);
+        }
+      }
+    }
     // Keep legacy miasma start aligned with new hazard start times.
     if (def) this.hazardStart = def.startAt;
   },
@@ -317,7 +330,40 @@ export const RaidHazards = {
     return 1;
   },
 
+  slagParticlesEnabled() {
+    if (lowFxEnabled()) return false;
+    const mode = getRenderQuality()?.getMode?.() || save.data?.settings?.graphics;
+    return mode !== 'performance';
+  },
+
+  drawSlagPool() {
+    const g = this.slagGfx;
+    if (!g) return;
+    g.clear();
+    if (!this._slagTiles?.length) return;
+    const t = this.time_ || 0;
+    const pulse = 0.55 + 0.25 * Math.sin(t * 2.4);
+    const view = this.cameras?.main?.worldView;
+    const particles = this.slagParticlesEnabled();
+    for (const [tx, ty] of this._slagTiles) {
+      const wx = tx * TILE;
+      const wy = ty * TILE;
+      if (view && !view.contains(wx + 8, wy + 8)) continue;
+      g.fillStyle(0xff6a1a, 0.12 + 0.1 * pulse);
+      g.fillRect(wx, wy, TILE, TILE);
+      if (!particles) continue;
+      const bubble = 1.4 + 1.1 * (0.5 + 0.5 * Math.sin(t * 5 + tx * 1.7 + ty));
+      g.fillStyle(0xffd27a, 0.55);
+      g.fillCircle(wx + 5 + ((tx * 3) % 6), wy + 6 + ((ty * 5) % 5), bubble);
+      if (((tx + ty + Math.floor(t * 3)) % 4) === 0) {
+        g.fillStyle(0xffe08a, 0.8);
+        g.fillCircle(wx + 10, wy + 4 + ((Math.floor(t * 8) + tx) % 6), 1.1);
+      }
+    }
+  },
+
   drawBiomeHazards() {
+    this.drawSlagPool();
     const g = this.hazardGfx;
     if (!g) return;
     g.clear();

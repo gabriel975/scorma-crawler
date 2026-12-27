@@ -56,6 +56,18 @@ export function placeBiomeInteractivity(opts) {
     return null;
   };
 
+  const roomMask = opts.roomMask || null;
+  const doorTiles = opts.doorTiles || null;
+  const besideDoor = (x, y) => {
+    if (!doorTiles) return false;
+    if (doorTiles.has(`${x},${y}`)) return true;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (doorTiles.has(`${x + dx},${y + dy}`)) return true;
+    }
+    return false;
+  };
+  const inRoom = (x, y) => !roomMask || !!roomMask[y * W + x];
+
   const pickFloors = (pred, n, tries = 400) => {
     const out = [];
     for (let i = 0; i < tries && out.length < n; i++) {
@@ -68,6 +80,9 @@ export function placeBiomeInteractivity(opts) {
     }
     return out;
   };
+  const pickRoomProps = (pred, n, tries = 400) => pickFloors((x, y) => (
+    inRoom(x, y) && !besideDoor(x, y) && (!pred || pred(x, y))
+  ), n, tries);
 
   // --- Cover & explosives from dedicated placements (+ convert some props) ---
   const coverDef = coverDefForBiome(biome);
@@ -78,7 +93,7 @@ export function placeBiomeInteractivity(opts) {
   let xid = 0;
 
   const coverCount = 8 + (rng.int ? rng.int(0, 5) : 3);
-  for (const [x, y] of pickFloors(() => true, coverCount)) {
+  for (const [x, y] of pickRoomProps(() => true, coverCount)) {
     cover.push({
       id: `cv${cid++}`,
       x, y,
@@ -88,7 +103,7 @@ export function placeBiomeInteractivity(opts) {
   }
 
   const expCount = 5 + (rng.int ? rng.int(0, 3) : 2);
-  for (const [x, y] of pickFloors((x, y) => wingOf(x, y) !== 'sanctum' || rng.chance?.(0.4), expCount)) {
+  for (const [x, y] of pickRoomProps((x, y) => wingOf(x, y) !== 'sanctum' || rng.chance?.(0.4), expCount)) {
     explosives.push({
       id: `xp${xid++}`,
       x, y,

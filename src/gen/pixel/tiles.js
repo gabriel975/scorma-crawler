@@ -310,9 +310,9 @@ export function paintBiomeTileset(ctx, biome, TILE_IDX, TILESET_COUNT, rng) {
   paintLiquidFrame(ctx, TILE_IDX.MIASMA_2, miasma, 2, '#e0c0ff33');
   paintLiquidFrame(ctx, TILE_IDX.MIASMA_3, miasma, 3, '#e0c0ff33');
 
-  const slag = p.slag || '#4a3020';
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, slag, 0, '#ffaa4433');
-  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, slag, 1, '#ffaa4433');
+  const slag = p.slag || '#c2410c';
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_0, slag, 0, '#ffcc66aa');
+  paintLiquidFrame(ctx, TILE_IDX.SLAG_1, '#e85d04', 1, '#ffe08aaa');
 
   const lava = p.lava || '#c04018';
   paintLiquidFrame(ctx, TILE_IDX.LAVA_0, lava, 0, '#ffe08044');

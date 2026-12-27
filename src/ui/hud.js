@@ -418,12 +418,28 @@ export class Hud {
         const o = i * 4;
         let r = floorRgb[0], g = floorRgb[1], b = floorRgb[2];
         if (t === T.WALL) { r = wallRgb[0]; g = wallRgb[1]; b = wallRgb[2]; }
-        else if (t === T.WATER) { r = waterRgb[0]; g = waterRgb[1]; b = waterRgb[2]; }
+        else if (t === T.WATER) {
+          const slagRgb = hexToRgb(pal?.slag);
+          const lavaRgb = hexToRgb(pal?.lava);
+          const voidRgb = hexToRgb(pal?.void);
+          const liquid = raid.biome?.liquid;
+          const use = liquid === 'slag' && slagRgb ? slagRgb
+            : liquid === 'lava' && lavaRgb ? lavaRgb
+              : liquid === 'void' && voidRgb ? voidRgb
+                : waterRgb;
+          r = use[0]; g = use[1]; b = use[2];
+        }
         else if (t === T.VAULT_FLOOR) { r = 90; g = 70; b = 120; }
         else if (t === T.VAULT_DOOR) { r = 255; g = 211; b = 90; }
         else if (t === T.CRACK) { r = accentRgb[0]; g = accentRgb[1]; b = accentRgb[2]; }
         else if (t === T.PAD) { r = 90; g = 150; b = 110; }
         if (raid.miasma && raid.miasma[i]) { r = 120; g = 60; b = 180; }
+        if (lvl.genMode === 'rooms' && t !== T.WALL && t !== T.WATER && t !== T.VAULT_DOOR && t !== T.CRACK) {
+          const wing = wingIdAt(lvl, x, y);
+          if (wing === 'outer') { r = Math.round(r * 0.45 + 168 * 0.55); g = Math.round(g * 0.45 + 142 * 0.55); b = Math.round(b * 0.45 + 108 * 0.55); }
+          else if (wing === 'inner') { r = Math.round(r * 0.45 + 92 * 0.55); g = Math.round(g * 0.45 + 128 * 0.55); b = Math.round(b * 0.45 + 158 * 0.55); }
+          else if (wing === 'sanctum') { r = Math.round(r * 0.45 + 132 * 0.55); g = Math.round(g * 0.45 + 96 * 0.55); b = Math.round(b * 0.45 + 158 * 0.55); }
+        }
         data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
       }
     if (this.mapCanvas.width !== lvl.w || this.mapCanvas.height !== lvl.h) {
@@ -445,28 +461,22 @@ export class Hud {
     }
     for (const o of raid.remotePlayers()) if (!o.dead && !o.extracted && (o.team === p.team || raid.revealRivals)) dot(o.x / 16, o.y / 16, TEAM_COLORS[(o.team || 1) - 1], 2 * zoom);
     if (raid.boss && raid.bossVisible) dot(raid.boss.x / 16, raid.boss.y / 16, '#e03b3b', 3 * zoom);
-    // Wing zone labels (big map always; minimap when zoomed/large enough).
-    if (zoom >= 2 || size >= 140) {
-      const wings = lvl.wings?.labels || { outer: 'Outer Wing', inner: 'Inner Wing', sanctum: 'Sanctum' };
-      const bands = lvl.wings?.bands;
-      if (bands) {
-        ctx.save();
-        ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.globalAlpha = zoom >= 2 ? 0.85 : 0.55;
-        for (const [id, label] of Object.entries(wings)) {
-          const b = bands[id];
-          if (!b) continue;
-          const cx = ((b.x0 + b.x1) / 2) * scale;
-          const cy = ((b.y0 + b.y1) / 2) * scale;
-          ctx.fillStyle = '#000';
-          ctx.fillText(label, cx + 1, cy + 1);
-          ctx.fillStyle = id === 'sanctum' ? '#e8c070' : id === 'inner' ? '#a8c8d8' : '#b8b0a0';
-          ctx.fillText(label, cx, cy);
-        }
-        ctx.restore();
+    // Landmark names stay on the full map; wing names are omitted.
+    if (zoom >= 2) {
+      ctx.save();
+      ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const room of lvl.placedRooms || []) {
+        if (!room.landmarkName) continue;
+        const cx = (room.x + room.w / 2) * scale;
+        const cy = (room.y + room.h / 2) * scale;
+        ctx.fillStyle = '#000';
+        ctx.fillText(room.landmarkName, cx + 1, cy + 1);
+        ctx.fillStyle = '#e8dcc0';
+        ctx.fillText(room.landmarkName, cx, cy);
       }
+      ctx.restore();
     }
     const px = p.x / 16;
     const py = p.y / 16;
@@ -531,6 +541,21 @@ function bar(cls) {
 
 function tierCol(t) {
   return { common: '#e6e4dc', uncommon: '#5ad36a', rare: '#4aa3ff', epic: '#b76bff', legendary: '#ffb02e' }[t] || '#fff';
+}
+
+function wingIdAt(lvl, x, y) {
+  for (const room of lvl.placedRooms || []) {
+    if (x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h) {
+      return room.wingId || null;
+    }
+  }
+  const bands = lvl.wings?.bands;
+  if (!bands) return null;
+  for (const id of ['outer', 'inner', 'sanctum']) {
+    const b = bands[id];
+    if (b && x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1) return id;
+  }
+  return null;
 }
 
 function hexToRgb(hex) {
