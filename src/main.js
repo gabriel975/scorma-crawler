@@ -20,9 +20,9 @@ const config = {
   width: GAME_WIDTH * RENDER_SCALE,
   height: GAME_HEIGHT * RENDER_SCALE,
   backgroundColor: '#0b0a0e',
-  pixelArt: false,
-  roundPixels: false,
-  antialias: true,
+  pixelArt: true,
+  roundPixels: true,
+  antialias: false,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

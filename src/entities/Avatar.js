@@ -268,11 +268,10 @@ export class Avatar {
     b.setRotation(lean);
 
     if (this.hat.visible) {
-      // Origin is bottom of bake; band sits ~1.2wu above origin. Seat on skull top.
-      // Up-facing hair is slightly higher; side gets a tiny forward bias.
-      const base = hatDef.offsetY ?? -3.8;
-      // Up-facing hairline is a hair higher; down seats slightly deeper.
-      const dirNudge = dir === 'up' ? -0.3 : dir === 'side' ? 0.05 : 0.15;
+      // Origin is bottom of bake (hat band). Push into hair so the band overlaps.
+      const base = hatDef.offsetY ?? -3.9;
+      // Positive nudge seats the band into the hair for every facing.
+      const dirNudge = dir === 'up' ? 0.05 : dir === 'side' ? 0.15 : 0.25;
       const hy = base + dirNudge + bob * 0.35;
       const hx = (hatDef.offsetX ?? 0) + (dir === 'side' ? (cx > 0 ? 0.5 : -0.5) : 0);
       this.hat.setOrigin(0.5, 1);

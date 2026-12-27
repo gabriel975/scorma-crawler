@@ -21,7 +21,7 @@ import {
 } from '../src/gen/artScale.js';
 import { sanitizeCosmetics, COSMETICS, DEFAULT_COSMETICS, COSMETIC_SLOTS } from '../src/data/cosmetics.js';
 import { ENEMIES, BOSSES } from '../src/data/enemies.js';
-import { ARMOR_SET_IDS } from '../src/gen/vector/armorLayers.js';
+import { ARMOR_SET_IDS } from '../src/gen/pixel/armorLayers.js';
 import { lookCacheKey, emptyLook } from '../src/gen/playerLook.js';
 
 assert.equal(ART_SCALE, 4);

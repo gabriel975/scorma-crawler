@@ -339,14 +339,23 @@ export function applyTextureOverrides(scene) {
     const img = new Image();
     img.onload = () => {
       try {
-        // Skip legacy smaller-resolution Pixel-tab PNG overrides — do not stretch over 4× vector art.
+        // Upscale smaller pixel PNG overrides with nearest-neighbor instead of skipping.
         const existing = scene.textures.exists(key) ? scene.textures.get(key) : null;
         const src = existing?.getSourceImage?.() || existing?.source?.[0]?.image;
-        if (src && (img.width < src.width * 0.75 || img.height < src.height * 0.75)) {
-          console.info('[editor] skip undersized texture override for', key, `${img.width}x${img.height} < ${src.width}x${src.height}`);
-          return;
+        /** @type {HTMLImageElement|HTMLCanvasElement} */
+        let applyImg = img;
+        if (src && (img.width < src.width || img.height < src.height)) {
+          const c = document.createElement('canvas');
+          c.width = src.width;
+          c.height = src.height;
+          const ctx = c.getContext('2d');
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(img, 0, 0, src.width, src.height);
+          applyImg = c;
+          console.info('[editor] nearest-neighbor upscale override for', key, `${img.width}x${img.height} → ${src.width}x${src.height}`);
         }
-        updateTextureInPlace(scene, key, img, payload.frames);
+        // updateTextureInPlace accepts ImageBitmapSource; canvas is valid at runtime.
+        updateTextureInPlace(scene, key, /** @type {any} */ (applyImg), payload.frames);
       } catch (e) {
         console.warn('applyTextureOverrides failed for', key, e);
       }

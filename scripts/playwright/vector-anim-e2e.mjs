@@ -130,7 +130,7 @@ async function main() {
     };
   });
   if (!cfg) throw new Error('__scorma.game missing — open with ?debug=1');
-  if (cfg.pixelArt === true) throw new Error('pixelArt must be false');
+  if (cfg.pixelArt !== true) throw new Error('pixelArt must be true');
   const expectW = GAME_WIDTH * RENDER_SCALE;
   const expectH = GAME_HEIGHT * RENDER_SCALE;
   if (cfg.width !== expectW || cfg.height !== expectH) {

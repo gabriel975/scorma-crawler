@@ -228,8 +228,8 @@ async function main() {
       }, hatId);
       console.log('hat seat', tag, JSON.stringify(seat));
       if (!seat.ok) errors.push(`hat seat failed: ${JSON.stringify(seat)}`);
-      // Band into mid-skull; origin bottom ⇒ offsetY around -3.8.
-      if (seat.ok && (seat.offsetY < -5.5 || seat.offsetY > -2.8)) {
+      // Band overlaps hairline; origin bottom ⇒ crown sits near −3.8…−4.0.
+      if (seat.ok && (seat.offsetY < -5.0 || seat.offsetY > -3.2)) {
         errors.push(`hat ${tag} offsetY out of seat range: ${seat.offsetY}`);
       }
       const dirs = [
