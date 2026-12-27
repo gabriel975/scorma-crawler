@@ -9,6 +9,10 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 
 ### v3.5.2
 
+**Stash context menu & Free Kit fix:** right-click (or long-press on phones) any item in Stash, Bag, or equipment for applicable actions — sell (including sell-one from a stack), move, equip/unequip, repair, manage upgrades, learn blueprints. Ready Up no longer auto-selects Free Kit; Free Kit is manual only and never locks or overlays the hub inventory. Existing saves clear Free Kit flags once without losing items or currency.
+
+### v3.5.2-shake-pending
+
 **Gentler screen shake:** zoom-normalized camera shake so Auto and Performance feel the same at every resolution, at half the on-screen strength of v3.5.0; explosion kick scroll nudge halved. Triggers, durations, shake on/off, Low FX, reduced-motion, pixel art, and hitboxes unchanged.
 
 ### v3.5.1

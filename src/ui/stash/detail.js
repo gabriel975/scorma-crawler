@@ -147,9 +147,7 @@ export function applyDetail(proto) {
       }
     }
     if (context === 'loadout') {
-      if (this.isFreeLoadoutSelected()) {
-        actions.appendChild(h('div.small.muted', 'Free Kit selected — loadout locked until raid load-in.'));
-      } else if (where === 'stash') {
+      if (where === 'stash') {
         for (const slot of this.equipTargets(item)) {
           actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
         }
@@ -163,7 +161,7 @@ export function applyDetail(proto) {
         actions.appendChild(btn('To stash', () => this.moveLoadoutItemToStash(item.uid), 'small'));
         if (where !== 'kit') actions.appendChild(btn('To bag', () => { inv.unequip(where); this.normalize(); this.render(); }, 'small ghost'));
       }
-      if (item.loaner && !this.isFreeLoadoutSelected()) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
+      if (item.loaner) actions.appendChild(btn('Return loaner', () => { inv.removeUid(item.uid); this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid); this.selected = null; this.normalize(); this.render(); }, 'small ghost'));
     }
     if (context === 'trader' && where === 'stash') {
       if (item.loaner || item.id === CROWBAR_ID || d.fixed) {
@@ -176,7 +174,12 @@ export function applyDetail(proto) {
     }
     if (context === 'loadout' && where === 'stash' && this.sellPick.size === 0 && this.isSellable(item)) {
       const unitPrice = Math.floor(itemValue({ ...item, qty: 1 }) * this.sellRate());
-      actions.appendChild(btn(`Sell${item.qty > 1 ? ' all' : ''} for ${unitPrice * item.qty}`, () => this.confirmSell([item.uid]), 'small'));
+      if (item.qty > 1) {
+        actions.appendChild(btn(`Sell 1 for ${unitPrice}`, () => this.confirmContextSell(item.uid, 1), 'small'));
+        actions.appendChild(btn(`Sell all for ${unitPrice * item.qty}`, () => this.confirmSell([item.uid]), 'small'));
+      } else {
+        actions.appendChild(btn(`Sell for ${unitPrice}`, () => this.confirmSell([item.uid]), 'small'));
+      }
     }
     // Learn Blueprints only in Stash (lobby) — never mid-raid.
     if (d.type === 'blueprint' && context === 'loadout' && where === 'stash') {

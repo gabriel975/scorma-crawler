@@ -156,7 +156,6 @@ export function applyLoadout(proto) {
   },
 
   equipTargets(item) {
-    if (this.isFreeLoadoutSelected()) return [];
     const inv = this.inv;
     const out = [];
     for (const slot of inv.visibleEquipSlots()) {
@@ -168,25 +167,24 @@ export function applyLoadout(proto) {
   },
 
   renderEquipSlot(inv, slot, sel, { locked = false } = {}) {
-    const freeLock = this.isFreeLoadoutSelected();
-    const isLocked = locked || freeLock;
-    return itemSlot(freeLock ? null : inv.eq[slot], {
-      big: true, label: SLOT_NAMES[slot] || slot, locked: isLocked,
-      selected: !freeLock && sel && sel.where === slot,
+    const equipped = inv.eq[slot];
+    return itemSlot(equipped, {
+      big: true, label: SLOT_NAMES[slot] || slot, locked,
+      selected: sel && sel.where === slot,
       attachContext: 'stash',
-      dragPayload: (!freeLock && inv.eq[slot]) ? { uid: inv.eq[slot].uid, from: 'loadout' } : null,
-      onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+      dragPayload: (!locked && equipped) ? { uid: equipped.uid, from: 'loadout' } : null,
+      onDropPayload: locked ? null : (payload) => this.handleDragDrop(payload, { type: 'equip', slot }),
+      ...(equipped && !locked ? this.itemContextHandlers(equipped, slot) : {}),
       onClick: (e) => {
-        if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
         if (locked) { toast('No Safe Pocket with loaner gear'); return; }
-        if (!inv.eq[slot]) return;
+        if (!equipped) return;
         if (e?.shiftKey) {
           this.sellPick = new Set();
-          this.shiftClickItem({ uid: inv.eq[slot].uid, where: 'loadout' });
+          this.shiftClickItem({ uid: equipped.uid, where: 'loadout' });
           return;
         }
         if (this.sellPick.size) this.sellPick = new Set();
-        this.selected = { uid: inv.eq[slot].uid, where: 'loadout' }; this.render();
+        this.selected = { uid: equipped.uid, where: 'loadout' }; this.render();
       },
     });
   },
@@ -234,6 +232,7 @@ export function applyLoadout(proto) {
   },
 
   renderArmorReadyWarning() {
+    // Free Kit is raid-load-in only — hub armor warnings still apply to the editable loadout.
     if (this.isFreeLoadoutSelected()) return null;
     const warn = equippedArmorDurabilityWarnings(this.inv);
     if (!warn.hasWarning) return null;
@@ -244,10 +243,6 @@ export function applyLoadout(proto) {
   },
 
   shiftClickItem({ uid, where }) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     if (where === 'stash') {
       const item = this.d.stash.find((i) => i.uid === uid);
       if (!item) return;
@@ -275,16 +270,14 @@ export function applyLoadout(proto) {
     this.render();
   },
 
+  /** @deprecated Hub no longer locks inventory when Free Kit is pending. */
   freeKitOverlay() {
-    return h('div.free-kit-overlay',
-      h('div.free-kit-overlay-title', 'Free Kit Selected'),
-      h('div.free-kit-overlay-sub', 'Gear is issued when you load into the raid'),
-    );
+    return h('div');
   },
 
+  /** Pass-through — Free Kit never overlays or locks the hub stash/inventory. */
   wrapFreeKitLock(content) {
-    if (!this.isFreeLoadoutSelected()) return content;
-    return h('div.free-kit-lock', content, this.freeKitOverlay());
+    return content;
   },
 
   renderLoadoutSections(inv, sel) {
@@ -303,10 +296,8 @@ export function applyLoadout(proto) {
     grow.appendChild(this.renderEquipSlot(inv, 'kit', sel));
     for (const slot of ARMOR_SLOTS) grow.appendChild(this.renderEquipSlot(inv, slot, sel));
     gear.appendChild(grow);
-    if (!this.isFreeLoadoutSelected()) {
-      const hud = readArmorHud(inv);
-      if (hud.setName) gear.appendChild(h('div.small.muted', `Set ${hud.setName}`));
-    }
+    const hud = readArmorHud(inv);
+    if (hud.setName) gear.appendChild(h('div.small.muted', `Set ${hud.setName}`));
     wrap.appendChild(gear);
 
     const qSlots = inv.activeQuickSlots();
@@ -322,10 +313,10 @@ export function applyLoadout(proto) {
       const safe = h('div.loadout-block');
       safe.appendChild(h('div.loadout-label', `Safe Pocket (${sSlots.length})`));
       const srow = h('div.loadout');
-      const locked = this.hasLoaner() || this.isFreeLoadoutSelected();
+      const locked = this.hasLoaner();
       for (const slot of sSlots) srow.appendChild(this.renderEquipSlot(inv, slot, sel, { locked }));
       safe.appendChild(srow);
-      if (this.hasLoaner() && !this.isFreeLoadoutSelected()) {
+      if (this.hasLoaner()) {
         safe.appendChild(h('div.small.muted', 'Safe Pocket disabled while carrying loaner gear.'));
       }
       wrap.appendChild(safe);
@@ -373,22 +364,22 @@ export function applyLoadout(proto) {
     const weight = inv.totalWeight();
     const cap = inv.weightCap();
     const sel = this.findSelected();
-    const freeLock = this.isFreeLoadoutSelected();
 
     const invTitle = h('div.pane-title');
     invTitle.appendChild(h('h2', 'Inventory'));
-    if (!freeLock) {
-      invTitle.appendChild(h('span.grow'));
-      invTitle.appendChild(btn('Unpack all', () => this.unpackAllToStash(), 'small ghost'));
-    }
+    invTitle.appendChild(h('span.grow'));
+    invTitle.appendChild(btn('Unpack all', () => this.unpackAllToStash(), 'small ghost'));
     loadoutPane.appendChild(invTitle);
-    if (freeLock) {
-      loadoutPane.appendChild(h('div.row', { style: { marginBottom: '8px', gap: '8px' } },
-        btn('Use Custom Loadout', () => this.clearFreeKit(), 'small primary'),
-      ));
-    }
+    // Free Loadout toggle stays available; inventory always remains editable.
+    loadoutPane.appendChild(h('div.row', { style: { marginBottom: '8px', gap: '8px' } },
+      btn(
+        this.isFreeLoadoutSelected() ? 'Use Custom Loadout' : 'Free Loadout',
+        () => this.takeFreeKit(),
+        this.isFreeLoadoutSelected() ? 'small primary' : 'small',
+      ),
+    ));
     loadoutPane.appendChild(h('div.bars',
-      h('span', 'Loadout: ', h('b', freeLock ? 'Free Kit' : (inv.eq.kit ? inv.kitDef().name : 'None'))),
+      h('span', 'Loadout: ', h('b', inv.eq.kit ? inv.kitDef().name : 'None')),
       h('span', 'Slots: ', h('b', `${inv.bagCount()}/${inv.slots()}`)),
       h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight: ', h('b', `${weight.toFixed(1)}/${cap} kg`), weight > cap ? ' OVERWEIGHT: slower, less stamina' : ''),
       h('span', 'HP ', h('b', stats.hp)), h('span', 'Mana ', h('b', stats.mana)), h('span', 'Speed ', h('b', Math.round(stats.speed))),
@@ -401,15 +392,14 @@ export function applyLoadout(proto) {
     const bag = h('div.grid');
     inv.ensureBagSlots();
     for (let i = 0; i < inv.slots(); i++) {
-      const it = freeLock ? null : inv.bag[i];
+      const it = inv.bag[i];
       bag.appendChild(itemSlot(it, {
-        locked: freeLock,
-        selected: !freeLock && sel && it && sel.item.uid === it.uid,
+        selected: sel && it && sel.item.uid === it.uid,
         attachContext: 'stash',
-        dragPayload: (!freeLock && it) ? { uid: it.uid, from: 'bag', index: i } : null,
-        onDropPayload: freeLock ? null : (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
+        dragPayload: it ? { uid: it.uid, from: 'bag', index: i } : null,
+        onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'bag', index: i }),
+        ...(it ? this.itemContextHandlers(it, 'bag') : {}),
         onClick: (e) => {
-          if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
           if (!it) return;
           if (e?.shiftKey) {
             this.sellPick = new Set();
@@ -422,8 +412,8 @@ export function applyLoadout(proto) {
       }));
     }
     loadoutInner.appendChild(bag);
-    loadoutPane.appendChild(this.wrapFreeKitLock(loadoutInner));
-    if (this.hasLoaner() && !freeLock) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
+    loadoutPane.appendChild(loadoutInner);
+    if (this.hasLoaner()) loadoutPane.appendChild(h('div.small.muted.mt', 'Loaner gear (L) is returned after the raid and disables the Safe Pocket.'));
 
     const filtered = this.sortedStash(this.stashFilter, this.stashArmorClass);
     const stashValue = sumDisplayedItemValues(filtered);
@@ -474,6 +464,7 @@ export function applyLoadout(proto) {
         attachContext: 'stash',
         dragPayload: { uid: it.uid, from: 'stash' },
         onDropPayload: (payload) => this.handleDragDrop(payload, { type: 'stash', ontoUid: it.uid }),
+        ...this.itemContextHandlers(it, 'stash'),
         onClick: (e) => {
           if (e?.ctrlKey || e?.metaKey) { this.toggleMultiSelect(it); return; }
           if (e?.shiftKey) { this.sellPick = new Set(); this.shiftClickItem({ uid: it.uid, where: 'stash' }); return; }
@@ -499,10 +490,6 @@ export function applyLoadout(proto) {
 
   handleDragDrop(payload, target) {
     if (!payload?.uid) return;
-    if (this.isFreeLoadoutSelected() && target?.type !== 'stash') {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const inv = this.inv;
     // Resolve source item
     let from = payload.from;
@@ -640,10 +627,6 @@ export function applyLoadout(proto) {
   },
 
   equipFromStash(item, slot) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const inv = this.inv;
     const maxSlots = this.stashMaxSlots();
     for (const ov of inv.ensureBagSlots()) {
@@ -688,10 +671,6 @@ export function applyLoadout(proto) {
   },
 
   stashToBag(item) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const inv = this.inv;
     if (!inv.canFit(item)) { sfx.play('deny'); toast('No free slot in your Loadout'); return; }
     this.d.stash = this.d.stash.filter((i) => i.uid !== item.uid);
@@ -709,6 +688,7 @@ export function applyLoadout(proto) {
   applyFreeKit({ onDone, confirm = true } = {}) {
     const run = () => {
       // Flag only — Free Kit items are issued at raid load-in, never in the hub.
+      // Hub inventory stays fully editable; Free Kit does not lock or overlay Stash.
       this.stripLoanerItems();
       this.d.freeLoadout = true;
       this.d.freeKit = true;
@@ -721,7 +701,7 @@ export function applyLoadout(proto) {
     if (confirm && !this.isFreeLoadoutSelected()) {
       modal(
         'Take the free starter Loadout?',
-        [h('p', 'Loaner gear is issued when you load into the raid — not before. Your current loadout stays put and is locked until you clear Free Kit or finish the raid. Loaner gear cannot be sold.')],
+        [h('p', 'Free Kit gear is issued when you load into the raid — not before. Your current loadout stays in the hub and remains editable. Clear Free Kit anytime with Use Custom Loadout.')],
         [['Cancel'], ['Take it', run, 'primary']],
       );
     } else run();
