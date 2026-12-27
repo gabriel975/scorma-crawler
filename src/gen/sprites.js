@@ -14,9 +14,10 @@ export const PLAYER = {
     '...0666666660...',
     '....06677660....',
     '...00dddddd00...',
-    '..0c0dddddd0c0..',
-    '..0c0dd00dd0c0..',
-    '..06.0dddd0.60..',
+    // Outer outline only — sleeve/hand colors abut torso (no black gap).
+    '..0ccddddddcc0..',
+    '..0ccddddddcc0..',
+    '..066dddddd660..',
     '.....0d00d0.....',
     '.....0a00a0.....',
     '.....00..00.....',
@@ -32,9 +33,9 @@ export const PLAYER = {
     '....0aaaaaa0....',
     '....00666600....',
     '...0ddcccccd0...',
-    '..0d0ccccccc0d0.',
-    '..0d0ccrrccc0d0.',
-    '..06.0ccccc0.60.',
+    '..0ddcccccccdd0.',
+    '..0ddcccccccdd0.',
+    '..066ccccccc660.',
     '.....0d00d0.....',
     '.....0a00a0.....',
     '.....00..00.....',
@@ -49,17 +50,18 @@ export const PLAYER = {
     '...0606666aa0...',
     '...0666666a0....',
     '....06676600....',
-    '....0ddddd0c0...',
-    '...0dddddd0cc0..',
-    '...06ddddd0cc0..',
-    '...00dddd00c0...',
+    // Backpack + arm flush — no transparent/black seam at the torso join.
+    '....0dddddcc0...',
+    '...0ddddddccc0..',
+    '...06dddddccc0..',
+    '...00ddddccc0...',
     '.....0d0d0......',
     '.....0a0a0......',
     '.....00.00......',
   ],
 };
 
-// Downed player (lying) 16x16
+// Downed player (lying) 16x16 — continuous silhouette (head↔torso↔arm↔legs).
 export const PLAYER_DOWNED = [
   '................',
   '................',
@@ -67,13 +69,13 @@ export const PLAYER_DOWNED = [
   '................',
   '................',
   '..000000000000..',
-  '.0aaaa0dddddd00.',
-  '0aaaaa06ddddddc0',
-  '0a66aa06ddddddc0',
-  '.0666a0dddddd00.',
-  '..000000d00d00..',
-  '........0a00a0..',
-  '........00..00..',
+  '.0aaaadddddddc0.',
+  '0aaaaaadddddddc0',
+  '0a66aaadddddddc0',
+  '.0666addddddd00.',
+  '..0000add00dd0..',
+  '......0a00a0....',
+  '......00..00....',
   '................',
   '................',
   '................',
@@ -397,126 +399,179 @@ export const TOMB_LICH = (() => {
   return c.rows();
 })();
 
-// Aethelgard 44x44, faces right — DRILL_COLOSSUS footprint, shattered brass + astral core.
-function makeAethelgard(archon = false) {
+// Aethelgard 44x44 — tall shattered humanoid (NOT a drill-tank). Same canvas as Colossus for bake size.
+// Hitbox still comes from BOSSES.aethelgard.size; sprite footprint stays 44×44.
+function makeAethelgard() {
   const c = canvas(44, 44);
-  const cx = 16;
-  const cy = archon ? 21 : 22;
+  const cx = 22;
 
-  // Fractured astrolabe rails (track slots): brass with void gaps.
-  c.box(4, 2, 30, 7, '0');
-  c.rect(5, 3, 28, 5, 't');
-  for (let x = 6; x < 32; x += 3) {
-    const gap = (x + (archon ? 2 : 0)) % 9 === 0;
-    c.rect(x, 4, gap ? 2 : 1, 3, gap ? 'o' : (archon && x % 6 === 0 ? 'p' : 'm'));
-  }
-  c.box(4, 35, 30, 7, '0');
-  c.rect(5, 36, 28, 5, 't');
-  for (let x = 7; x < 33; x += 3) c.rect(x, 37, 1, 3, x % 6 === 0 ? 'c' : 't');
-
-  // Brass hull (steel hull footprint).
-  c.box(2, 8, 32, 28, '0');
-  c.rect(3, 9, 30, 26, 't');
-  c.rect(3, 9, 30, 1, archon ? 'p' : 'm');
-  c.rect(3, 9, 1, 26, 'c');
-
-  // Cracked chest plate (reactor well).
-  c.box(8, 13, 16, 17, '0');
-  c.rect(9, 14, 14, 15, archon ? 'c' : 'm');
-  c.rect(10, 15, 12, 13, 'c');
-  for (let y = 16; y < 29; y += 4) {
-    c.rect(10, y, 12, 1, '0');
-    c.set(13, y, 'o');
-    c.set(14, y, archon ? 'p' : 'f');
-  }
-  c.rect(11, 19, 1, 7, '0');
-  c.set(11, 22, 'p');
-  c.rect(20, 18, 1, 9, '0');
-  c.set(20, 23, 'o');
-
-  // Radial brass spokes into the hull.
-  for (let i = 0; i < 8; i++) {
-    const a = 0.35 + (i / 8) * Math.PI * 1.35;
-    for (let d = 6; d < 13; d++) {
-      const x = Math.round(cx + Math.cos(a) * d);
-      const y = Math.round(cy + Math.sin(a) * d);
-      c.set(x, y, d % 4 === 0 ? '0' : i % 2 ? 't' : 'm');
-    }
-  }
-
-  // Broken astrolabe rings (left / upper arcs).
-  for (const pair of archon
-    ? [[11, 'p'], [9, 'o'], [7, 'm']]
-    : [[11, 'm'], [9, 'c'], [7, 't']]) {
+  // Broken astrolabe arcs (behind) — open crescent, never a hull rail.
+  for (const pair of [[20, 'm'], [16, 'c'], [13, 't']]) {
     const r = /** @type {number} */ (pair[0]);
     const ch = /** @type {string} */ (pair[1]);
-    for (let a = 0; a < 14; a++) {
-      const ang = Math.PI * 0.62 + (a / 14) * Math.PI * 1.05;
+    for (let a = 0; a < 22; a++) {
+      const ang = -1.15 + (a / 22) * Math.PI * 1.4;
+      if (a >= 9 && a <= 12) continue;
       const x = Math.round(cx + Math.cos(ang) * r);
-      const y = Math.round(cy + Math.sin(ang) * r);
+      const y = Math.round(14 + Math.sin(ang) * (r * 0.42));
       c.set(x, y, ch);
-      if (a % 3 === 0) c.set(x + 1, y, '0');
     }
   }
 
-  // Astral / void core (o / p / f).
-  c.disc(cx, cy, 6, '0');
-  c.disc(cx, cy, 5, 'o');
-  c.disc(cx, cy, 4, 'p');
-  c.disc(cx, cy - 1, 2, 'f');
-  c.disc(cx - 1, cy - 2, 1, archon ? 'p' : '5');
-
-  // Brass mask + hood; Archon variant is taller with violet trim.
-  const hoodY = archon ? 7 : 9;
-  const hoodH = archon ? 8 : 5;
-  if (archon) {
-    c.box(12, 4, 8, 4, '0');
-    c.rect(13, 5, 6, 2, 'p');
-    c.rect(15, 3, 2, 3, 'm');
-  }
-  c.box(9, hoodY, 14, hoodH, '0');
-  c.rect(10, hoodY + 1, 12, hoodH - 2, 'm');
-  c.rect(11, hoodY + 2, 10, hoodH - 4, 't');
-  c.rect(12, hoodY + 3, 2, 2, 'f');
-  c.rect(17, hoodY + 3, 2, 2, 'f');
-  c.rect(13, hoodY + hoodH - 2, 6, 1, '0');
-
-  // Void lance (drill arm position).
-  c.box(31, 14, 7, 16, '0');
-  c.rect(32, 15, 5, 14, 't');
-  for (let y = 16; y < 28; y += 3) {
-    c.set(33, y, 'o');
-    c.set(34, y, archon ? 'p' : 'c');
-  }
-  c.box(36, 16, 4, 12, '0');
-  c.rect(37, 17, 2, 10, 'o');
-  c.rect(37, 18, 2, 8, 'p');
-  for (let x = 38; x < 44; x++) {
-    const h = Math.max(1, Math.round(11 - (x - 37) * 2.4));
-    const y = cy - Math.floor(h / 2);
-    c.rect(x, y, 1, h, x % 2 ? 'f' : 'p');
-    c.set(x, y, '0');
-    c.set(x, y + h - 1, '0');
+  // Elongated helm (tapered, not a square mask).
+  c.rect(18, 1, 8, 1, 'n');
+  c.rect(17, 2, 10, 1, 'm');
+  c.rect(16, 3, 12, 2, '0');
+  c.rect(17, 3, 10, 7, 't');
+  c.rect(18, 4, 8, 5, 'c');
+  c.rect(19, 5, 2, 2, 'f');
+  c.rect(23, 5, 2, 2, 'f');
+  c.rect(20, 8, 4, 1, '0');
+  // Crown spikes seated flush on helm.
+  for (const x of [18, 21, 24]) {
+    c.set(x, 0, 'n');
+    c.set(x, 1, 'm');
+    c.set(x, 2, 'm');
   }
 
-  // Corner brass pylons (exhaust stacks) — cracked, venting void.
-  c.box(5, 10, 4, 4, 'm');
-  c.box(5, 30, 4, 4, 'c');
-  c.rect(6, 11, 2, 1, '0');
-  c.rect(6, 31, 2, 1, '0');
-  c.set(7, 12, archon ? 'p' : 'o');
-  c.set(7, 32, 'f');
+  // Tapered / fractured torso (diamond-ish — not a Colossus rectangle).
+  // Shoulders wide → waist narrow → hips wider.
+  for (let y = 11; y < 27; y++) {
+    const t = (y - 11) / 16;
+    const half = Math.round(7 - Math.abs(t - 0.45) * 6);
+    const x0 = cx - half;
+    c.rect(x0, y, half * 2, 1, '0');
+    c.rect(x0 + 1, y, half * 2 - 2, 1, y % 3 === 0 ? 'c' : 't');
+  }
+  // Jagged fracture bites out of the silhouette
+  for (const [x, y] of [[15, 14], [16, 15], [28, 16], [27, 17], [18, 22], [25, 23]]) {
+    c.set(x, y, '.');
+    c.set(x, y + 1, '0');
+  }
+  // Void core
+  c.disc(cx, 18, 4, '0');
+  c.disc(cx, 18, 3, 'o');
+  c.disc(cx, 18, 2, 'p');
+  c.set(cx - 1, 17, 'f');
 
-  // Side void vents (steel vent slots).
-  for (let y = 12; y < 32; y += 4) c.rect(27, y, 4, 2, archon ? 'p' : 'o');
+  // Angled pauldron shards (diagonal, not box shoulders).
+  for (let i = 0; i < 5; i++) {
+    c.rect(9 + i, 12 + i, 3, 2, '0');
+    c.rect(10 + i, 12 + i, 2, 1, 'm');
+    c.rect(30 - i, 12 + i, 3, 2, '0');
+    c.rect(30 - i, 12 + i, 2, 1, 'm');
+  }
+
+  // Thin connected arms (no drill).
+  for (let y = 17; y < 30; y++) {
+    c.set(10, y, '0');
+    c.set(11, y, 't');
+    c.set(32, y, '0');
+    c.set(33, y, 't');
+  }
+  c.rect(9, 29, 4, 3, 'm');
+  c.rect(31, 29, 4, 3, 'm');
+  c.set(10, 30, 'o');
+  c.set(33, 30, 'p');
+
+  // Vertical ring-staff (left of body) — upright, not a lateral cone.
+  c.rect(5, 8, 2, 22, '0');
+  c.rect(5, 9, 1, 20, 'c');
+  for (const y of [10, 16, 22]) {
+    c.disc(6, y, 2, '0');
+    c.disc(6, y, 1, y === 16 ? 'p' : 'm');
+  }
+
+  // Digitigrade / staggered legs (asymmetric stance).
+  c.rect(17, 26, 4, 1, '0');
+  c.rect(18, 27, 3, 10, 't');
+  c.rect(17, 36, 4, 2, '0');
+  c.rect(17, 37, 5, 3, 'm');
+  c.rect(24, 26, 4, 1, '0');
+  c.rect(25, 27, 3, 8, 't');
+  c.rect(26, 35, 3, 2, '0');
+  c.rect(25, 36, 5, 4, 'm');
+
+  // Falling shard debris
+  for (const [x, y] of [[3, 32], [8, 38], [12, 41], [34, 34], [38, 39]]) {
+    c.set(x, y, 't');
+    c.set(x + 1, y, 'm');
+  }
 
   return c.rows();
 }
 
-export const AETHELGARD = makeAethelgard(false);
+// Observatory Archon 44x44 — floating celestial torso + constellation rings (no legs, no drill).
+function makeObservatoryArchon() {
+  const c = canvas(44, 44);
+  const cx = 22;
 
-// Observatory Archon — colder violet rings, taller hood, brighter core fringe.
-export const OBSERVATORY_ARCHON = makeAethelgard(true);
+  // Outer constellation ring (full circle — signature vs Aethelgard's arcs).
+  for (let a = 0; a < 48; a++) {
+    const ang = (a / 48) * Math.PI * 2;
+    const x = Math.round(cx + Math.cos(ang) * 19);
+    const y = Math.round(18 + Math.sin(ang) * 14);
+    c.set(x, y, a % 5 === 0 ? 'p' : 'o');
+    if (a % 6 === 0) c.set(x, y, 'f');
+  }
+  // Inner ring
+  for (let a = 0; a < 32; a++) {
+    const ang = (a / 32) * Math.PI * 2 + 0.2;
+    const x = Math.round(cx + Math.cos(ang) * 12);
+    const y = Math.round(18 + Math.sin(ang) * 9);
+    c.set(x, y, a % 4 === 0 ? 'm' : 'c');
+  }
+
+  // Floating hooded bust (no bipedal legs).
+  c.box(14, 6, 16, 6, '0');
+  c.rect(15, 7, 14, 4, 'p');
+  c.rect(17, 5, 10, 3, 'o'); // tall astral crown band seated on hood
+  for (const x of [17, 20, 23, 26]) {
+    c.rect(x, 3, 1, 3, 'm');
+    c.set(x, 2, 'n');
+  }
+  c.disc(cx, 12, 5, '0');
+  c.disc(cx, 12, 4, '5');
+  c.rect(19, 11, 2, 2, 'p');
+  c.rect(23, 11, 2, 2, 'p');
+
+  // Suspended torso shard with bright core
+  c.box(15, 16, 14, 12, '0');
+  c.rect(16, 17, 12, 10, 'c');
+  c.rect(18, 18, 8, 8, 'o');
+  c.disc(cx, 22, 4, '0');
+  c.disc(cx, 22, 3, 'p');
+  c.disc(cx, 21, 2, 'f');
+
+  // Floating shoulder orbs (not pauldrons / not treads)
+  c.disc(10, 18, 4, '0');
+  c.disc(10, 18, 3, 'o');
+  c.disc(10, 18, 1, 'f');
+  c.disc(34, 18, 4, '0');
+  c.disc(34, 18, 3, 'o');
+  c.disc(34, 18, 1, 'f');
+
+  // Downward vapor trail / void legs (silhouette taper — no greaves)
+  for (let y = 28; y < 42; y++) {
+    const w = Math.max(2, 10 - Math.floor((y - 28) * 0.7));
+    c.rect(cx - Math.floor(w / 2), y, w, 1, y % 2 ? 'o' : 'p');
+    c.set(cx - Math.floor(w / 2), y, '0');
+    c.set(cx + Math.floor(w / 2), y, '0');
+  }
+  c.disc(cx, 40, 2, 'f');
+
+  // Orbiting mote accents
+  for (const [x, y] of [[4, 12], [40, 10], [6, 28], [38, 30], [22, 1]]) {
+    c.set(x, y, 'f');
+    c.set(x + 1, y, 'p');
+  }
+
+  return c.rows();
+}
+
+export const AETHELGARD = makeAethelgard();
+
+export const OBSERVATORY_ARCHON = makeObservatoryArchon();
 
 // ---------- Projectiles ----------
 export const BULLET = ['.mm.', 'mnnm', '.mm.'];

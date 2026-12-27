@@ -155,9 +155,9 @@ export function drawLookPortrait(ctx, size, look) {
     const s = ART_SCALE;
     const isCrown = look.hat.includes('archon');
     const boxW = 16 * s;
-    const boxH = isCrown ? 11 * s : 7 * s;
-    const headTopY = (8.2 - 3.55 + 0.85) * s;
-    drawCosmeticHat(ctx, look.hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
+    const boxH = isCrown ? 9 * s : 6 * s;
+    const headTopY = 1 * s;
+    drawCosmeticHat(ctx, look.hat, 0, headTopY - boxH + s, boxW, boxH);
   }
   ctx.restore();
 }

@@ -57,36 +57,56 @@ function drect(ctx, i, x, y, w, h, color) {
 export function paintRockTop(ctx, i, p, rng, biomeId) {
   dfill(ctx, i, p.wallTop);
   if (biomeId === 'foundry' || biomeId === 'mines' || biomeId === 'training') {
+    // Clear brick courses — readable at WORLD_ART_SCALE.
     for (let row = 0; row < 8; row++) {
       const y = 2 + row * 4;
-      drect(ctx, i, (row % 2) * 4, y, 14, 1, withAlpha(p.wall, '40'));
-      drect(ctx, i, 16 + (row % 2) * 3, y, 12, 1, withAlpha(p.wall, '40'));
+      drect(ctx, i, (row % 2) * 4, y, 14, 2, withAlpha(p.wall, '88'));
+      drect(ctx, i, 16 + (row % 2) * 3, y, 12, 2, withAlpha(p.wall, '77'));
+      drect(ctx, i, (row % 2) * 4, y, 14, 1, withAlpha('#0e0c10', '55'));
+    }
+    for (let col = 0; col < 4; col++) {
+      drect(ctx, i, 4 + col * 8, 2, 1, 28, withAlpha('#0e0c10', '44'));
     }
   } else if (biomeId === 'conservatory' || biomeId === 'roots') {
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < 14; k++) {
       const x = rng.int(2, 28);
-      drect(ctx, i, x, rng.int(1, 26), 1, rng.int(4, 10), withAlpha(p.wallEdge, '55'));
-      drect(ctx, i, x + 1, rng.int(2, 22), 1, rng.int(2, 6), withAlpha(p.wallEdge, '44'));
+      drect(ctx, i, x, rng.int(1, 26), 2, rng.int(5, 12), withAlpha(p.wallEdge, '99'));
+      drect(ctx, i, x + 1, rng.int(2, 22), 1, rng.int(3, 8), withAlpha(p.accent || p.wallEdge, '77'));
     }
   } else if (biomeId === 'observatory') {
-    for (let k = 0; k < 14; k++) {
-      drect(ctx, i, rng.int(1, 28), rng.int(1, 28), 3, 1, withAlpha(p.accent || p.wallEdge, '44'));
-    }
-    for (let k = 0; k < 8; k++) dpx(ctx, i, rng.int(2, 28), rng.int(2, 28), withAlpha(p.wallEdge, '55'));
-  } else {
     for (let k = 0; k < 18; k++) {
-      drect(ctx, i, rng.int(0, 30), rng.int(0, 30), rng.int(1, 4), 1, withAlpha(p.wallEdge, '33'));
+      drect(ctx, i, rng.int(1, 28), rng.int(1, 28), 4, 1, withAlpha(p.accent || p.wallEdge, '88'));
+    }
+    for (let k = 0; k < 12; k++) dpx(ctx, i, rng.int(2, 28), rng.int(2, 28), withAlpha(p.wallEdge, 'aa'));
+    // Brass inlay cross
+    drect(ctx, i, 14, 4, 4, 24, withAlpha(p.accent || '#d8b25a', '66'));
+    drect(ctx, i, 4, 14, 24, 4, withAlpha(p.accent || '#d8b25a', '66'));
+  } else {
+    // Tombs / catacombs — cracked stone blocks
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 2; col++) {
+        const x = col * 16 + (row % 2) * 4;
+        const y = row * 8;
+        drect(ctx, i, x, y, 14, 7, withAlpha(p.wall, '55'));
+        drect(ctx, i, x, y, 14, 1, withAlpha('#0e0c10', '77'));
+        drect(ctx, i, x, y, 1, 7, withAlpha('#0e0c10', '66'));
+      }
+    }
+    for (let k = 0; k < 10; k++) {
+      drect(ctx, i, rng.int(0, 30), rng.int(0, 30), rng.int(2, 5), 1, withAlpha(p.wallEdge, '88'));
     }
   }
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < 16; k++) {
     const x = rng.int(0, 28);
     const y = rng.int(0, 28);
-    drect(ctx, i, x, y, rng.int(1, 4), 1, withAlpha(p.wall, '55'));
-    drect(ctx, i, x, y + 1, 1, rng.int(1, 3), withAlpha(p.wall, '55'));
+    drect(ctx, i, x, y, rng.int(1, 4), 1, withAlpha(p.wall, '88'));
+    drect(ctx, i, x, y + 1, 1, rng.int(1, 3), withAlpha(p.wall, '77'));
   }
   // Dark outline rim
-  drect(ctx, i, 0, 0, D, 1, withAlpha('#0e0c10', '88'));
-  drect(ctx, i, 0, D - 1, D, 1, withAlpha('#0e0c10', 'aa'));
+  drect(ctx, i, 0, 0, D, 1, withAlpha('#0e0c10', 'bb'));
+  drect(ctx, i, 0, D - 1, D, 1, withAlpha('#0e0c10', 'cc'));
+  drect(ctx, i, 0, 0, 1, D, withAlpha('#0e0c10', '88'));
+  drect(ctx, i, D - 1, 0, 1, D, withAlpha('#0e0c10', '88'));
 }
 
 /**
@@ -100,28 +120,37 @@ export function paintWallFace(ctx, i, p, rng, biomeId) {
   dfill(ctx, i, p.wall);
   // Top ledge
   drect(ctx, i, 0, 0, D, 8, p.wallTop);
-  drect(ctx, i, 0, 8, D, 1, withAlpha(p.wallEdge, '88'));
-  drect(ctx, i, 0, 10, D, 1, withAlpha(p.wallEdge, '66'));
+  drect(ctx, i, 0, 8, D, 2, withAlpha(p.wallEdge, 'cc'));
+  drect(ctx, i, 0, 10, D, 1, withAlpha('#0e0c10', '88'));
   if (biomeId === 'foundry' || biomeId === 'mines' || biomeId === 'training') {
     for (let row = 0; row < 5; row++) {
-      drect(ctx, i, 2, 12 + row * 4, 12, 1, withAlpha(p.wallTop, '66'));
-      drect(ctx, i, 18, 14 + row * 4, 10, 1, withAlpha(p.wallTop, '66'));
+      drect(ctx, i, 2, 12 + row * 4, 12, 2, withAlpha(p.wallTop, '99'));
+      drect(ctx, i, 18, 14 + row * 4, 10, 2, withAlpha(p.wallTop, '88'));
+      drect(ctx, i, 2, 12 + row * 4, 12, 1, withAlpha('#0e0c10', '55'));
+    }
+    // Rivets
+    for (const [x, y] of [[4, 14], [14, 18], [22, 14], [28, 20], [8, 24]]) {
+      dpx(ctx, i, x, y, withAlpha(p.wallTop, 'cc'));
     }
   } else if (biomeId === 'conservatory' || biomeId === 'roots') {
-    for (let k = 0; k < 8; k++) {
-      drect(ctx, i, rng.int(2, 28), rng.int(12, 28), 1, rng.int(3, 7), withAlpha(p.accent, '55'));
+    for (let k = 0; k < 12; k++) {
+      drect(ctx, i, rng.int(2, 28), rng.int(12, 28), 2, rng.int(4, 9), withAlpha(p.accent, '88'));
     }
   } else if (biomeId === 'observatory') {
-    for (let k = 0; k < 10; k++) {
-      drect(ctx, i, rng.int(1, 28), rng.int(12, 28), rng.int(2, 5), 1, withAlpha(p.accent || '#d8b25a', '66'));
+    for (let k = 0; k < 12; k++) {
+      drect(ctx, i, rng.int(1, 28), rng.int(12, 28), rng.int(3, 6), 2, withAlpha(p.accent || '#d8b25a', '99'));
     }
+    drect(ctx, i, 12, 14, 8, 12, withAlpha(p.accent || '#d8b25a', '55'));
   } else {
-    for (let k = 0; k < 10; k++) {
-      drect(ctx, i, rng.int(1, 28), rng.int(12, 28), rng.int(2, 6), 1, withAlpha(p.wallTop, '55'));
+    // Catacombs bone niches / cracked courses
+    for (let row = 0; row < 4; row++) {
+      drect(ctx, i, 2, 12 + row * 5, 28, 1, withAlpha('#0e0c10', '88'));
+      drect(ctx, i, 4 + (row % 2) * 4, 13 + row * 5, 10, 3, withAlpha(p.wallTop, '77'));
+      drect(ctx, i, 18 + (row % 2) * 3, 13 + row * 5, 10, 3, withAlpha(p.wallTop, '66'));
     }
   }
   drect(ctx, i, 0, 30, D, 2, '#0e0c10');
-  drect(ctx, i, 0, 28, D, 2, withAlpha('#000000', '55'));
+  drect(ctx, i, 0, 28, D, 2, withAlpha('#000000', '77'));
 }
 
 /**
@@ -228,19 +257,37 @@ export function paintBiomeTileset(ctx, biome, TILE_IDX, TILESET_COUNT, rng) {
 
   for (let i = 0; i < 4; i++) {
     fillFloor(i, p.floor[i]);
-    // Low-contrast grain (readable under characters)
-    for (let k = 0; k < 14; k++) {
-      floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(
-        rng.chance(0.5) ? p.floor[(i + 1) % 4] : p.floor[(i + 2) % 4],
-        '55',
-      ));
+    // Large-scale variation that survives WORLD_ART_SCALE downscale in raids.
+    const alt = p.floor[(i + 1) % 4];
+    const alt2 = p.floor[(i + 2) % 4];
+    // Quadrant / checker blocks (2×2 detail cells → readable after shrink)
+    for (let qy = 0; qy < D; qy += 8) {
+      for (let qx = 0; qx < D; qx += 8) {
+        if (((qx + qy) / 8 + i) % 2 === 0) {
+          drect(ctx, i, qx + 1, qy + 1, 6, 6, withAlpha(alt, '55'));
+        }
+      }
+    }
+    // Grit flecks
+    for (let k = 0; k < 36; k++) {
+      floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(rng.chance(0.5) ? alt : alt2, 'aa'));
+    }
+    // Longer scuffs
+    for (let k = 0; k < 8; k++) {
+      drect(ctx, i, rng.int(0, 24), rng.int(0, 28), rng.int(4, 8), 2, withAlpha(alt, '77'));
     }
     if (i > 0) {
-      for (let k = 0; k < 4; k++) floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(p.floorDetail, '44'));
+      for (let k = 0; k < 10; k++) {
+        drect(ctx, i, rng.int(0, 28), rng.int(0, 28), 2, 2, withAlpha(p.floorDetail, '99'));
+      }
     }
-    // Subtle tile seam
-    drect(ctx, i, 0, 0, D, 1, withAlpha('#000000', '18'));
-    drect(ctx, i, 0, 0, 1, D, withAlpha('#000000', '18'));
+    // Bold tile seams
+    drect(ctx, i, 0, 0, D, 2, withAlpha('#000000', '66'));
+    drect(ctx, i, 0, 0, 2, D, withAlpha('#000000', '66'));
+    drect(ctx, i, 0, D - 2, D, 2, withAlpha('#ffffff', '22'));
+    drect(ctx, i, D - 2, 0, 2, D, withAlpha('#ffffff', '18'));
+    // Crack
+    drect(ctx, i, 4 + (i * 5) % 12, 10, 14, 2, withAlpha('#000000', '55'));
   }
 
   paintRockTop(ctx, 4, p, rng, biome.id);

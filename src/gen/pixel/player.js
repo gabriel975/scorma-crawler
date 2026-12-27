@@ -95,23 +95,22 @@ function clothesRemap(clothes) {
 export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, boxW = 16 * ART_SCALE, boxH = 0) {
   const s = ART_SCALE;
   const isCrown = hatId?.includes('archon');
-  const h = boxH || (isCrown ? 11 * s : 7 * s);
-  // Draw into the provided box; hats are authored as logical 16×H maps.
+  // Band sits on the last row — no empty bottom padding (that caused floating crowns).
   if (isCrown) {
-    // Archon crown — brass points, face stays clear below.
+    // Last rows are a visible brass seating band (not black outline — black
+    // vanishes on dark raid/board backgrounds and looks like a floating crown).
     const rows = [
-      '......m.......',
-      '.....mmm......',
+      '......n.......',
+      '.....mnm......',
       '....mnmnm.....',
-      '...mmmmmmm....',
-      '..m0mmmmm0m...',
+      '...mmnmmmm....',
+      '..mmmmmmmmm...',
       '..mmmmmmmmm...',
       '..0mmmmmmm0...',
-      '...0000000....',
-      '..............',
-      '..............',
-      '..............',
+      '...mmmmmmm....',
+      '...ccccccc....',
     ];
+    const h = boxH || rows.length * s;
     const scaleY = h / (rows.length * s);
     const scaleX = boxW / (16 * s);
     ctx.save();
@@ -121,16 +120,16 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, boxW = 16 * ART_SCAL
     ctx.restore();
     return;
   }
-  // Scout cap
+  // Scout cap — tan brim is the seating band (visible on dark backgrounds).
   const rows = [
-    '................',
-    '....00000000....',
+    '....0aaaaaa0....',
     '...0aaaaaaaa0...',
     '..0aabbbbbaa0...',
     '..0aaaaaaaaa0...',
-    '..00000000000...',
+    '..0aaaaaaaaa0...',
     '.0ccccccccccc0..',
   ];
+  const h = boxH || rows.length * s;
   const scaleY = h / (rows.length * s);
   const scaleX = boxW / (16 * s);
   ctx.save();
@@ -273,9 +272,10 @@ export function drawPlayerPortrait(ctx, size, opts = {}, drawLook = null) {
     const s = ART_SCALE;
     const isCrown = String(opts.hat).includes('archon');
     const boxW = 16 * s;
-    const boxH = isCrown ? 11 * s : 7 * s;
-    const headTopY = (8.2 - 3.55 + 0.85) * s;
-    drawCosmeticHat(ctx, opts.hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
+    const boxH = isCrown ? 9 * s : 6 * s;
+    // Seat visible band on hairline (row 1).
+    const headTopY = 1 * s;
+    drawCosmeticHat(ctx, opts.hat, 0, headTopY - boxH + s, boxW, boxH);
   }
   ctx.restore();
 }

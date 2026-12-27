@@ -130,19 +130,24 @@ export function drawArmorVest(ctx, setId, dir, frame, damaged, ox = 0, oy = 0) {
   } else if (dir === 'up') {
     fillPx(ctx, 4, 8 + by, 8, 5, t.mid, ox, oy);
     fillPx(ctx, 4, 8 + by, 8, 1, t.dark, ox, oy);
-    fillPx(ctx, 3, 8 + by, 2, 2, t.dark, ox, oy);
-    fillPx(ctx, 11, 8 + by, 2, 2, t.dark, ox, oy);
+    fillPx(ctx, 3, 8 + by, 3, 3, t.dark, ox, oy);
+    fillPx(ctx, 10, 8 + by, 3, 3, t.dark, ox, oy);
+    fillPx(ctx, 2, 10 + by, 2, 2, t.dark, ox, oy);
+    fillPx(ctx, 12, 10 + by, 2, 2, t.dark, ox, oy);
   } else {
     // down — torso plate over blue shirt region
     fillPx(ctx, 4, 8 + by, 8, 5, t.mid, ox, oy);
     fillPx(ctx, 4, 8 + by, 8, 1, t.hi, ox, oy);
     fillPx(ctx, 5, 9 + by, 6, 3, t.dark, ox, oy);
     fillPx(ctx, 6, 9 + by, 4, 2, t.mid, ox, oy);
-    // pauldrons
-    fillPx(ctx, 2, 8 + by, 3, 3, t.dark, ox, oy);
-    fillPx(ctx, 2, 8 + by, 3, 1, t.hi, ox, oy);
-    fillPx(ctx, 11, 8 + by, 3, 3, t.dark, ox, oy);
-    fillPx(ctx, 11, 8 + by, 3, 1, t.hi, ox, oy);
+    // Pauldrons flush with torso (overlap x=4/11 so no 1px gap at the shoulder).
+    fillPx(ctx, 2, 8 + by, 4, 3, t.dark, ox, oy);
+    fillPx(ctx, 2, 8 + by, 4, 1, t.hi, ox, oy);
+    fillPx(ctx, 10, 8 + by, 4, 3, t.dark, ox, oy);
+    fillPx(ctx, 10, 8 + by, 4, 1, t.hi, ox, oy);
+    // Sleeve stubs so hands stay attached under the plate.
+    fillPx(ctx, 2, 10 + by, 2, 2, t.dark, ox, oy);
+    fillPx(ctx, 12, 10 + by, 2, 2, t.dark, ox, oy);
   }
 
   // Kind accents
@@ -220,15 +225,17 @@ export function drawArmorHelmet(ctx, setId, dir, frame, damaged, ox = 0, oy = 0)
       px(ctx, 11, 1 + by, t.mid, ox, oy);
     }
     if (kind === 'crown' || kind === 'crest' || kind === 'circlet') {
+      // Spikes rise from the helm band — no floating gap above hair.
       fillPx(ctx, 5, 1 + by, 6, 1, t.accent, ox, oy);
       px(ctx, 7, 0 + by, t.accent, ox, oy);
+      px(ctx, 7, 1 + by, t.hi, ox, oy);
     }
     if (kind === 'great' || kind === 'kettle' || kind === 'bucket') {
       fillPx(ctx, 4, 2 + by, 8, 2, t.dark, ox, oy);
     }
   } else {
-    // down — cover hair, leave face window
-    fillPx(ctx, 5, 1 + by, 6, 3, t.mid, ox, oy);
+    // down — cover hair fully, leave face window
+    fillPx(ctx, 4, 1 + by, 8, 3, t.mid, ox, oy);
     fillPx(ctx, 5, 1 + by, 6, 1, t.hi, ox, oy);
     fillPx(ctx, 4, 2 + by, 8, 2, t.dark, ox, oy);
     // brow ridge above eyes (face rows 4–7 stay open)
@@ -257,11 +264,15 @@ export function drawArmorHelmet(ctx, setId, dir, frame, damaged, ox = 0, oy = 0)
       }
     }
     if (kind === 'crown' || kind === 'crest' || kind === 'circlet' || kind === 'cap') {
+      // Cover hair top with helm, then seat a visible accent band (not black).
+      fillPx(ctx, 4, 1 + by, 8, 2, t.mid, ox, oy);
       fillPx(ctx, 5, 1 + by, 6, 1, t.accent, ox, oy);
       if (kind === 'crown' || kind === 'crest') {
-        px(ctx, 5, 0 + by, t.accent, ox, oy);
+        for (const x of [5, 7, 9]) {
+          px(ctx, x, 0 + by, t.accent, ox, oy);
+          px(ctx, x, 1 + by, t.accent, ox, oy);
+        }
         px(ctx, 7, 0 + by, t.hi, ox, oy);
-        px(ctx, 9, 0 + by, t.accent, ox, oy);
       }
     }
     if (kind === 'headset') {
@@ -298,8 +309,10 @@ export function drawArmorLayersDowned(ctx, layers, ox = 0, oy = 0) {
   }
   if (layers.helmetSet) {
     const t = tones(pal(layers.helmetSet), !!layers.helmetDmg);
-    fillPx(ctx, 2, 6, 4, 3, t.mid, ox, oy);
-    fillPx(ctx, 2, 6, 4, 1, t.hi, ox, oy);
+    // Overlap the head↔torso join so the helm doesn't float off the downed body.
+    fillPx(ctx, 2, 6, 5, 3, t.mid, ox, oy);
+    fillPx(ctx, 2, 6, 5, 1, t.hi, ox, oy);
+    fillPx(ctx, 5, 7, 1, 2, t.dark, ox, oy);
     if (layers.helmetDmg) crack(ctx, [[3, 7]], ox, oy);
   }
 }

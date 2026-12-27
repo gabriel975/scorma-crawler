@@ -371,7 +371,7 @@ export function bakeAllTextures(scene) {
   // Cosmetics — pixel redraws
   const cosmeticBakes = [
     ['cosmetic_hat_scout', 16, 16],
-    ['cosmetic_hat_archon_crown', 16, 20],
+    ['cosmetic_hat_archon_crown', 16, 16],
     ['cosmetic_aura_ember', 32, 32],
     ['cosmetic_aura_rift_wide', 48, 48],
     ['cosmetic_outfit_foundry', 16, 16],

@@ -69,19 +69,39 @@ function opaqueCount(canvas) {
   assert.ok(faceL > faceR, `PLAYER.side face pixels lean left (L=${faceL} R=${faceR})`);
 }
 
-// Aethelgard distinct from Drill Colossus
+// Aethelgard / Archon silhouettes must stay distinct from Drill Colossus (same 44×44 bake).
 {
   assert.ok(S.AETHELGARD, 'AETHELGARD export required');
   assert.ok(S.OBSERVATORY_ARCHON, 'OBSERVATORY_ARCHON export required');
   assert.equal(S.AETHELGARD.length, S.DRILL_COLOSSUS.length);
   assert.equal(S.AETHELGARD[0].length, S.DRILL_COLOSSUS[0].length);
-  let diffs = 0;
-  for (let y = 0; y < S.AETHELGARD.length; y++) {
-    for (let x = 0; x < S.AETHELGARD[y].length; x++) {
-      if (S.AETHELGARD[y][x] !== S.DRILL_COLOSSUS[y][x]) diffs += 1;
+  assert.equal(S.OBSERVATORY_ARCHON.length, S.DRILL_COLOSSUS.length);
+  assert.equal(S.OBSERVATORY_ARCHON[0].length, S.DRILL_COLOSSUS[0].length);
+  const diffCount = (a, b) => {
+    let n = 0;
+    for (let y = 0; y < a.length; y++) {
+      for (let x = 0; x < a[y].length; x++) {
+        if (a[y][x] !== b[y][x]) n += 1;
+      }
+    }
+    return n;
+  };
+  const vsColossus = diffCount(S.AETHELGARD, S.DRILL_COLOSSUS);
+  const archonVsColossus = diffCount(S.OBSERVATORY_ARCHON, S.DRILL_COLOSSUS);
+  const archonVsAeth = diffCount(S.OBSERVATORY_ARCHON, S.AETHELGARD);
+  assert.ok(vsColossus > 400, `Aethelgard silhouette must clearly differ from Colossus (diffs=${vsColossus})`);
+  assert.ok(archonVsColossus > 400, `Observatory Archon must clearly differ from Colossus (diffs=${archonVsColossus})`);
+  assert.ok(archonVsAeth > 200, `Archon must differ from Aethelgard (diffs=${archonVsAeth})`);
+  // No lateral drill cone: rightmost 4 columns of Aethelgard should be mostly empty vs Colossus drill tip.
+  let aethRight = 0;
+  let colRight = 0;
+  for (let y = 0; y < 44; y++) {
+    for (let x = 40; x < 44; x++) {
+      if (S.AETHELGARD[y][x] !== '.') aethRight += 1;
+      if (S.DRILL_COLOSSUS[y][x] !== '.') colRight += 1;
     }
   }
-  assert.ok(diffs > 80, `Aethelgard must differ from Drill Colossus (diffs=${diffs})`);
+  assert.ok(colRight > aethRight, 'Colossus keeps the drill tip; Aethelgard should not mirror it');
 }
 
 // Bosses / enemies paint
