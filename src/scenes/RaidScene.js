@@ -38,6 +38,7 @@ import { keystoneScavengerEye } from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 import { PROP_LIGHT } from './raid/constants.js';
 import { updateGlowSprites } from './raid/RaidAtmosphere.js';
+import { getRenderQuality, LIGHT_MASK_SCALE } from '../systems/renderQuality.js';
 
 import { RaidMapBuilder } from './raid/RaidMapBuilder.js';
 import { RaidNetSync } from './raid/RaidNetSync.js';
@@ -232,6 +233,11 @@ export default class RaidScene extends Phaser.Scene {
 
   buildHud() {
     this.hud = new Hud(this);
+    // Paint minimap immediately — do not wait for raid.time_ to crawl past 0.25s
+    // (sharp 1080p frames can stall game-time while the world is already visible).
+    if (this.me) {
+      try { this.hud.updateMaps(this, this.me); } catch (_) { /* ignore */ }
+    }
     this.wheel = new Wheel();
     this.raidInv = new RaidInventory(this.me, {
       drop: (item, qty) => this.dropItem(item, qty),
@@ -399,6 +405,11 @@ export default class RaidScene extends Phaser.Scene {
     this.fx.update();
     if (this.fx.hitStopUntil) dt *= 0.05;
     this.time_ += dt;
+    // Auto graphics: step backing resolution down/up from sustained FPS (hysteresis + cooldown).
+    if (!this.paused && dt > 0) {
+      const fps = this.game?.loop?.actualFps;
+      getRenderQuality()?.updateAutoFps?.(dt, fps);
+    }
     if (!this.paused) {
       this.tileAnim?.update?.(time, delta);
       this.atmosphere?.update?.(dt);
@@ -1090,14 +1101,17 @@ export default class RaidScene extends Phaser.Scene {
     const halo = this._visionHalo ?? (me?.lightRadius || RULES.fog?.halo || 48);
     if (!me || !rt || !this.vision?.cone?.length) return;
     const cam = this.cameras.main;
-    const zoom = cam.zoom || RENDER_SCALE;
-    // worldView is the zoomed viewport top-left (scrollX/Y alone is NOT — it would
-    // shift every cutout by +(GAME_WIDTH/2)*(zoom-1) = +240,+135 under zoom=2).
+    const camZoom = cam.zoom || RENDER_SCALE;
+    // Mask buffer is always 960×540 (LIGHT_MASK_SCALE). Paint with that zoom so
+    // cutouts stay in mask space; SF0 display upscales under the live cam zoom.
+    const maskZoom = LIGHT_MASK_SCALE;
+    // worldView is the zoomed viewport top-left (scrollX alone is NOT when cam.width
+    // is the backing store). Prefer live worldView; fall back with cam-sized inset.
     const wvx = cam.worldView?.x
-      ?? (cam.scrollX + (cam.width - cam.width / zoom) * 0.5);
+      ?? (cam.scrollX + (cam.width - cam.width / camZoom) * 0.5);
     const wvy = cam.worldView?.y
-      ?? (cam.scrollY + (cam.height - cam.height / zoom) * 0.5);
-    const toScreen = (wx, wy) => [(wx - wvx) * zoom, (wy - wvy) * zoom];
+      ?? (cam.scrollY + (cam.height - cam.height / camZoom) * 0.5);
+    const toScreen = (wx, wy) => [(wx - wvx) * maskZoom, (wy - wvy) * maskZoom];
     rt.clear();
     rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
     const g = this.coneGfx;
@@ -1127,10 +1141,10 @@ export default class RaidScene extends Phaser.Scene {
     }
     rt.erase(g, 0, 0);
     const li = this.lightImg;
-    // light texture is ART_SCALE×; scale so world radius maps to screen pixels.
+    // light texture is ART_SCALE×; scale so world radius maps to mask pixels.
     const lightBase = 128 * ART_SCALE;
     li.setAlpha(0.9);
-    li.setScale((halo * 2.6 * zoom) / lightBase);
+    li.setScale((halo * 2.6 * maskZoom) / lightBase);
     {
       const [lx, ly] = toScreen(observer.x, observer.y);
       rt.erase(li, lx, ly);
@@ -1138,14 +1152,14 @@ export default class RaidScene extends Phaser.Scene {
     // Scout Module clears fog globally; still punch a soft light hole at the drone for readability
     if (me.drone?.scoutActive()) {
       li.setAlpha(0.35);
-      li.setScale((280 * 2 * zoom) / lightBase);
+      li.setScale((280 * 2 * maskZoom) / lightBase);
       const [lx, ly] = toScreen(me.drone.x, me.drone.y);
       rt.erase(li, lx, ly);
     }
     if (this._allyLights?.length) {
       li.setAlpha(0.85);
       for (const al of this._allyLights) {
-        li.setScale((al.r * 2 * zoom) / lightBase);
+        li.setScale((al.r * 2 * maskZoom) / lightBase);
         const [lx, ly] = toScreen(al.x, al.y);
         rt.erase(li, lx, ly);
       }
@@ -1157,7 +1171,7 @@ export default class RaidScene extends Phaser.Scene {
       const ty = Math.floor(l.y / TILE);
       if (!this.vision.isExplored(tx, ty)) return;
       li.setAlpha(0.8);
-      li.setScale((l.r * 2 * zoom) / lightBase);
+      li.setScale((l.r * 2 * maskZoom) / lightBase);
       const [lx, ly] = toScreen(l.x, l.y);
       rt.erase(li, lx, ly);
     };

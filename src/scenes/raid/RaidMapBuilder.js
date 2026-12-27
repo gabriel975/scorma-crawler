@@ -6,6 +6,13 @@ import {
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE, ART_SCALE, WORLD_ART_SCALE } from '../../config.js';
 import { applyRectHitbox, applyArtScale, bodyPx } from '../../gen/artScale.js';
+import {
+  getRenderQuality,
+  layoutScreenSpaceFog,
+  LIGHT_MASK_SCALE,
+  LIGHT_MASK_WIDTH,
+  LIGHT_MASK_HEIGHT,
+} from '../../systems/renderQuality.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
@@ -340,19 +347,32 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    // Under cam.zoom = RENDER_SCALE, scrollFactor(0) objects zoom around the camera center.
-    // Center darkRT and inverse-scale so its 960×540 tex maps 1:1 onto the viewport.
-    const screenW = GAME_WIDTH * RENDER_SCALE;
-    const screenH = GAME_HEIGHT * RENDER_SCALE;
-    this.darkRT = this.add.renderTexture(screenW / 2, screenH / 2, screenW, screenH)
+    // Main's fog recipe: fixed 960×540 darkRT, SF0, scale 1/LIGHT_MASK_SCALE.
+    // Camera zoom = backingW / GAME_WIDTH; layout recenters the mask on the live cam.
+    const rq = getRenderQuality();
+    rq?.refresh?.({ reason: 'raid-vision' });
+    const rs = (this.scale?.width ? this.scale.width / GAME_WIDTH : null)
+      || rq?.current?.renderScale
+      || RENDER_SCALE;
+    const cam = this.cameras.main;
+    cam.setZoom(rs);
+    // Under cam.zoom, SF0 objects zoom around the camera center — center + inverse
+    // scale so the 960×540 tex maps 1:1 onto the viewport (same as main at zoom=2).
+    this.darkRT = this.add.renderTexture(
+      LIGHT_MASK_WIDTH / 2,
+      LIGHT_MASK_HEIGHT / 2,
+      LIGHT_MASK_WIDTH,
+      LIGHT_MASK_HEIGHT,
+    )
       .setOrigin(0.5, 0.5)
-      .setScale(1 / RENDER_SCALE)
+      .setScale(1 / LIGHT_MASK_SCALE)
       .setScrollFactor(0)
       .setDepth(DEPTH_DARKNESS);
     this.lightImg = this.make.image({ key: 'light', add: false });
-    // Fog mask is screen-space (scrollFactor 0). Camera follow finalizes scroll in preRender.
-    const cam = this.cameras.main;
-    cam.setZoom(RENDER_SCALE);
+    this._renderScale = rs;
+    this._lightMaskScale = LIGHT_MASK_SCALE;
+    layoutScreenSpaceFog(this, rs);
+    // Follow lerp finalizes scroll in preRender — then paint mask in screen space.
     const prevPreRender = cam.preRender;
     cam.preRender = (resolution) => {
       prevPreRender.call(cam, resolution);
@@ -394,8 +414,11 @@ export const RaidMapBuilder = {
     this.physics.add.collider(this.me.sprite, this.propGroup);
     const cam = this.cameras.main;
     cam.startFollow(this.me.sprite, true, 0.12, 0.12);
-    cam.setZoom(RENDER_SCALE);
-    cam.setRoundPixels(false);
+    const rs = this._renderScale
+      || (this.scale?.width ? this.scale.width / GAME_WIDTH : RENDER_SCALE);
+    cam.setZoom(rs);
+    cam.setRoundPixels(true);
+    layoutScreenSpaceFog(this, rs);
     for (const r of this.roster) {
       if (r.id === this.myId) continue;
       const s = this.spawnFor(r.index, r.team);

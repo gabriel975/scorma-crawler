@@ -92,7 +92,7 @@ function defaults() {
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: true, shake: true, lowFx: false },
+    settings: { sound: true, shake: true, lowFx: false, graphics: 'auto' },
     /** Equipped cosmetics (visual only — never affect hitboxes). */
     cosmetics: { ...DEFAULT_COSMETICS },
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
@@ -427,11 +427,15 @@ export function migrateSave(data) {
   if (typeof data.selectedTier !== 'string') data.selectedTier = 'standard';
   if (!Array.isArray(data.selectedMutators)) data.selectedMutators = [];
 
-  // Cosmetics + lowFx — additive merge into SAVE_VERSION 6 (no version bump).
+  // Cosmetics + lowFx + graphics — additive merge into SAVE_VERSION 6 (no version bump).
   data.cosmetics = sanitizeCosmetics(data.cosmetics);
   if (!data.settings || typeof data.settings !== 'object') data.settings = { ...defaults().settings };
   else data.settings = { ...defaults().settings, ...data.settings };
   data.settings.lowFx = !!data.settings.lowFx;
+  {
+    const g = typeof data.settings.graphics === 'string' ? data.settings.graphics.trim().toLowerCase() : '';
+    data.settings.graphics = (g === 'performance' || g === 'perf' || g === 'low') ? 'performance' : 'auto';
+  }
 
   data.version = SAVE_VERSION;
   return data;

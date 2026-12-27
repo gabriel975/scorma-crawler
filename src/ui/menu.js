@@ -5,6 +5,7 @@ import { app } from '../app.js';
 import {
   BIND_ACTIONS, getBinds, saveBinds, resetBinds, reloadBinds, formatBind, eventToBindName, bindLabel,
 } from '../systems/keybinds.js';
+import { refreshRenderQuality } from '../systems/renderQuality.js';
 
 /** One-time "choose your name" screen (also shown once to existing saves, prefilled). */
 export function needsNameScreen(d = save.data) {
@@ -172,6 +173,12 @@ export function showSettings(onClose) {
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
   const lowFx = h('input', { type: 'checkbox', checked: !!d.settings.lowFx });
+  const graphicsMode = (d.settings.graphics === 'performance') ? 'performance' : 'auto';
+  const graphics = h('select.field.normal', { style: { minWidth: '180px' } },
+    h('option', { value: 'auto' }, 'Auto (sharp)'),
+    h('option', { value: 'performance' }, 'Performance'),
+  );
+  graphics.value = graphicsMode;
   const turnUrl = h('input.field.normal', { value: turn.urls || '', placeholder: 'turn:relay.example.com:3478' });
   const turnUser = h('input.field.normal', { value: turn.username || '', placeholder: 'username' });
   const turnPass = h('input.field.normal', { value: turn.credential || '', placeholder: 'credential' });
@@ -186,6 +193,9 @@ export function showSettings(onClose) {
   const body = h('div.col',
     h('div.settings-row', h('span', 'Sound'), sound),
     h('div.settings-row', h('span', 'Screen shake'), shake),
+    h('div.settings-row', h('span', 'Graphics'), graphics),
+    h('div.small.muted', { style: { margin: '0 0 8px' } },
+      'Auto renders at your screen resolution (capped ~1080p) and eases down if FPS drops. Performance locks 960×540.'),
     h('div.settings-row', h('span', 'Low FX'), lowFx),
     h('div.small.muted', { style: { margin: '0 0 8px' } }, 'Reduces particles, trails, and camera kick for school laptops.'),
     h('h3.mt', 'Controls'),
@@ -201,12 +211,14 @@ export function showSettings(onClose) {
     d.settings.sound = sound.checked;
     d.settings.shake = shake.checked;
     d.settings.lowFx = lowFx.checked;
+    d.settings.graphics = graphics.value === 'performance' ? 'performance' : 'auto';
     sfx.setEnabled(d.settings.sound);
     saveBinds(draft);
     reloadBinds();
     if (turnUrl.value.trim()) localStorage.setItem('scorma.turn', JSON.stringify({ urls: turnUrl.value.trim(), username: turnUser.value.trim(), credential: turnPass.value.trim() }));
     else localStorage.removeItem('scorma.turn');
     save.commit();
+    refreshRenderQuality({ reason: 'settings' });
     onClose?.();
   }, 'primary'], ['Cancel', () => { teardown(); onClose?.(); }]]);
   // Esc pop should also detach the rebind listener.

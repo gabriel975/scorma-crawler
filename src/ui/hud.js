@@ -129,11 +129,28 @@ export class Hud {
     root.appendChild(this.hintEl);
     setTimeout(() => this.hintEl && (this.hintEl.style.display = 'none'), 12000);
     this.bigMap = null;
-    this.lastMini = 0;
+    /** @type {number} raid-time stamp (legacy); wall clock drives the real throttle. */
+    this.lastMini = -1;
+    this.lastSlow = 0;
+    /** @type {number} performance.now() of last minimap paint */
+    this._lastMiniWall = 0;
+    this._miniIntervalMs = 250;
   }
 
   destroy() {
     this.root.remove();
+  }
+
+  /** Wall-clock throttle so slow raid.time_ (heavy frames) cannot leave the minimap blank. */
+  _shouldPaintMaps() {
+    const now = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now()
+      : Date.now();
+    if (now - this._lastMiniWall >= this._miniIntervalMs) {
+      this._lastMiniWall = now;
+      return true;
+    }
+    return false;
   }
 
   fillWeaponSlot(el, item, { active = false, bind = '' } = {}) {
@@ -168,7 +185,7 @@ export class Hud {
     this.miasmaFx.style.background = p.inMiasma ? 'radial-gradient(ellipse at center, transparent 30%, rgba(120,60,180,0.55) 100%)' : 'none';
 
     if (raid.time_ - (this.lastSlow || 0) < 0.1) {
-      if (raid.time_ - this.lastMini > 0.25) this.updateMaps(raid, p);
+      if (this._shouldPaintMaps()) this.updateMaps(raid, p);
       return;
     }
     this.lastSlow = raid.time_;
@@ -290,7 +307,7 @@ export class Hud {
 
     this.updateBoss(raid.boss, raid.bossVisible);
 
-    if (raid.time_ - this.lastMini > 0.25) this.updateMaps(raid, p);
+    if (this._shouldPaintMaps()) this.updateMaps(raid, p);
     clear(this.squad);
     for (const o of raid.remotePlayers()) {
       const col = TEAM_COLORS[(o.team || 1) - 1];
@@ -348,13 +365,17 @@ export class Hud {
   }
 
   updateMaps(raid, p) {
-    this.lastMini = raid.time_;
+    this.lastMini = raid?.time_ ?? this.lastMini;
+    this._lastMiniWall = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now()
+      : Date.now();
     this.drawMap(this.miniCtx, 150, raid, p, 1);
     if (this.bigMap) this.drawMap(this.bigMap.ctx, 480, raid, p, 2);
   }
 
   drawMap(ctx, size, raid, p, zoom) {
     const lvl = raid.level;
+    if (!lvl?.w || !lvl?.h || !raid.explored || !p) return;
     const scale = size / Math.max(lvl.w, lvl.h);
     const pal = raid.biome?.palette;
     const floorRgb = hexToRgb(pal?.floor?.[0]) || [60, 56, 72];
@@ -382,7 +403,10 @@ export class Hud {
         if (raid.miasma && raid.miasma[i]) { r = 120; g = 60; b = 180; }
         data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
       }
-    if (this.mapCanvas.width !== lvl.w) { this.mapCanvas.width = lvl.w; this.mapCanvas.height = lvl.h; }
+    if (this.mapCanvas.width !== lvl.w || this.mapCanvas.height !== lvl.h) {
+      this.mapCanvas.width = lvl.w;
+      this.mapCanvas.height = lvl.h;
+    }
     this.mapCanvas.getContext('2d').putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.mapCanvas, 0, 0, lvl.w, lvl.h, 0, 0, lvl.w * scale, lvl.h * scale);
@@ -447,6 +471,7 @@ export class Hud {
     this.root.appendChild(el);
     this.bigMap = { el, ctx: c.getContext('2d') };
     this.lastMini = -1;
+    this._lastMiniWall = 0;
   }
 
   prompt(text, progress = null) {

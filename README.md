@@ -3,13 +3,21 @@
 Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.5.0`
+**Version:** `3.5.1`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.5.1
+
+**Sharp raids on pixel art:** DPR-aware backing (capped ~1920×1080) with Auto/Performance graphics, FPS quality steps, fixed 960×540 darkness mask scaled under camera zoom, minimap wall-clock paint, and Performance→Auto restore to sharp — on top of the restored nearest-neighbor pixel art.
 
 ### v3.5.0
 
 **Original pixel art restored:** v3.0.0 sprites for items, weapons, characters, enemies, and bosses; layered armor redrawn in the same palette; world tiles/props/lighting kept pixel-art with extra detail; nearest-neighbor rendering; distinct Aethelgard boss art. Gameplay, saves, hitboxes, and co-op sync unchanged. Includes v3.4.1–v3.4.3 (frameless lobby, freeze fix, specific death causes).
+
+### v3.4.4
+
+**Sharp raids + lighting:** DPR-aware backing (capped ~1920×1080) with Auto/Performance graphics, FPS quality steps, fixed 960×540 darkness mask scaled under camera zoom (aligned at every resolution, constant fog fill-rate), minimap wall-clock paint, and Performance→Auto restore to sharp.
 
 ### v3.4.3
 
