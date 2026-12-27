@@ -19,7 +19,8 @@ assert.ok(!/deploy-top\.slim[\s\S]*← Lobby/.test(stash), 'Lobby button not in 
 assert.ok(stash.includes('onPreRaidSelectFreeKit'), 'pre-raid Free Loadout select handler');
 assert.ok(stash.includes("btn('Free Loadout', () => this.onPreRaidSelectFreeKit()"), 'pre-raid Free Loadout select button');
 assert.ok(stash.includes('Use Custom Loadout'), 'can clear Free Loadout before launch');
-assert.ok(stash.includes('Free Kit Selected'), 'Free Kit overlay copy');
+assert.ok(!stash.includes('Free Kit Selected'), 'Free Kit overlay copy removed');
+assert.ok(stash.includes('Never auto-select Free Kit'), 'Ready Up keeps player loadout');
 assert.ok(!stash.includes("btn('Free Loadout', () => this.takeFreeKit(), 'big')") || stash.includes("renderDeployBottom"), 'standalone Free Loadout stays on deploy bottom only');
 const preRaidFn = stash.slice(stash.indexOf('renderPreRaid('), stash.indexOf('onPreRaidSelectFreeKit'));
 assert.ok(!/detail[\s\S]*btn\('Free Loadout'/.test(preRaidFn) || preRaidFn.includes('pre-raid-free-ready'), 'Free Loadout is on ready row');

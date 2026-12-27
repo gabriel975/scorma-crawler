@@ -291,6 +291,11 @@ export function applyCore(proto) {
       this.render();
       return;
     }
+    if (this.itemMenu) {
+      this.itemMenu = null;
+      this.render();
+      return;
+    }
     if (this.peerMenu) {
       this.peerMenu = null;
       this.render();
@@ -327,6 +332,7 @@ export function applyCore(proto) {
     this.setJoinOpen(false);
     this.preRaid = false;
     this.peerMenu = null;
+    this.itemMenu = null;
     this.render();
   },
 
@@ -336,6 +342,7 @@ export function applyCore(proto) {
     this.mapSelectOpen = false;
     this.setJoinOpen(false);
     this.peerMenu = null;
+    this.itemMenu = null;
     this.profileOpen = false;
     this.render();
   },
@@ -383,6 +390,7 @@ export function applyCore(proto) {
           this.mapSelectOpen = false;
           this.setJoinOpen(false);
           this.peerMenu = null;
+          this.itemMenu = null;
           this.profileOpen = false;
           this.render();
         },
@@ -398,7 +406,7 @@ export function applyCore(proto) {
         onClick: () => {
           sfx.play('ui');
           this.tab = 'trader'; this.preRaid = false; this.mapSelectOpen = false;
-          this.setJoinOpen(false); this.peerMenu = null; this.profileOpen = false;
+          this.setJoinOpen(false); this.peerMenu = null; this.itemMenu = null; this.profileOpen = false;
           this.render();
         },
       }, credits(d.credits)),
@@ -431,8 +439,9 @@ export function applyCore(proto) {
         default: this.renderLobby(body); break;
       }
     }
-    if (this.profileOpen) this.root.appendChild(this.renderProfilePanel());
+    if (this.profileOpen) this.root.appendChild(this.renderProfilePopup());
     if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
+    if (this.itemMenu) this.root.appendChild(this.renderItemContextMenu());
     // Restore after layout so scrollHeight is valid.
     requestAnimationFrame(() => this.restoreScroll(savedScroll));
   },

@@ -9,7 +9,9 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 
 ### v3.5.2
 
-**DEF label crash fix:** remove enemy/drone overhead `DEF …` Phaser Texts (the pool that crashed on the next raid via `setText` → `drawImage` on a destroyed canvas). Enemy defense mechanics and HP bars stay; ambient atmosphere particles skip destroyed pool Images between raids.
+**Stash context menu & Free Kit fix:** right-click (or long-press on phones) any item in Stash, Bag, or equipment for applicable actions — sell (including sell-one from a stack), move, equip/unequip, repair, manage upgrades, learn blueprints. Ready Up no longer auto-selects Free Kit; Free Kit is manual only and never locks or overlays the hub inventory. Existing saves clear Free Kit flags once without losing items or currency.
+
+**DEF label crash fix (merged; version bump pending):** remove enemy/drone overhead `DEF …` Phaser Texts (the pool that crashed on the next raid via `setText` → `drawImage` on a destroyed canvas). Enemy defense mechanics and HP bars stay; ambient atmosphere particles skip destroyed pool Images between raids.
 
 ### v3.5.1
 

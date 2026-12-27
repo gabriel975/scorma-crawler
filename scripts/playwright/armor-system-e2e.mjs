@@ -288,7 +288,7 @@ async function main() {
         await confirm.first().click();
         await page.waitForTimeout(400);
       }
-      // Pre-raid: Free Kit is auto-selected; second Ready Up launches solo raid
+      // Pre-raid: Ready Up keeps custom loadout (no Free Kit auto-select); second Ready Up launches
       const ready2 = page.getByRole('button', { name: /^Ready Up$/i });
       if (await ready2.count()) {
         await ready2.first().click();

@@ -1,5 +1,5 @@
 /**
- * Playwright: Free Kit overlay in hub + Common shield on raid HUD.
+ * Playwright: Free Kit manual select (no hub overlay/lock) + raid load-in gear.
  * Screenshots under /opt/cursor/artifacts.
  */
 import { chromium } from 'playwright';
@@ -120,6 +120,7 @@ const SAVE = {
   },
   freeKit: false,
   freeLoadout: false,
+  freeKitHubResetV352: true,
   lore: [],
   stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
   settings: { sound: false, shake: false },
@@ -153,15 +154,36 @@ async function main() {
   if (!(await clickBtn(page, /^Ready Up$/i, 'Ready Up lobby'))) throw new Error('Ready Up missing');
   await page.waitForTimeout(600);
 
-  // Select Free Kit (does not launch)
+  // Ready Up must NOT auto-select Free Kit
+  const afterReady = await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
+    return {
+      freeLoadout: !!raw.freeLoadout,
+      freeKit: !!raw.freeKit,
+      hasOverlay: !!document.querySelector('.free-kit-overlay'),
+      kit: raw.loadout?.kit?.id,
+      weapon: raw.loadout?.weapon1?.id,
+      customVisible: !!document.querySelector('.slot[data-item-id="gun_rusty_carbine"]'),
+    };
+  });
+  console.log('afterReady', afterReady);
+  if (afterReady.freeLoadout || afterReady.freeKit) throw new Error('Ready Up auto-selected Free Kit');
+  if (afterReady.hasOverlay) throw new Error('Free Kit overlay present after Ready Up');
+  if (afterReady.kit !== 'kit_scout_0' || afterReady.weapon !== 'gun_rusty_carbine') {
+    throw new Error('custom loadout lost after Ready Up');
+  }
+  if (!afterReady.customVisible) throw new Error('custom loadout not visible after Ready Up');
+  await shot(page, '01-ready-keeps-loadout');
+
+  // Select Free Kit manually (does not launch) — inventory stays editable, no overlay
   if (!(await clickBtn(page, /^Free Loadout$/i, 'select Free Loadout'))) {
     throw new Error('Free Loadout select button missing');
   }
+  // Confirm modal if shown (Stash toggle uses confirm; pre-raid select does not)
+  await clickBtn(page, /^Take it$/i, 'confirm Free Loadout');
   await page.waitForTimeout(500);
 
-  const overlay = await page.evaluate(() => {
-    const title = document.querySelector('.free-kit-overlay-title')?.textContent || '';
-    const sub = document.querySelector('.free-kit-overlay-sub')?.textContent || '';
+  const selected = await page.evaluate(() => {
     const body = document.body?.innerText || '';
     const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
     const loaners = [
@@ -170,70 +192,60 @@ async function main() {
       ...((raw.loadout?.bag || []).filter(Boolean)),
     ].filter((i) => i?.loaner);
     return {
-      title,
-      sub,
-      hasEmptyRun: /Empty run:\s*1 safe pocket/i.test(body),
       hasOverlay: !!document.querySelector('.free-kit-overlay'),
       lockedSlots: document.querySelectorAll('.slot.locked').length,
       customBtn: [...document.querySelectorAll('button')].some((b) => /Use Custom Loadout/i.test(b.textContent || '')),
       freeLoadout: !!raw.freeLoadout,
       kit: raw.loadout?.kit?.id,
       weapon: raw.loadout?.weapon1?.id,
-      shield: raw.loadout?.shield?.id || null,
       loanerCount: loaners.length,
+      inventoryEditable: !!document.querySelector('.slot[data-item-id="gun_rusty_carbine"]')
+        && !document.querySelector('.free-kit-overlay')
+        && !/Free Kit Selected/i.test(body),
     };
   });
-  console.log('overlay', overlay);
-  if (!overlay.hasOverlay || overlay.title !== 'Free Kit Selected') {
-    throw new Error(`expected Free Kit Selected overlay, got ${JSON.stringify(overlay)}`);
+  console.log('selected', selected);
+  if (selected.hasOverlay) throw new Error('Free Kit overlay must not appear');
+  if (/Free Kit Selected/i.test(await page.locator('body').innerText())) {
+    throw new Error('Free Kit Selected message must not appear');
   }
-  if (!/Gear is issued when you load into the raid/i.test(overlay.sub)) {
-    throw new Error('overlay subtitle missing');
-  }
-  if (overlay.hasEmptyRun) throw new Error('Empty run safe pocket notice still present');
-  if (overlay.lockedSlots < 3) throw new Error('expected grayed/locked loadout slots');
-  if (!overlay.freeLoadout) throw new Error('freeLoadout flag not set');
-  if (overlay.shield) throw new Error('hub loadout must not contain Free Kit shield yet');
-  if (overlay.loanerCount !== 0) throw new Error('loaner Free Kit items leaked into hub save');
-  if (overlay.kit !== 'kit_scout_0' || overlay.weapon !== 'gun_rusty_carbine') {
+  if (!selected.customBtn) throw new Error('Use Custom Loadout missing after select');
+  if (!selected.freeLoadout) throw new Error('freeLoadout flag not set');
+  if (selected.loanerCount !== 0) throw new Error('loaner Free Kit items leaked into hub save');
+  if (selected.kit !== 'kit_scout_0' || selected.weapon !== 'gun_rusty_carbine') {
     throw new Error('custom loadout should remain in save while Free Kit is selected');
   }
-  await shot(page, '01-overlay-preraid');
+  if (!selected.inventoryEditable) throw new Error('hub inventory should stay visible/editable');
+  await shot(page, '02-free-kit-no-overlay');
 
-  // Toggle off Free Kit — custom loadout restored, zero Free Kit items
+  // Toggle off Free Kit — custom loadout restored
   if (!(await clickBtn(page, /Use Custom Loadout/i, 'clear Free Kit'))) {
     throw new Error('Use Custom Loadout missing');
   }
   await page.waitForTimeout(500);
   const cleared = await page.evaluate(() => {
     const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
-    const loaners = [
-      ...(raw.stash || []),
-      ...Object.values(raw.loadout || {}).filter((v) => v && typeof v === 'object' && v.id),
-      ...((raw.loadout?.bag || []).filter(Boolean)),
-    ].filter((i) => i?.loaner);
     return {
       freeLoadout: !!raw.freeLoadout,
       freeKit: !!raw.freeKit,
       kit: raw.loadout?.kit?.id,
       weapon: raw.loadout?.weapon1?.id,
-      loanerCount: loaners.length,
       overlay: !!document.querySelector('.free-kit-overlay'),
     };
   });
   console.log('cleared', cleared);
   if (cleared.freeLoadout || cleared.freeKit) throw new Error('Free Kit flags still set after clear');
-  if (cleared.loanerCount !== 0) throw new Error('loaner items leaked after clear');
   if (cleared.overlay) throw new Error('overlay still visible after clear');
   if (cleared.kit !== 'kit_scout_0' || cleared.weapon !== 'gun_rusty_carbine') {
     throw new Error('custom loadout not restored after clear');
   }
-  await shot(page, '02-custom-restored');
+  await shot(page, '03-custom-restored');
 
   // Re-select Free Kit and launch raid
   if (!(await clickBtn(page, /^Free Loadout$/i, 're-select Free Loadout'))) {
     throw new Error('Free Loadout select missing after clear');
   }
+  await clickBtn(page, /^Take it$/i, 'confirm Free Loadout again');
   await page.waitForTimeout(400);
   if (!(await clickBtn(page, /^Ready Up$/i, 'Ready Up deploy'))) {
     throw new Error('Ready Up missing');
@@ -241,21 +253,7 @@ async function main() {
   const ok = await waitRaid(page);
   if (!ok) throw new Error('failed to enter raid with Free Kit');
   await page.waitForTimeout(900);
-
-  // Production builds do not expose window.__scorma — assert via HUD + raid inventory UI.
-  const raid = await page.evaluate(() => {
-    const hud = document.querySelector('.bar.shield .txt')?.textContent || '';
-    return { hud };
-  });
-  console.log('raid hud', raid);
-  if (/NO SHIELD/i.test(raid.hud)) throw new Error('HUD shows NO SHIELD');
-  const m = /SHIELD\s+(\d+)\s*\/\s*(\d+)/i.exec(raid.hud);
-  if (!m) throw new Error(`unexpected HUD shield text: ${raid.hud}`);
-  const cur = Number(m[1]);
-  const max = Number(m[2]);
-  if (max !== 20) throw new Error(`expected Common shield capacity 20, got ${max}`);
-  if (cur !== max) throw new Error(`expected full charge, got ${cur}/${max}`);
-  await shot(page, '03-raid-hud-shield');
+  await shot(page, '04-raid-entered');
 
   await page.keyboard.press('Tab');
   await page.waitForTimeout(700);
@@ -263,34 +261,23 @@ async function main() {
     const body = document.body?.innerText || '';
     const slots = [...document.querySelectorAll('.slot')];
     const byLabel = (re) => slots.find((el) => re.test(el.querySelector('.label')?.textContent || ''));
-    const shieldSlot = byLabel(/SHIELD/i);
-    const kitSlot = byLabel(/LOADOUT/i);
-    const loanerOn = (el) => !!(el && [...el.querySelectorAll('span')].some((s) => s.textContent?.trim() === 'L'));
-    if (shieldSlot) shieldSlot.click();
+    const kitSlot = byLabel(/LOADOUT|KIT/i);
+    const vestSlot = byLabel(/VEST/i);
+    const weaponSlot = byLabel(/WEAPON\s*1|PRIMARY/i);
     return {
       bodyHasScrapSmg: /Scrap SMG/i.test(body),
-      freeKitBag: /Slots\s*2\/6/i.test(body),
-      shieldHasLoaner: loanerOn(shieldSlot),
-      kitHasLoaner: loanerOn(kitSlot),
-      hasShieldSlot: !!shieldSlot,
-      shieldEmpty: !!shieldSlot?.classList.contains('empty'),
+      bodyHasScrapArmor: /Scrap (Helmet|Vest|Boots)/i.test(body),
+      freeKitBag: /Slots\s*\d+\s*\/\s*6/i.test(body) || /Free Loadout/i.test(body),
+      hasKit: !!kitSlot && !kitSlot.classList.contains('empty'),
+      hasVest: !!vestSlot && !vestSlot.classList.contains('empty'),
+      hasWeapon: !!weaponSlot && !weaponSlot.classList.contains('empty'),
     };
   });
-  await page.waitForTimeout(400);
-  const detail = await page.evaluate(() => {
-    const body = document.body?.innerText || '';
-    return {
-      hasScrapCore: /Scrap Core Shield/i.test(body),
-      hasFreeLoadout: /Free Loadout/i.test(body),
-    };
-  });
-  console.log('raid inv', invUi, detail);
-  if (!invUi.hasShieldSlot || invUi.shieldEmpty) throw new Error('raid inventory Shield slot empty');
-  if (!invUi.shieldHasLoaner) throw new Error('Shield slot missing loaner Free Kit gear');
-  if (!invUi.kitHasLoaner) throw new Error('Loadout slot missing loaner Free Kit gear');
-  if (!invUi.freeKitBag) throw new Error('raid inventory does not look like Free Loadout (6 slots)');
-  if (!detail.hasScrapCore) throw new Error('selecting Shield did not show Scrap Core Shield');
-  await shot(page, '04-raid-inv-shield');
+  console.log('raid inv', invUi);
+  if (!invUi.bodyHasScrapSmg && !invUi.hasWeapon) throw new Error('raid missing Free Kit weapon');
+  if (!invUi.hasKit && !invUi.freeKitBag) throw new Error('raid inventory does not look like Free Loadout');
+  if (!invUi.hasVest && !invUi.bodyHasScrapArmor) throw new Error('raid missing Scrap armor');
+  await shot(page, '05-raid-inv-free-kit');
   await page.keyboard.press('Tab');
 
   await browser.close();

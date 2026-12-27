@@ -23,6 +23,7 @@ import { applySkills } from './stash/skills.js';
 import { applyJournal } from './stash/journal.js';
 import { applyQuests } from './stash/quests.js';
 import { applyLobby } from './stash/lobby.js';
+import { applyItemContextMenu } from './stash/itemContextMenu.js';
 
 let screen = null;
 
@@ -82,6 +83,8 @@ class StashScreen {
     this.mapSelectOpen = false;
     this.preRaid = false;
     this.peerMenu = null; // { id, x, y } host context menu on teammate
+    this.itemMenu = null; // { uid, where, x, y } item right-click / long-press menu
+    this._sellLock = false;
     this.stashFilter = 'all';
     this.stashArmorClass = 'all';
     this.sellFilter = 'all';
@@ -128,5 +131,6 @@ applySkills(StashScreen.prototype);
 applyJournal(StashScreen.prototype);
 applyQuests(StashScreen.prototype);
 applyLobby(StashScreen.prototype);
+applyItemContextMenu(StashScreen.prototype);
 
 export { StashScreen };

@@ -267,7 +267,7 @@ export function applyArmorView(proto) {
     for (const cls of EQUIP_BEST_CLASSES) {
       const label = classLabel(cls).split(' / ')[0];
       const b = btn(label, () => this.equipBestClass(cls), 'small');
-      if (!owned.has(cls) || this.isFreeLoadoutSelected()) b.disabled = true;
+      if (!owned.has(cls)) b.disabled = true;
       b.title = owned.has(cls) ? `Equip best ${classLabel(cls)} armor from Stash` : 'No pieces owned';
       bestRow.appendChild(b);
     }
@@ -286,9 +286,6 @@ export function applyArmorView(proto) {
         ),
       );
       if (!has) slot.classList.add('empty');
-      if (this.isFreeLoadoutSelected()) {
-        slot.querySelectorAll('button').forEach((el) => { el.disabled = true; });
-      }
       presetRow.appendChild(slot);
     }
     bar.appendChild(presetRow);
@@ -296,10 +293,6 @@ export function applyArmorView(proto) {
   },
 
   equipBestClass(classId) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const res = equipBestForClass(this.d, this.inv, classId, { maxSlots: this.stashMaxSlots() });
     if (!res.ok) {
       sfx.play('deny');
@@ -315,10 +308,6 @@ export function applyArmorView(proto) {
   },
 
   saveArmorPreset(index) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const current = this.d.loadoutPresets?.[index]?.name;
     const name = window.prompt('Preset name', current || `Preset ${index + 1}`);
     if (name == null) return;
@@ -338,10 +327,6 @@ export function applyArmorView(proto) {
   },
 
   applyArmorPreset(index) {
-    if (this.isFreeLoadoutSelected()) {
-      toast('Free Kit selected — gear is issued at raid load-in');
-      return;
-    }
     const res = applyLoadoutPreset(this.d, this.inv, index, { maxSlots: this.stashMaxSlots() });
     if (!res.ok) {
       sfx.play('deny');

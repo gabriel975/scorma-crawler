@@ -182,7 +182,7 @@ export function registerStashModule(mod) {
 }
 
 // Item cell used in grids.
-// opts: { selected, onClick, size, label, dragPayload, onDropPayload, multiSelected, attachContext }
+// opts: { selected, onClick, onContextMenu, size, label, dragPayload, onDropPayload, multiSelected, attachContext }
 export function itemSlot(item, opts = {}) {
   const d = itemDef(item);
   const el = h('div.slot', {
@@ -192,6 +192,13 @@ export function itemSlot(item, opts = {}) {
       + (item ? '' : 'empty ')
       + (opts.locked ? 'locked' : ''),
     onClick: opts.onClick ? (e) => {
+      // Suppress click that follows a long-press context menu open.
+      if (el._scormaLongPress) {
+        el._scormaLongPress = false;
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        return;
+      }
       // Shift-click is handled by callers as quick-transfer; never let it bubble into other UI.
       if (e?.shiftKey) {
         e.preventDefault?.();
@@ -228,6 +235,50 @@ export function itemSlot(item, opts = {}) {
     attachTooltip(el, item);
   }
   if (opts.label) el.appendChild(h('span.label', opts.label));
+  // Desktop right-click + mobile long-press → same context handler.
+  if (opts.onContextMenu && item && !opts.locked) {
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      killTooltip();
+      opts.onContextMenu(e);
+    });
+    const LP_MS = 480;
+    const LP_MOVE = 12;
+    let lpTimer = null;
+    let lpStart = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      if (e.button != null && e.button !== 0) return;
+      lpStart = { x: e.clientX, y: e.clientY };
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => {
+        lpTimer = null;
+        el._scormaLongPress = true;
+        killTooltip();
+        opts.onContextMenu({
+          clientX: lpStart.x,
+          clientY: lpStart.y,
+          preventDefault() {},
+          stopPropagation() {},
+        });
+      }, LP_MS);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!lpTimer || !lpStart) return;
+      if (Math.abs(e.clientX - lpStart.x) > LP_MOVE || Math.abs(e.clientY - lpStart.y) > LP_MOVE) {
+        clearTimeout(lpTimer);
+        lpTimer = null;
+      }
+    });
+    const clearLp = () => {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+      lpStart = null;
+    };
+    el.addEventListener('pointerup', clearLp);
+    el.addEventListener('pointercancel', clearLp);
+  }
   const allowGems = opts.attachContext !== 'raid';
   // HTML5 drag-and-drop (stash + raid inventory).
   if (opts.dragPayload && item && !opts.locked) {
