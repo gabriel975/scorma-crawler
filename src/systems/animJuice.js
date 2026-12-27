@@ -33,6 +33,16 @@ export function breathScale(t, amp = 0.015) {
 }
 
 /**
+ * Phaser destroys scene children on stop/restart. A pooled Image with a cleared
+ * `scene` ref will throw in setTexture (`Cannot read properties of undefined
+ * (reading 'sys')`) if reused — drop it instead of recycling.
+ * @param {any} img
+ */
+export function isLiveGameObject(img) {
+  return !!(img && img.scene && img.scene.sys && !img.destroyed);
+}
+
+/**
  * Scene-owned juice pools for trails / afterimages / combat sparks.
  */
 export class AnimJuice {
@@ -46,6 +56,7 @@ export class AnimJuice {
     this.afterimages = [];
     this.afterimagePool = [];
     this.combatActive = 0;
+    this.destroyed = false;
   }
 
   get trailCount() { return this.trails.length; }
@@ -57,17 +68,19 @@ export class AnimJuice {
    * @param {number} [delayMs]
    */
   spawnAfterimage(src, delayMs = 0) {
-    if (lowFxEnabled() || !src) return null;
+    if (this.destroyed || lowFxEnabled() || !src || !this.scene?.sys) return null;
     if (this.afterimages.length >= MAX_AFTERIMAGES) {
       const old = this.afterimages.shift();
       this._recycleAfterimage(old);
     }
-    let img = this.afterimagePool.pop();
+    let img = this._acquirePooled(this.afterimagePool);
+    const key = src.texture?.key || 'px4';
+    const frame = src.frame?.name ?? 0;
     if (!img) {
-      img = this.scene.add.image(src.x, src.y, src.texture?.key || 'px4', src.frame?.name ?? 0);
+      img = this.scene.add.image(src.x, src.y, key, frame);
       applyArtScale(img);
     } else {
-      img.setTexture(src.texture?.key || 'px4', src.frame?.name ?? 0);
+      img.setTexture(key, frame);
       img.setActive(true).setVisible(true);
     }
     img.setPosition(src.x, src.y);
@@ -87,6 +100,7 @@ export class AnimJuice {
 
   _recycleAfterimage(img) {
     if (!img) return;
+    if (!isLiveGameObject(img)) return;
     img.setActive(false).setVisible(false);
     this.afterimagePool.push(img);
   }
@@ -97,12 +111,12 @@ export class AnimJuice {
    * @param {{ color?: number, scale?: number, life?: number, key?: string }} [opts]
    */
   spawnTrail(x, y, opts = {}) {
-    if (lowFxEnabled()) return null;
+    if (this.destroyed || lowFxEnabled() || !this.scene?.sys) return null;
     if (this.trails.length >= MAX_TRAIL_SEGMENTS) {
       const old = this.trails.shift();
       this._recycleTrail(old);
     }
-    let img = this.trailPool.pop();
+    let img = this._acquirePooled(this.trailPool);
     const key = opts.key || 'px4';
     if (!img) {
       img = this.scene.add.image(x, y, key);
@@ -126,8 +140,21 @@ export class AnimJuice {
 
   _recycleTrail(img) {
     if (!img) return;
+    if (!isLiveGameObject(img)) return;
     img.setActive(false).setVisible(false);
     this.trailPool.push(img);
+  }
+
+  /**
+   * Pop a live pooled image; discard any destroyed leftovers from a prior raid.
+   * @param {any[]} pool
+   */
+  _acquirePooled(pool) {
+    while (pool.length) {
+      const img = pool.pop();
+      if (isLiveGameObject(img)) return img;
+    }
+    return null;
   }
 
   /** @returns {boolean} whether a combat particle slot is available */
@@ -146,9 +173,14 @@ export class AnimJuice {
    * @param {number} dt
    */
   update(dt) {
+    if (this.destroyed) return;
     for (let i = this.trails.length - 1; i >= 0; i--) {
       /** @type {any} */
       const t = this.trails[i];
+      if (!isLiveGameObject(t)) {
+        this.trails.splice(i, 1);
+        continue;
+      }
       t._age += dt;
       const u = t._age / t._life;
       if (u >= 1) {
@@ -161,6 +193,10 @@ export class AnimJuice {
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       /** @type {any} */
       const a = this.afterimages[i];
+      if (!isLiveGameObject(a)) {
+        this.afterimages.splice(i, 1);
+        continue;
+      }
       a._age += dt;
       if (a._age < 0) continue;
       const u = a._age / a._life;
@@ -174,24 +210,39 @@ export class AnimJuice {
   }
 
   destroy() {
-    for (const t of this.trails) t.destroy?.();
-    for (const t of this.trailPool) t.destroy?.();
-    for (const a of this.afterimages) a.destroy?.();
-    for (const a of this.afterimagePool) a.destroy?.();
+    if (this.destroyed) return;
+    this.destroyed = true;
+    for (const t of this.trails) {
+      if (isLiveGameObject(t)) t.destroy?.();
+    }
+    for (const t of this.trailPool) {
+      if (isLiveGameObject(t)) t.destroy?.();
+    }
+    for (const a of this.afterimages) {
+      if (isLiveGameObject(a)) a.destroy?.();
+    }
+    for (const a of this.afterimagePool) {
+      if (isLiveGameObject(a)) a.destroy?.();
+    }
     this.trails.length = 0;
     this.trailPool.length = 0;
     this.afterimages.length = 0;
     this.afterimagePool.length = 0;
     this.combatActive = 0;
+    this.scene = null;
   }
 }
 
 /**
- * Attach juice controller to a raid scene (idempotent).
+ * Attach juice controller to a raid scene (idempotent for a live instance).
+ * Always recreates after destroy / scene restart so pooled Images are never
+ * reused after Phaser cleared their `scene` refs.
  * @param {any} scene
  */
 export function ensureAnimJuice(scene) {
-  if (scene.animJuice) return scene.animJuice;
+  const existing = scene?.animJuice;
+  if (existing && !existing.destroyed && existing.scene === scene) return existing;
+  if (existing && !existing.destroyed) existing.destroy?.();
   scene.animJuice = new AnimJuice(scene);
   return scene.animJuice;
 }

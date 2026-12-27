@@ -124,30 +124,36 @@ export function drawArmorVest(ctx, setId, dir, frame, damaged, ox = 0, oy = 0) {
     fillPx(ctx, 5, 8 + by, 6, 5, t.mid, ox, oy);
     fillPx(ctx, 5, 8 + by, 6, 1, t.hi, ox, oy);
     fillPx(ctx, 5, 12 + by, 6, 1, t.dark, ox, oy);
-    // leading pauldron
-    fillPx(ctx, 4, 8 + by, 2, 2, t.dark, ox, oy);
-    fillPx(ctx, 4, 8 + by, 2, 1, t.hi, ox, oy);
+    // Leading pauldron + sleeve continuous with torso (no black seam).
+    fillPx(ctx, 4, 8 + by, 3, 4, t.dark, ox, oy);
+    fillPx(ctx, 4, 8 + by, 3, 1, t.hi, ox, oy);
+    fillPx(ctx, 3, 10 + by, 2, 3, t.dark, ox, oy);
   } else if (dir === 'up') {
     fillPx(ctx, 4, 8 + by, 8, 5, t.mid, ox, oy);
     fillPx(ctx, 4, 8 + by, 8, 1, t.dark, ox, oy);
-    fillPx(ctx, 3, 8 + by, 3, 3, t.dark, ox, oy);
-    fillPx(ctx, 10, 8 + by, 3, 3, t.dark, ox, oy);
-    fillPx(ctx, 2, 10 + by, 2, 2, t.dark, ox, oy);
-    fillPx(ctx, 12, 10 + by, 2, 2, t.dark, ox, oy);
+    // Pauldrons + sleeves after torso so they stay attached.
+    fillPx(ctx, 2, 8 + by, 4, 4, t.dark, ox, oy);
+    fillPx(ctx, 10, 8 + by, 4, 4, t.dark, ox, oy);
+    fillPx(ctx, 2, 8 + by, 4, 1, t.hi, ox, oy);
+    fillPx(ctx, 10, 8 + by, 4, 1, t.hi, ox, oy);
+    fillPx(ctx, 2, 11 + by, 2, 2, t.mid, ox, oy);
+    fillPx(ctx, 12, 11 + by, 2, 2, t.mid, ox, oy);
   } else {
-    // down — torso plate over blue shirt region
+    // down — continuous plate: torso first, then pauldrons/sleeves on top (no OUT seam).
     fillPx(ctx, 4, 8 + by, 8, 5, t.mid, ox, oy);
-    fillPx(ctx, 4, 8 + by, 8, 1, t.hi, ox, oy);
     fillPx(ctx, 5, 9 + by, 6, 3, t.dark, ox, oy);
     fillPx(ctx, 6, 9 + by, 4, 2, t.mid, ox, oy);
-    // Pauldrons flush with torso (overlap x=4/11 so no 1px gap at the shoulder).
+    // Pauldrons overlap torso by 2px; sleeves run down to the hands.
     fillPx(ctx, 2, 8 + by, 4, 3, t.dark, ox, oy);
-    fillPx(ctx, 2, 8 + by, 4, 1, t.hi, ox, oy);
     fillPx(ctx, 10, 8 + by, 4, 3, t.dark, ox, oy);
+    fillPx(ctx, 2, 8 + by, 4, 1, t.hi, ox, oy);
     fillPx(ctx, 10, 8 + by, 4, 1, t.hi, ox, oy);
-    // Sleeve stubs so hands stay attached under the plate.
-    fillPx(ctx, 2, 10 + by, 2, 2, t.dark, ox, oy);
-    fillPx(ctx, 12, 10 + by, 2, 2, t.dark, ox, oy);
+    fillPx(ctx, 2, 10 + by, 3, 3, t.dark, ox, oy);
+    fillPx(ctx, 11, 10 + by, 3, 3, t.dark, ox, oy);
+    // Bridge pixels in torso mid so dark pauldrons never read as floating.
+    fillPx(ctx, 4, 9 + by, 1, 2, t.dark, ox, oy);
+    fillPx(ctx, 11, 9 + by, 1, 2, t.dark, ox, oy);
+    fillPx(ctx, 4, 8 + by, 8, 1, t.hi, ox, oy);
   }
 
   // Kind accents
@@ -175,11 +181,6 @@ export function drawArmorVest(ctx, setId, dir, frame, damaged, ox = 0, oy = 0) {
   if (t.glow && (kind === 'weave' || kind === 'cuirass')) {
     px(ctx, 7, 10 + by, t.glow, ox, oy);
     px(ctx, 8, 10 + by, t.glow, ox, oy);
-  }
-
-  // outline rim
-  if (dir === 'down') {
-    fillPx(ctx, 4, 8 + by, 8, 1, OUT, ox, oy);
   }
 
   if (damaged) {

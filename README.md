@@ -9,7 +9,15 @@ Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room code
 
 ### v3.5.0
 
-**Original pixel art restored:** v3.0.0 sprites for items, weapons, characters, enemies, and bosses; layered armor redrawn in the same palette; world tiles/props/lighting kept pixel-art with extra detail; nearest-neighbor rendering; distinct Aethelgard boss art. Gameplay, saves, hitboxes, and co-op sync unchanged. Integrates the v3.4.1 frameless lobby.
+**Original pixel art restored:** v3.0.0 sprites for items, weapons, characters, enemies, and bosses; layered armor redrawn in the same palette; world tiles/props/lighting kept pixel-art with extra detail; nearest-neighbor rendering; distinct Aethelgard boss art. Gameplay, saves, hitboxes, and co-op sync unchanged. Includes v3.4.1–v3.4.3 (frameless lobby, freeze fix, specific death causes).
+
+### v3.4.3
+
+**Death causes:** solo and co-op death screens show the specific enemy, boss, rival player, trap, hazard, explosion, or status that killed you — including who downed you before a bleed-out (e.g. `Bled out (Dread Knight)`). Display names, not internal ids.
+
+### v3.4.2
+
+**Hard-freeze fix:** clear and recreate projectile trail / afterimage pools on raid teardown so Scrap SMG (and other) trails never call Phaser `setTexture` on Images destroyed by the previous raid (`reading 'sys'`).
 
 ### v3.4.1
 

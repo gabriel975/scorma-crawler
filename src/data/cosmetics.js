@@ -48,15 +48,15 @@ export const COSMETICS = {
   },
   hat_scout: {
     id: 'hat_scout', slot: 'hat', name: 'Scout Cap', tier: 'starter',
-    // Origin = bottom of bake (brim). Seat brim on hairline (~body.y − 5.2).
-    offsetY: -5.15, scale: 0.88, tint: 0x3a3546, height: 6,
+    // Origin = bottom of bake (brim). Less-negative Y pushes brim into the hairline.
+    offsetY: -4.55, scale: 0.88, tint: 0x3a3546, height: 6,
     desc: 'Short brim — sits on the head in every facing.',
   },
   /** Tall hat — visual bounds clearly exceed the base sprite (hitbox must stay identical). */
   hat_archon_crown: {
     id: 'hat_archon_crown', slot: 'hat', name: 'Archon Crown', tier: 'preview',
-    // Band is the last row of the bake; seat it on the hairline. Spikes rise above.
-    offsetY: -5.2, scale: 0.9, tint: 0xd8b25a, height: 20,
+    // Band overlaps the top of the hair (not floating above it).
+    offsetY: -4.45, scale: 0.9, tint: 0xd8b25a, height: 20,
     desc: 'Brass crown seated on the head. Looks tall; hitbox unchanged.',
   },
 

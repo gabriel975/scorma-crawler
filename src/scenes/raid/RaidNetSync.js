@@ -120,11 +120,15 @@ export const RaidNetSync = {
       if (e && !e.dead) this.damageEnemy(e, { ...m, from });
     });
     on('pvp', (m, from) => {
-      if (m.to === this.myId) this.me.takeDamage(m.dmg, { element: m.el, kx: m.kx, ky: m.ky, source: 'rival' });
-      else if (this.isAuthority) net.sendTo(m.to, { ...m, from });
+      if (m.to === this.myId) {
+        const attackerId = m.from || from;
+        const attacker = attackerId === this.myId ? this.me : this.remote.get(attackerId);
+        const name = (m.name || attacker?.name || this.net?.roster?.find?.((r) => r.id === attackerId)?.name || 'Rival');
+        this.me.takeDamage(m.dmg, { element: m.el, kx: m.kx, ky: m.ky, source: name });
+      } else if (this.isAuthority) net.sendTo(m.to, { ...m, from });
     });
     on('dmg', (m) => {
-      this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source, root: m.root });
+      this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source || 'enemy', root: m.root });
     });
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
     on('lootXp', (m) => this.creditLootXp(m.xp));
@@ -269,7 +273,15 @@ export const RaidNetSync = {
       case 'spawn': if (!this.enemies.has(m.id)) this.addEnemy({ id: m.id, type: m.type, x: m.x, y: m.y, isElite: !!(m.isElite || m.elite) }); break;
       case 'eproj': {
         const target = m.o.targetId === this.myId ? this.me : this.remote.get(m.o.targetId);
-        this.spawnProjectile({ ...m.o, enemyOwned: true, owner: 'enemy', isBullet: true, targetPlayer: target, netId: m.id });
+        this.spawnProjectile({
+          ...m.o,
+          enemyOwned: true,
+          owner: 'enemy',
+          source: m.o.source || 'enemy',
+          isBullet: true,
+          targetPlayer: target,
+          netId: m.id,
+        });
         break;
       }
       case 'smoke': this.smoke(m.x, m.y, m.ttl); break;

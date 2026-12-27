@@ -83,15 +83,23 @@
         { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: false, vestDmg: false, bootsDmg: false },
         { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: false, vestDmg: true, bootsDmg: false },
         { helmetSet: 'ironclad', vestSet: 'ironclad', bootsSet: 'ironclad', helmetDmg: true, vestDmg: true, bootsDmg: true },
-        { helmetSet: 'titan', vestSet: 'shadowstep', bootsSet: 'scrap', helmetDmg: false, vestDmg: false, bootsDmg: false },
+        { helmetSet: null, vestSet: 'shadowstep', bootsSet: 'scrap', helmetDmg: false, vestDmg: false, bootsDmg: false, hat: 'hat_archon_crown', hideHelmet: true },
       ];
       looks.forEach((L, i) => {
         ctx.save();
         ctx.translate(i * cell * Sx, 0);
         ctx.scale(Sx, Sx);
+        const hat = L.hat || null;
         drawLookFrame(ctx, {
-          ...L, outfit: 'outfit_none', hat: 'hat_none', hideHelmet: false,
+          ...L, outfit: 'outfit_none', hat: hat || 'hat_none', hideHelmet: !!L.hideHelmet,
         }, 'down', 0);
+        if (hat) {
+          const s = ART_SCALE;
+          const boxW = 16 * s;
+          const boxH = 10 * s;
+          const seatY = 3 * s;
+          drawCosmeticHat(ctx, hat, 0, seatY - boxH, boxW, boxH);
+        }
         ctx.restore();
       });
     });
@@ -113,9 +121,9 @@
           const s = ART_SCALE;
           const isCrown = hat.includes('archon');
           const boxW = 16 * s;
-          const boxH = isCrown ? 9 * s : 6 * s;
-          const headTopY = 1 * s;
-          drawCosmeticHat(ctx, hat, 0, headTopY - boxH + s, boxW, boxH);
+          const boxH = isCrown ? 10 * s : 6 * s;
+          const seatY = 3 * s;
+          drawCosmeticHat(ctx, hat, 0, seatY - boxH, boxW, boxH);
         }
         ctx.restore();
       });

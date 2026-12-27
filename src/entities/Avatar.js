@@ -268,9 +268,9 @@ export class Avatar {
     b.setRotation(lean);
 
     if (this.hat.visible) {
-      // Origin is bottom of bake (hat band). Seat band on the hairline.
-      const base = hatDef.offsetY ?? -5.15;
-      const dirNudge = dir === 'up' ? -0.25 : dir === 'side' ? 0.05 : 0.1;
+      // Origin is bottom of bake (hat band). Push into hair so the band overlaps.
+      const base = hatDef.offsetY ?? -4.55;
+      const dirNudge = dir === 'up' ? -0.15 : dir === 'side' ? 0.1 : 0.2;
       const hy = base + dirNudge + bob * 0.35;
       const hx = (hatDef.offsetX ?? 0) + (dir === 'side' ? (cx > 0 ? 0.5 : -0.5) : 0);
       this.hat.setOrigin(0.5, 1);

@@ -257,37 +257,38 @@ export function paintBiomeTileset(ctx, biome, TILE_IDX, TILESET_COUNT, rng) {
 
   for (let i = 0; i < 4; i++) {
     fillFloor(i, p.floor[i]);
-    // Large-scale variation that survives WORLD_ART_SCALE downscale in raids.
+    // Low-contrast natural grit — no hard tile grid (keeps loot/hazards readable).
     const alt = p.floor[(i + 1) % 4];
     const alt2 = p.floor[(i + 2) % 4];
-    // Quadrant / checker blocks (2×2 detail cells → readable after shrink)
-    for (let qy = 0; qy < D; qy += 8) {
-      for (let qx = 0; qx < D; qx += 8) {
-        if (((qx + qy) / 8 + i) % 2 === 0) {
-          drect(ctx, i, qx + 1, qy + 1, 6, 6, withAlpha(alt, '55'));
-        }
-      }
+    const detail = p.floorDetail || alt;
+    for (let k = 0; k < 22; k++) {
+      floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(rng.chance(0.5) ? alt : alt2, '44'));
     }
-    // Grit flecks
-    for (let k = 0; k < 36; k++) {
-      floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(rng.chance(0.5) ? alt : alt2, 'aa'));
-    }
-    // Longer scuffs
-    for (let k = 0; k < 8; k++) {
-      drect(ctx, i, rng.int(0, 24), rng.int(0, 28), rng.int(4, 8), 2, withAlpha(alt, '77'));
+    for (let k = 0; k < 6; k++) {
+      drect(ctx, i, rng.int(1, 26), rng.int(1, 26), rng.int(2, 5), 1, withAlpha(alt, '33'));
     }
     if (i > 0) {
-      for (let k = 0; k < 10; k++) {
-        drect(ctx, i, rng.int(0, 28), rng.int(0, 28), 2, 2, withAlpha(p.floorDetail, '99'));
+      for (let k = 0; k < 5; k++) floorPx(i, rng.int(0, 31), rng.int(0, 31), withAlpha(detail, '40'));
+    }
+    // Biome-flavored soft mottling (irregular, not a lattice)
+    if (biome.id === 'conservatory' || biome.id === 'roots') {
+      for (let k = 0; k < 8; k++) {
+        drect(ctx, i, rng.int(2, 28), rng.int(2, 28), 1, rng.int(2, 5), withAlpha(detail, '38'));
+      }
+    } else if (biome.id === 'foundry' || biome.id === 'mines' || biome.id === 'training') {
+      for (let k = 0; k < 5; k++) {
+        drect(ctx, i, rng.int(3, 24), rng.int(4, 26), rng.int(3, 6), 1, withAlpha(alt, '2e'));
+      }
+    } else if (biome.id === 'observatory') {
+      for (let k = 0; k < 6; k++) {
+        floorPx(i, rng.int(2, 29), rng.int(2, 29), withAlpha(p.accent || detail, '36'));
+      }
+    } else {
+      // catacombs / tombs — faint cracks, not seams
+      for (let k = 0; k < 4; k++) {
+        drect(ctx, i, rng.int(3, 22), rng.int(5, 24), rng.int(4, 8), 1, withAlpha('#000000', '22'));
       }
     }
-    // Bold tile seams
-    drect(ctx, i, 0, 0, D, 2, withAlpha('#000000', '66'));
-    drect(ctx, i, 0, 0, 2, D, withAlpha('#000000', '66'));
-    drect(ctx, i, 0, D - 2, D, 2, withAlpha('#ffffff', '22'));
-    drect(ctx, i, D - 2, 0, 2, D, withAlpha('#ffffff', '18'));
-    // Crack
-    drect(ctx, i, 4 + (i * 5) % 12, 10, 14, 2, withAlpha('#000000', '55'));
   }
 
   paintRockTop(ctx, 4, p, rng, biome.id);

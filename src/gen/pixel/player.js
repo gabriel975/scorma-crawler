@@ -106,9 +106,10 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, boxW = 16 * ART_SCAL
       '...mmnmmmm....',
       '..mmmmmmmmm...',
       '..mmmmmmmmm...',
-      '..0mmmmmmm0...',
+      '...mmmmmmm....',
       '...mmmmmmm....',
       '...ccccccc....',
+      '...aaaaaaa....',
     ];
     const h = boxH || rows.length * s;
     const scaleY = h / (rows.length * s);
@@ -272,10 +273,10 @@ export function drawPlayerPortrait(ctx, size, opts = {}, drawLook = null) {
     const s = ART_SCALE;
     const isCrown = String(opts.hat).includes('archon');
     const boxW = 16 * s;
-    const boxH = isCrown ? 9 * s : 6 * s;
-    // Seat visible band on hairline (row 1).
-    const headTopY = 1 * s;
-    drawCosmeticHat(ctx, opts.hat, 0, headTopY - boxH + s, boxW, boxH);
+    const boxH = isCrown ? 10 * s : 6 * s;
+    // Band bottom overlaps hair top (row 2–3).
+    const seatY = 3 * s;
+    drawCosmeticHat(ctx, opts.hat, 0, seatY - boxH, boxW, boxH);
   }
   ctx.restore();
 }

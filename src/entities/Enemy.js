@@ -613,6 +613,7 @@ export class Enemy {
       homing: def.homing || opts.homing || 0,
       targetId: t.id,
       tint: opts.tint !== undefined ? opts.tint : (tex === 'bullet' ? 0xff8c5a : null),
+      source: this.type,
     });
     if (this.visible) sfx.play(tex === 'voidbolt' ? 'void' : 'eshoot', { vol: 0.6 });
     s.noiseVisual(this.x, this.y, 40, 0xff8080, 200);

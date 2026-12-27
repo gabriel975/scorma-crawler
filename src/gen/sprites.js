@@ -2,6 +2,7 @@
 // Rows shorter than the widest row are padded with transparency when baked.
 
 // ---------- Player (16x16): down / up / side(left). Right is flipped. ----------
+// v3.0.0 proportions preserved; only the 1px arm/hand seams are filled so limbs stay attached.
 export const PLAYER = {
   down: [
     '................',
@@ -14,10 +15,11 @@ export const PLAYER = {
     '...0666666660...',
     '....06677660....',
     '...00dddddd00...',
-    // Outer outline only — sleeve/hand colors abut torso (no black gap).
+    // Was 0c0…0c0 (black seam); sleeve color now touches torso.
     '..0ccddddddcc0..',
     '..0ccddddddcc0..',
-    '..066dddddd660..',
+    // Was 06.0…0.60 (transparent seam); hands meet sleeves.
+    '..0660dddd0660..',
     '.....0d00d0.....',
     '.....0a00a0.....',
     '.....00..00.....',
@@ -33,9 +35,10 @@ export const PLAYER = {
     '....0aaaaaa0....',
     '....00666600....',
     '...0ddcccccd0...',
+    // Keep thin backpack (ccccccc); arms are blue shirt pixels touching pack.
     '..0ddcccccccdd0.',
-    '..0ddcccccccdd0.',
-    '..066ccccccc660.',
+    '..0ddccrrcccdd0.',
+    '..0660ccccc0660.',
     '.....0d00d0.....',
     '.....0a00a0.....',
     '.....00..00.....',
@@ -50,18 +53,18 @@ export const PLAYER = {
     '...0606666aa0...',
     '...0666666a0....',
     '....06676600....',
-    // Backpack + arm flush — no transparent/black seam at the torso join.
+    // Thin backpack strip (original width) — do not bloat into a tan slab.
     '....0dddddcc0...',
-    '...0ddddddccc0..',
-    '...06dddddccc0..',
-    '...00ddddccc0...',
+    '...0ddddddcc0...',
+    '...06dddddcc0...',
+    '...00dddd0c0....',
     '.....0d0d0......',
     '.....0a0a0......',
     '.....00.00......',
   ],
 };
 
-// Downed player (lying) 16x16 — continuous silhouette (head↔torso↔arm↔legs).
+// Downed — v3.0.0 layout with head/torso/arm joins filled.
 export const PLAYER_DOWNED = [
   '................',
   '................',
@@ -69,13 +72,13 @@ export const PLAYER_DOWNED = [
   '................',
   '................',
   '..000000000000..',
-  '.0aaaadddddddc0.',
-  '0aaaaaadddddddc0',
-  '0a66aaadddddddc0',
+  '.0aaaaddddddd00.',
+  '0aaaaa6dddddddc0',
+  '0a66aa6dddddddc0',
   '.0666addddddd00.',
-  '..0000add00dd0..',
-  '......0a00a0....',
-  '......00..00....',
+  '..00000dd00dd0..',
+  '.......0a00a0...',
+  '.......00..00...',
   '................',
   '................',
   '................',
