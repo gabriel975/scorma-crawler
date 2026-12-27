@@ -605,14 +605,21 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .hud-top {
   position: absolute; left: 50%; top: 8px; transform: translateX(-50%); text-align: center; z-index: 5;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  width: min(220px, calc(100vw - 300px));
-  max-width: calc(100vw - 300px);
+  width: min(240px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
   pointer-events: none;
 }
-.hud.hud-mods-active .hud-top,
-.hud.hud-deep-active .hud-top {
-  width: min(200px, calc(100vw - 340px));
-  max-width: calc(100vw - 340px);
+/* Shrink center stack only on laptop+ where left minimap + right log reserve space */
+@media (min-width: 901px) {
+  .hud-top {
+    width: min(220px, calc(100vw - 300px));
+    max-width: calc(100vw - 300px);
+  }
+  .hud.hud-mods-active .hud-top,
+  .hud.hud-deep-active .hud-top {
+    width: min(200px, calc(100vw - 340px));
+    max-width: calc(100vw - 340px);
+  }
 }
 .hud-deep-top {
   display: none; font-size: 11px; color: #ffd35a; letter-spacing: 0.5px; line-height: 1.2;
@@ -627,33 +634,137 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .hud-deep-active.hud-boss-active .msgs { top: 168px; }
 .hud-deep-active.hud-boss-active .log { top: 72px; }
 .log { position: absolute; right: 14px; top: 70px; width: min(240px, calc(100vw - 28px)); max-width: 240px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; z-index: 4; }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (min-width: 481px) {
   .hud-tl { max-width: min(52vw, 220px); }
   .hud-meta { max-width: 120px; }
   .minimap { width: 112px; height: 112px; }
-  .hud-top { width: min(170px, calc(100vw - 240px)); max-width: calc(100vw - 240px); top: 6px; }
+  .hud-top { width: min(240px, calc(100vw - 180px)); max-width: calc(100vw - 28px); top: 6px; }
   .hud-deep-top { font-size: 10px; padding: 2px 6px; }
   .hud-deep-active .msgs { top: 118px; }
   .hud-deep-active .log { top: 58px; width: min(200px, 46vw); }
   .bossbar { width: min(260px, calc(100vw - 48px)); }
 }
-@media (max-width: 640px) {
-  .hud-tl { max-width: calc(100vw - 150px); }
-  .hud-meta { max-width: 96px; }
-  .hud-mods { font-size: 9px; -webkit-line-clamp: 2; }
-  .hud-top { width: min(150px, calc(100vw - 170px)); max-width: calc(100vw - 170px); }
+/* Portrait phones: stack minimap above modifiers in left column; center timer full width */
+@media (max-width: 480px) {
+  .hud-tl {
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: 112px;
+    gap: 4px;
+  }
+  .hud-meta { max-width: 112px; }
+  .minimap { width: 96px; height: 96px; }
+  .hud-mods {
+    font-size: 8px;
+    line-height: 1.15;
+    -webkit-line-clamp: 8;
+    word-break: break-word;
+  }
+  .hud-wing, .hud-obj { font-size: 9px; }
+  .hud-top,
+  .hud.hud-mods-active .hud-top,
+  .hud.hud-deep-active .hud-top,
+  .hud.hud-boss-active .hud-top,
+  .hud.hud-deep-active.hud-boss-active .hud-top {
+    left: 128px;
+    right: 14px;
+    transform: none;
+    width: auto;
+    max-width: none;
+    top: 6px;
+    align-items: stretch;
+  }
+  .boss-under-timer { max-width: 100%; width: 100%; }
+  .bossname { font-size: 9px; letter-spacing: 1px; }
+  .boss-header { gap: 4px; flex-wrap: wrap; }
+  .bossbar { max-width: min(300px, calc(100vw - 40px)); }
+  .log { top: 104px; width: min(200px, 52vw); }
+  .hud-deep-active .msgs { top: 132px; }
+  .hud-deep-active .log { top: 112px; }
+  .hud.hud-boss-active .log,
+  .hud.hud-deep-active.hud-boss-active .log { top: 118px; }
+  .hud-deep-active.hud-boss-active .msgs { top: 158px; }
+  .msgs { top: 120px; }
+  .squad { top: 148px; max-width: 112px; }
+  .mate { width: 104px; font-size: 10px; }
+  .hud.hud-boss-active .hud-tl .hud-obj {
+    margin-top: 4px;
+    max-width: 112px;
+  }
+  .spectate-hud {
+    top: auto;
+    bottom: 178px;
+    left: 14px;
+    right: auto;
+    max-width: min(178px, 46vw);
+    max-height: 118px;
+  }
+  .death-panel {
+    left: auto;
+    right: 14px;
+    bottom: 165px;
+    width: min(248px, calc(100vw - 28px));
+  }
+  #ui.raid-spectating .death-panel {
+    top: 186px;
+    bottom: auto;
+    left: auto;
+    right: 14px;
+    width: min(248px, calc(100vw - 28px));
+  }
+  #ui.raid-spectating .spectate-hud { z-index: 48; }
+  .hint { bottom: 200px; max-width: 200px; font-size: 9px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .hud-tl { max-width: min(42vw, 200px); }
-  .minimap { width: 96px; height: 96px; }
-  .hud-top { width: min(160px, calc(100vw - 220px)); }
+  .hud-tl { max-width: min(46vw, 272px); }
+  .hud-meta { max-width: 164px; }
+  .hud-mods { font-size: 9px; -webkit-line-clamp: 5; line-height: 1.12; }
+  .minimap { width: 88px; height: 88px; }
+  .hud-top,
+  .hud.hud-mods-active .hud-top,
+  .hud.hud-deep-active .hud-top {
+    width: min(260px, calc(100vw - 190px));
+    max-width: calc(100vw - 28px);
+  }
+  .boss-under-timer { max-width: min(280px, calc(100vw - 28px)); }
   .hud-deep-active .log { top: 52px; }
-  .squad { top: 118px; }
+  .squad { top: 96px; }
+  .spectate-hud {
+    left: auto !important;
+    right: 14px;
+    top: 48px;
+    bottom: auto !important;
+    max-width: 168px;
+    max-height: 112px;
+    z-index: 48;
+  }
+  .death-panel {
+    bottom: 10px;
+    right: 14px;
+    top: auto;
+    left: auto;
+    width: min(220px, 38vw);
+  }
+  #ui.raid-spectating .death-panel {
+    bottom: 10px;
+    top: auto;
+    right: 14px;
+    left: auto;
+  }
+  #ui.raid-spectating .spectate-hud {
+    left: auto !important;
+    right: 14px;
+    top: 48px;
+    bottom: auto !important;
+  }
 }
 .timer.warn { color: #ffb02e; animation: timerPulse 0.9s ease-in-out infinite; }
 .timer.dead { color: #e03b3b; }
 @keyframes timerPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
-.boss-under-timer { margin-top: 4px; width: 100%; max-width: min(360px, calc(100vw - 320px)); }
+.boss-under-timer { margin-top: 4px; width: 100%; max-width: min(360px, calc(100vw - 28px)); }
+@media (min-width: 901px) {
+  .boss-under-timer { max-width: min(360px, calc(100vw - 320px)); }
+}
 .bossbar { width: 100%; max-width: 360px; height: 12px; background: #0b0a0e; box-shadow: 0 0 0 2px #000, 0 0 0 3px #8c1f2e; position: relative; margin: 4px auto 0; }
 .bossbar .fill { position: absolute; inset: 0; background: linear-gradient(#ff5a5a, #8c1f2e); transition: width 0.1s linear; }
 .bossname { color: #ff8b8b; letter-spacing: 3px; text-shadow: 2px 2px 0 #000; font-size: 13px; text-transform: uppercase; }
@@ -775,6 +886,7 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   position: absolute; left: 14px; top: auto; bottom: 268px; transform: none;
   background: rgba(12,10,16,0.92); border: 2px solid var(--line); padding: 8px 10px;
   z-index: 45; text-align: left; min-width: 0; max-width: min(200px, 42vw);
+  max-height: 132px; height: auto; overflow: hidden;
   display: flex; flex-direction: column; align-items: stretch; gap: 6px;
   pointer-events: auto !important;
 }
@@ -782,11 +894,8 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .spectate-title { font-size: 10px; letter-spacing: 1.5px; color: var(--muted); }
 .spectate-name { font-size: 14px; color: var(--gold); font-weight: bold; }
 .spectate-hud .small { font-size: 10px; line-height: 1.25; }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (min-width: 481px) {
   .spectate-hud { bottom: 248px; max-width: min(168px, 40vw); padding: 6px 8px; }
-}
-@media (max-height: 520px) and (orientation: landscape) {
-  .spectate-hud { bottom: 210px; max-width: 150px; }
 }
 .death-panel {
   position: absolute; top: auto; bottom: 150px; right: 14px; width: min(260px, calc(100vw - 28px)); z-index: 46;

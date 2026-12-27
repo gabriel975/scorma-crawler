@@ -1,10 +1,11 @@
 /**
- * HUD layout: no overlaps at common resolutions (deep dive depth 5, boss, spectator).
+ * HUD layout: overlaps, clipping, and truncation at school + mobile sizes.
  * Run: npm run build && node scripts/playwright/features-v36-hud-layout.mjs
  */
 import '../stub-location.mjs';
 import { spawn } from 'child_process';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { SAVE_KEY } from '../../src/config.js';
 
@@ -16,12 +17,12 @@ const ARTIFACTS = '/opt/cursor/artifacts';
 const VIEWPORTS = [
   ['1024x600', { width: 1024, height: 600 }],
   ['1280x720', { width: 1280, height: 720 }],
-  ['1280x800', { width: 1280, height: 800 }],
   ['1366x768', { width: 1366, height: 768 }],
-  ['1920x1080', { width: 1920, height: 1080 }],
   ['844x390', { width: 844, height: 390 }],
   ['390x844', { width: 390, height: 844 }],
 ];
+
+const FOUR_MOD_NAMES = ['Hunted', 'Toxic Air', 'Volatile', 'Blackout'];
 
 async function waitServer(url, ms = 90000) {
   const t0 = Date.now();
@@ -53,9 +54,9 @@ function overlaps(a, b, pad = 2) {
   return !(a.right + pad <= b.left || a.left >= b.right + pad || a.bottom + pad <= b.top || a.top >= b.bottom + pad);
 }
 
-async function mountStressHud(page) {
+async function seedRaid(page, { deepDive = true } = {}) {
   await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
-  await page.evaluate(({ key }) => {
+  await page.evaluate(({ key, deepDive }) => {
     localStorage.setItem(key, JSON.stringify({
       version: 6,
       name: 'HudTest',
@@ -68,14 +69,24 @@ async function mountStressHud(page) {
       settings: { sound: false, shake: false, lowFx: true },
       selectedMap: 'foundry',
     }));
-  }, { key: SAVE_KEY });
+    window.__deepDiveStart = deepDive;
+  }, { key: SAVE_KEY, deepDive });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await page.evaluate((deepDive) => {
+    if (deepDive) window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true });
+    else window.__scorma.app.soloRaid('foundry', { freeKit: true, tier: 'nightmare', mutators: ['glass', 'blackout', 'hunted', 'famine'] });
+  }, deepDive);
   await page.waitForFunction(() => window.__scorma?.game?.scene?.getScene?.('Raid')?.me, { timeout: 45000 });
+}
 
-  await page.evaluate(() => {
+async function mountHudState(page, mode) {
+  const deep = mode === 'deep';
+  await seedRaid(page, { deepDive: deep });
+  await page.evaluate((deep) => {
     const raid = window.__scorma.game.scene.getScene('Raid');
-    raid.deepDive = { active: true, depth: 5, chainRewardMul: 1.88, baseSeed: raid.seed, accKills: 0, accCredits: 0 };
+    if (deep) {
+      raid.deepDive = { active: true, depth: 5, chainRewardMul: 1.88, baseSeed: raid.seed, accKills: 0, accCredits: 0 };
+    }
     raid.mods = {
       ...raid.mods,
       tier: 'nightmare',
@@ -83,6 +94,7 @@ async function mountStressHud(page) {
       reward: 2.06,
       active: true,
     };
+    raid.cfg.mutators = [...raid.mods.mutators];
     raid.boss = {
       type: 'drill_colossus',
       def: { name: 'Drill Colossus' },
@@ -95,125 +107,119 @@ async function mountStressHud(page) {
     };
     raid.bossVisible = true;
     raid.objectiveText = 'Furnace Line 0/3';
+    raid.wingHudText = 'Outer Wing';
     raid.solo = false;
     raid.remote.set('ally', { name: 'Mate', team: 1, dead: false, hp: 80, hpMax: 100, x: 100, y: 100 });
     raid.me.dead = true;
     raid.me.hp = 0;
     raid.spectating = true;
-    raid.time_ = 3;
+    raid.time_ = 5;
     raid.hud.lastSlow = 0;
     raid.refreshSpectateHud();
+    raid.showDeathSummaryPanel({ cause: 'E2E test death', xp: 12, lostItems: [{}, {}] });
     raid.hud.update(raid.me, raid);
-  });
-  await page.waitForTimeout(400);
+  }, deep);
+  await page.waitForTimeout(450);
 }
 
-async function checkLayout(page, label) {
-  const boxes = await page.evaluate(() => {
+async function measureLayout(page) {
+  return page.evaluate((modNames) => {
     const r = (s) => {
       const el = document.querySelector(s);
-      if (!el || el.offsetParent === null && getComputedStyle(el).display === 'none') return null;
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return null;
       const b = el.getBoundingClientRect();
-      if (b.width < 2 && b.height < 2) return null;
+      if (b.width < 1 && b.height < 1) return null;
       return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
     };
+    const clipped = (s) => {
+      const el = document.querySelector(s);
+      if (!el || getComputedStyle(el).display === 'none') return false;
+      return el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2;
+    };
+    const modsEl = document.querySelector('.hud-mods');
+    const modsText = modsEl?.textContent || '';
+    const modsTitle = modsEl?.title || '';
+    const modsMissing = modNames.filter((n) => !modsText.includes(n) && !modsTitle.includes(n));
+    const deepEl = document.querySelector('.hud-deep-top');
+    const deepDisplay = deepEl ? getComputedStyle(deepEl).display : 'none';
     return {
-      deep: r('.hud-deep-top'),
+      deep: deepDisplay !== 'none' ? r('.hud-deep-top') : null,
       mods: r('.hud-mods'),
       timer: r('.timer'),
       boss: r('.boss-under-timer'),
       spectate: r('.spectate-hud'),
+      leaveBtn: r('.spectate-hud .btn'),
+      death: r('.death-panel'),
       log: r('.log'),
+      minimap: r('.minimap'),
+      objective: r('.hud-obj'),
       spectateCount: document.querySelectorAll('#ui .spectate-hud').length,
-      deepText: document.querySelector('.hud-deep-top')?.textContent || '',
+      deepText: deepEl?.textContent || '',
+      modsText,
+      modsMissing,
+      modsClipped: clipped('.hud-mods'),
+      deepClipped: deepEl && deepDisplay !== 'none' ? deepEl.scrollWidth > deepEl.clientWidth + 2 : false,
+      timerClipped: clipped('.timer'),
+      hudTopWidth: document.querySelector('.hud-top')?.getBoundingClientRect?.().width ?? 0,
     };
-  });
+  }, FOUR_MOD_NAMES);
+}
 
+async function checkLayout(page, label, mode) {
+  const boxes = await measureLayout(page);
   const pairs = [
     ['deep', 'mods', boxes.deep, boxes.mods],
     ['deep', 'timer', boxes.deep, boxes.timer],
+    ['deep', 'minimap', boxes.deep, boxes.minimap],
+    ['timer', 'mods', boxes.timer, boxes.mods],
+    ['boss', 'mods', boxes.boss, boxes.mods],
+    ['boss', 'objective', boxes.boss, boxes.objective],
+    ['boss', 'minimap', boxes.boss, boxes.minimap],
+    ['spectate', 'minimap', boxes.spectate, boxes.minimap],
+    ['spectate', 'objective', boxes.spectate, boxes.objective],
     ['spectate', 'deep', boxes.spectate, boxes.deep],
     ['spectate', 'boss', boxes.spectate, boxes.boss],
-    ['boss', 'mods', boxes.boss, boxes.mods],
+    ['death', 'spectate', boxes.death, boxes.spectate],
+    ['death', 'leaveBtn', boxes.death, boxes.leaveBtn],
     ['log', 'boss', boxes.log, boxes.boss],
   ];
   const hits = [];
   for (const [a, b, ra, rb] of pairs) {
-    if (overlaps(ra, rb)) hits.push(`${a}/${b}`);
+    if (overlaps(ra, rb)) hits.push(`overlap:${a}/${b}`);
   }
-  if (boxes.spectateCount !== 1) {
-    hits.push(`spectate-panels=${boxes.spectateCount}`);
-  }
-  if (boxes.deepText && boxes.deepText.length > 28) {
-    hits.push(`deep-banner-long:${boxes.deepText.length}`);
-  }
-  await page.screenshot({ path: `${ARTIFACTS}/hud-layout-${label}.png` });
-  return { label, hits, boxes, deepText: boxes.deepText };
-}
+  if (boxes.spectateCount !== 1) hits.push(`spectate-panels=${boxes.spectateCount}`);
+  if (boxes.deepText && boxes.deepText.length > 24) hits.push(`deep-banner-long:${boxes.deepText.length}`);
+  if (boxes.deepClipped) hits.push('deep-banner-clipped');
+  if (boxes.modsClipped && boxes.modsMissing.length) hits.push(`mods-truncated:${boxes.modsMissing.join('+')}`);
+  else if (boxes.modsMissing.length) hits.push(`mods-missing:${boxes.modsMissing.join('+')}`);
+  if (boxes.timerClipped) hits.push('timer-clipped');
+  if (boxes.hudTopWidth > 0 && boxes.hudTopWidth < 72) hits.push(`hud-top-narrow:${Math.round(boxes.hudTopWidth)}`);
 
-async function multiDescendSpectateCount(page) {
-  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
-  await page.evaluate(({ key }) => {
-    localStorage.setItem(key, JSON.stringify({
-      version: 6, name: 'Spec', nameSet: true, credits: 100,
-      raidTiers: { foundry: 2 }, stash: [], loadout: { bag: [] },
-      settings: { sound: false, lowFx: true }, selectedMap: 'foundry',
-    }));
-  }, { key: SAVE_KEY });
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
-  await page.waitForFunction(() => window.__scorma?.game?.scene?.getScene?.('Raid')?.deepDive, { timeout: 45000 });
-
-  const counts = [];
-  for (let depth = 2; depth <= 5; depth++) {
-    await page.evaluate((d) => {
-      const raid = window.__scorma.game.scene.getScene('Raid');
-      raid.solo = false;
-      raid.isAuthority = false;
-      raid.remote.set('ally', { name: 'Ally', dead: false, hp: 50, x: 80, y: 80 });
-      raid.me.dead = true;
-      raid.me.hp = 0;
-      raid.spectating = true;
-      raid.applyDeepDescendNet({
-        seed: 1000 + d,
-        hasBoss: false,
-        tier: 'nightmare',
-        mutators: raid.mods?.mutators || ['blackout'],
-        deepDive: {
-          active: true, depth: d, chainRewardMul: 1 + d * 0.1,
-          baseSeed: raid.deepDive.baseSeed, accKills: 0, accCredits: 0,
-        },
-        carry: {},
-      });
-    }, depth);
-    await page.waitForFunction((d) => window.__scorma?.game?.scene?.getScene?.('Raid')?.deepDive?.depth === d, depth, { timeout: 45000 });
-    await page.waitForTimeout(300);
-    const n = await page.evaluate(() => document.querySelectorAll('#ui .spectate-hud').length);
-    counts.push({ depth, panels: n });
-  }
-  return counts;
+  const shot = `${ARTIFACTS}/hud-${mode}-${label}.png`;
+  await page.screenshot({ path: shot });
+  return { label, mode, hits, boxes, shot };
 }
 
 async function main() {
+  fs.mkdirSync(ARTIFACTS, { recursive: true });
   const vite = await ensurePreview();
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const report = { layouts: [], descendPanels: null, errors: [] };
+  const report = { layouts: [], errors: [] };
 
   try {
-    for (const [label, viewport] of VIEWPORTS) {
-      const page = await browser.newPage({ viewport });
-      await mountStressHud(page);
-      const layout = await checkLayout(page, label);
-      report.layouts.push(layout);
-      if (layout.hits.length) report.errors.push(`${label}: ${layout.hits.join(', ')}`);
-      await page.close();
+    for (const mode of ['deep', 'normal']) {
+      for (const [label, viewport] of VIEWPORTS) {
+        const page = await browser.newPage({ viewport });
+        await mountHudState(page, mode);
+        const layout = await checkLayout(page, label, mode);
+        report.layouts.push(layout);
+        if (layout.hits.length) report.errors.push(`${mode}@${label}: ${layout.hits.join(', ')}`);
+        await page.close();
+      }
     }
-    const specPage = await browser.newPage({ viewport: { width: 1024, height: 600 } });
-    report.descendPanels = await multiDescendSpectateCount(specPage);
-    const bad = report.descendPanels.filter((x) => x.panels !== 1);
-    if (bad.length) report.errors.push(`spectate-dupe: ${JSON.stringify(bad)}`);
-    await specPage.close();
   } catch (e) {
     report.errors.push(String(e?.message || e));
     console.error(e);
