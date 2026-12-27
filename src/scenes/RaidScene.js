@@ -23,6 +23,7 @@ import { createQuestState, questHudText } from '../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../editor/store.js';
 import { Player } from '../entities/Player.js';
 import { Hud } from '../ui/hud.js';
+import { RaidNameOverlay } from '../ui/raidNameOverlay.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
 import { RaidCrosshair } from '../ui/raidCrosshair.js';
@@ -205,6 +206,7 @@ export default class RaidScene extends Phaser.Scene {
     this.pendingTake = new Set();
     this.cameras.main.setBackgroundColor(this.biome.palette.bg);
     this.fx = new Effects(this);
+    this.raidNameOverlay = new RaidNameOverlay(this);
 
     this.buildMap();
     this.buildProps();
@@ -226,7 +228,11 @@ export default class RaidScene extends Phaser.Scene {
     this.buildQuestSprites();
 
     // Ensure visual-engine cleanup on scene shutdown / restart (lobby return, next raid).
-    this.events.once('shutdown', () => this.teardownVisualEngine());
+    this.events.once('shutdown', () => {
+      this.teardownVisualEngine();
+      this.raidNameOverlay?.destroy();
+      this.raidNameOverlay = null;
+    });
 
     document.activeElement?.blur?.();
     this.hud.message(`${this.biome.name}`, 'big');
@@ -287,6 +293,7 @@ export default class RaidScene extends Phaser.Scene {
     });
     this.crosshair = new RaidCrosshair();
     this.crosshair.mount();
+    this.raidNameOverlay?.mount();
   }
 
   buildInput() {

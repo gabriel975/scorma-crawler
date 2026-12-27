@@ -270,4 +270,21 @@ assert.deepEqual(LOOT_SETS_BY_RARITY.special, ['phaseweave']);
   assert.ok(t.totals.lootSpeed >= 0.12 + 0.15);
 }
 
+// ---- Squad HUD: readMateArmor (net slots, not empty durability)
+{
+  const { readMateArmor } = await import('../src/ui/armorUi.js');
+  assert.equal(readMateArmor({ def: 0, dh: 0, dv: 0, db: 0, ih: null, iv: null, ib: null }).condition, 'no armor');
+  assert.equal(readMateArmor({
+    def: 12, dh: 50, dv: 0, db: 0, ih: 'armor_scrap_helmet', iv: null, ib: null,
+  }).condition, 'ok');
+  assert.equal(readMateArmor({
+    def: 0, dh: 0, dv: 0, db: 0,
+    ih: 'armor_scrap_helmet', iv: 'armor_scrap_vest', ib: 'armor_scrap_boots',
+  }).condition, 'armor broken');
+  assert.equal(readMateArmor({
+    def: 8, dh: 12, dv: 0, db: 40,
+    ih: 'armor_scrap_helmet', iv: 'armor_scrap_vest', ib: 'armor_scrap_boots',
+  }).condition, 'damaged');
+}
+
 console.log('test-armor-system: ok');
