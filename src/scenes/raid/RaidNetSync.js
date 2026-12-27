@@ -135,6 +135,10 @@ export const RaidNetSync = {
       if (this.isAuthority) return;
       this.applyDeepDescendNet?.(m);
     });
+    on('deepExtract', (m) => {
+      if (this.isAuthority) return;
+      if (this.me && !this.me.dead && !this.me.extracted) this.extractLocal(m.type);
+    });
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
     on('lootXp', (m) => this.creditLootXp(m.xp));
     on('open', (m, from) => {

@@ -1,11 +1,13 @@
 // @ts-check
-import { MUTATORS, normalizeRaidSetup, resolveRaidMods, tierIndex } from './raidModifiers.js';
+import {
+  MUTATORS, normalizeRaidSetup, resolveRaidMods, tierIndex, finalRewardMul, MAX_DEEP_TOTAL_REWARD_MUL,
+} from './raidModifiers.js';
 import { hashString } from '../systems/rng.js';
 import { sumDisplayedItemValues } from '../systems/quickTransfer.js';
 
 export const MAX_DEEP_DEPTH = 5;
 export const MAX_DEEP_MUTATORS = 4;
-export const MAX_DEEP_CHAIN_REWARD_MUL = 2.0;
+export const MAX_DEEP_CHAIN_REWARD_MUL = 2.5;
 export const DEPTH_STAT_STEP = 0.12;
 
 /** Nightmare must be cleared on this biome (raidTiers[biome] >= nightmare index). */
@@ -17,7 +19,14 @@ export function isDeepDiveUnlocked(raidTiers, biomeId) {
 
 export function deepChainRewardMul(depth) {
   const d = Math.max(1, depth | 0);
-  return Math.min(MAX_DEEP_CHAIN_REWARD_MUL, 1 + (d - 1) * 0.2);
+  return Math.min(MAX_DEEP_CHAIN_REWARD_MUL, 1 + (d - 1) * 0.22);
+}
+
+/** Payout multiplier shown on HUD / used at extract (matches finishRaid deep-dive path). */
+export function deepDiveExtractionMul(mods, depth, score = 0) {
+  const base = mods?.active ? finalRewardMul(mods, score) : 1;
+  const chain = deepChainRewardMul(depth);
+  return Math.min(MAX_DEEP_TOTAL_REWARD_MUL, base * chain);
 }
 
 export function deepDepthStatMul(depth) {
@@ -39,18 +48,26 @@ export function deepDiveMutatorsForDepth(baseMutators, depth, seed) {
   return list;
 }
 
-export function buildDeepDiveRaidSetup({ biomeId, depth, seed, raidTiers }) {
+export function buildDeepDiveRaidSetup({ biomeId, depth, seed, raidTiers, mutators: prevMutators = [] }) {
   const d = Math.min(MAX_DEEP_DEPTH, Math.max(1, depth | 0));
+  const deepOpts = {
+    deepDive: true,
+    authoritativeMutators: true,
+    mutatorsMax: MAX_DEEP_MUTATORS,
+  };
   const base = normalizeRaidSetup({
     tier: 'nightmare',
-    mutators: [],
+    mutators: prevMutators,
     seed,
     training: false,
     raidTiers,
     biomeId,
+    ...deepOpts,
   });
   const mutators = deepDiveMutatorsForDepth(base.mutators, d, seed);
-  const setup = { tier: 'nightmare', mutators, seed, training: false, raidTiers, biomeId };
+  const setup = {
+    tier: 'nightmare', mutators, seed, training: false, raidTiers, biomeId, ...deepOpts,
+  };
   const mods = resolveRaidMods(setup);
   const statMul = deepDepthStatMul(d);
   return {

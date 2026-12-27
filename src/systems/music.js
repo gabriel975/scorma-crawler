@@ -27,10 +27,7 @@ class Music {
   }
 
   _vol() {
-    const s = /** @type {{ volumeMaster?: number, volumeMusic?: number }} */ (save.data?.settings || {});
-    const master = typeof s.volumeMaster === 'number' ? s.volumeMaster : 1;
-    const music = typeof s.volumeMusic === 'number' ? s.volumeMusic : 1;
-    return (this.enabled ? 1 : 0) * master * music;
+    return this.enabled ? 1 : 0;
   }
 
   stop() {

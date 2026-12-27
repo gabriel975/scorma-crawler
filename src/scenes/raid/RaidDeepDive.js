@@ -1,8 +1,7 @@
 // @ts-check
 import { randomSeed } from '../../systems/rng.js';
-import { app } from '../../app.js';
 import { sfx } from '../../systems/sfx.js';
-import { h, btn, modal, toast } from '../../ui/dom.js';
+import { h, btn, modal, toast, closeTopOverlay } from '../../ui/dom.js';
 import {
   buildDeepDiveRaidSetup, canDescendFurther, estimateDeepHaul, isDeepDiveUnlocked,
 } from '../../data/deepDive.js';
@@ -50,7 +49,7 @@ export const RaidDeepDive = {
     );
     const buttons = [
       ['Extract & Bank', () => {
-        this.extractLocal(type);
+        this.partyDeepExtract(type);
       }, 'primary'],
     ];
     if (canDescend) {
@@ -60,17 +59,48 @@ export const RaidDeepDive = {
     modal('Deep Dive Exit', [body], buttons);
   },
 
-  serializeDeepCarry() {
-    const out = {};
-    const pack = (p) => ({
+  /** @param {any} p */
+  packDeepCarryPlayer(p) {
+    if (!p) return null;
+    if (p.dead || p.extracted) {
+      return {
+        dead: !!p.dead,
+        extracted: !!p.extracted,
+        kills: p.kills || 0,
+        xp: p.xp || 0,
+        credits: 0,
+      };
+    }
+    return {
       inv: p.inv.serialize(),
       credits: p.credits || 0,
       kills: p.kills || 0,
       xp: p.xp || 0,
       hp: p.hp,
-    });
-    if (this.me) out[this.myId] = pack(this.me);
+    };
+  },
+
+  serializeDeepCarry() {
+    const out = {};
+    const mePack = this.packDeepCarryPlayer(this.me);
+    if (mePack) out[this.myId] = mePack;
+    if (this.isAuthority) {
+      for (const [id, rp] of this.remote || []) {
+        const packed = this.packDeepCarryPlayer(rp);
+        if (packed) out[id] = packed;
+      }
+    }
     return out;
+  },
+
+  /** Whole party extracts on deep-dive exit (host chooses Extract & Bank). */
+  partyDeepExtract(type) {
+    if (this.net && !this.isAuthority) {
+      toast('Waiting for host to choose Extract or Descend…');
+      return;
+    }
+    if (this.net) this.net.broadcast({ t: 'deepExtract', type });
+    if (this.me && !this.me.dead && !this.me.extracted) this.extractLocal(type);
   },
 
   beginDeepDescent() {
@@ -86,6 +116,7 @@ export const RaidDeepDive = {
       depth: nextDepth,
       seed,
       raidTiers: save.data.raidTiers,
+      mutators: this.mods?.mutators || this.cfg?.mutators || [],
     });
     const hasBoss = Math.random() < bossChanceWithTier(baseBossChance(this.biome.id), built.mods);
     const nextCfg = {
@@ -122,8 +153,10 @@ export const RaidDeepDive = {
   /** @param {any} m */
   applyDeepDescendNet(m) {
     if (!m || this.finished) return;
-    // Each client keeps their own raid inventory; host message only carries shared seed/mods.
+  // Each client keeps their own raid carry; host seed/mods are authoritative.
     const localCarry = this.serializeDeepCarry();
+    const mergedCarry = { ...(m.carry || {}) };
+    if (localCarry[this.myId]) mergedCarry[this.myId] = localCarry[this.myId];
     const nextCfg = {
       ...this.cfg,
       seed: m.seed,
@@ -131,21 +164,37 @@ export const RaidDeepDive = {
       tier: m.tier,
       mutators: m.mutators,
       deepDive: m.deepDive,
-      deepDiveCarry: { ...localCarry, ...(m.carry || {}) },
+      deepDiveCarry: mergedCarry,
     };
     this.restartRaidWithCfg(nextCfg);
   },
 
   restartRaidWithCfg(nextCfg) {
+    closeTopOverlay?.();
     this.finished = true;
     this.shutdownRaid();
-    this.scene.stop();
-    app.startRaid(nextCfg);
+    this.scene.restart(nextCfg);
   },
 
   applyDeepCarryToPlayer() {
     const carry = this.cfg?.deepDiveCarry?.[this.myId];
     if (!carry || !this.me) return;
+    if (carry.dead) {
+      this.me.dead = true;
+      this.me.downed = false;
+      this.me.extracted = false;
+      this.me.hp = 0;
+      this.spectating = true;
+      this.me.kills = carry.kills || 0;
+      this.me.xp = carry.xp || 0;
+      this.me.credits = 0;
+      return;
+    }
+    if (carry.extracted) {
+      this.me.extracted = true;
+      return;
+    }
+    if (!carry.inv) return;
     this.me.inv = new Inventory(carry.inv, {
       slots: this.me.stats.slots,
       weight: this.me.stats.weight,
@@ -155,6 +204,9 @@ export const RaidDeepDive = {
     this.me.kills = carry.kills || 0;
     this.me.xp = carry.xp || 0;
     if (typeof carry.hp === 'number' && carry.hp > 0) this.me.hp = Math.min(carry.hp, this.me.stats.hp);
+    this.me.dead = false;
+    this.me.downed = false;
+    this.spectating = false;
     this.me.onEquipChanged?.();
   },
 };

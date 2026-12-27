@@ -32,21 +32,27 @@ class Sfx {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  volumeScale(kind = 'sfx') {
+  _readVolume(kind) {
     const s = /** @type {{ volumeMaster?: number, volumeMusic?: number, volumeSfx?: number }} */ (save.data?.settings || {});
     const master = typeof s.volumeMaster === 'number' ? s.volumeMaster : 1;
     const bus = kind === 'music'
       ? (typeof s.volumeMusic === 'number' ? s.volumeMusic : 1)
       : (typeof s.volumeSfx === 'number' ? s.volumeSfx : 1);
+    return { master, bus };
+  }
+
+  volumeScale(kind = 'sfx') {
+    const { master, bus } = this._readVolume(kind);
     return this.enabled ? master * bus : 0;
   }
 
   applyVolumeSettings() {
     if (!this.master) return;
-    const m = this.volumeScale('sfx') + this.volumeScale('music');
-    this.master.gain.value = m > 0 ? 0.38 : 0;
-    if (this.sfxBus) this.sfxBus.gain.value = this.volumeScale('sfx');
-    if (this.musicBus) this.musicBus.gain.value = this.volumeScale('music');
+    const { master } = this._readVolume('sfx');
+  /** Master once; per-bus sliders on sfxBus/musicBus (notes do not multiply bus again). */
+    this.master.gain.value = this.enabled ? master * 0.38 : 0;
+    if (this.sfxBus) this.sfxBus.gain.value = this.enabled ? this._readVolume('sfx').bus : 0;
+    if (this.musicBus) this.musicBus.gain.value = this.enabled ? this._readVolume('music').bus : 0;
   }
 
   setEnabled(on) {
@@ -113,7 +119,7 @@ class Sfx {
     o.frequency.setValueAtTime(Math.max(20, freq), t);
     if (curve === 'exp') o.frequency.exponentialRampToValueAtTime(Math.max(20, end), t + dur);
     else o.frequency.linearRampToValueAtTime(end, t + dur);
-    g.gain.setValueAtTime(vol * this.volumeScale('sfx'), t);
+    g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g);
     this._connectOutput(g, pan);
@@ -136,7 +142,7 @@ class Sfx {
     if (end) f.frequency.exponentialRampToValueAtTime(Math.max(40, end), t + dur);
     f.Q.value = q;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(vol * this.volumeScale('sfx'), t);
+    g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f);
     f.connect(g);

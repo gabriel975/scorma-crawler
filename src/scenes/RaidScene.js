@@ -50,7 +50,7 @@ import { RaidLifecycle } from './raid/RaidLifecycle.js';
 import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
 import { RaidDeepDive } from './raid/RaidDeepDive.js';
-import { buildDeepDiveRaidSetup } from '../data/deepDive.js';
+import { deepDepthStatMul, MAX_DEEP_MUTATORS } from '../data/deepDive.js';
 
 /**
  * Raid orchestrator — scene lifecycle, input, and per-frame update.
@@ -89,13 +89,20 @@ export default class RaidScene extends Phaser.Scene {
     this.dmgScale = RULES.scaling.enemyDmgScale;
     // Phase 7: raid tier + mutators (never in Training Ground).
     if (!this.training && cfg.deepDive?.active) {
-      const built = buildDeepDiveRaidSetup({
-        biomeId: resolvedId,
-        depth: cfg.deepDive.depth || 1,
+      const depth = cfg.deepDive.depth || 1;
+      const setup = {
+        tier: cfg.tier || 'nightmare',
+        mutators: cfg.mutators || [],
         seed: cfg.seed,
+        deepDive: true,
+        authoritativeMutators: true,
+        mutatorsMax: MAX_DEEP_MUTATORS,
         raidTiers: save.data.raidTiers,
-      });
-      this.mods = built.mods;
+        biomeId: resolvedId,
+      };
+      let mods = resolveRaidMods(setup);
+      const statMul = deepDepthStatMul(depth);
+      this.mods = { ...mods, hp: mods.hp * statMul, dmg: mods.dmg * statMul };
     } else {
       this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
     }

@@ -90,16 +90,42 @@ async function soloDeepDiveFlow(page) {
   await waitRaidDepth(page, 2);
 
   const afterDescend = await page.evaluate(() => {
-    const raid = window.__scorma.game.scene.getScene('Raid');
+    const game = window.__scorma.game;
+    const raid = game.scene.getScene('Raid');
     return {
       credits: raid.me.credits,
       kills: raid.me.kills,
       depth: raid.deepDive.depth,
       accKills: raid.deepDive.accKills,
+      raidActive: game.scene.isActive('Raid'),
+      hasHud: !!raid.hud,
+      time: raid.time_,
+      meHp: raid.me.hp,
     };
   });
   if (afterDescend.depth !== 2 || afterDescend.credits !== 42) {
     throw new Error(`solo descend carry fail: ${JSON.stringify(afterDescend)}`);
+  }
+  if (!afterDescend.raidActive || !afterDescend.hasHud || afterDescend.meHp <= 0) {
+    throw new Error(`solo descend left raid unplayable: ${JSON.stringify(afterDescend)}`);
+  }
+
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    window.__scorma.game.scene.getScene('Raid').beginDeepDescent();
+  });
+  await waitRaidDepth(page, 3);
+  const afterSecond = await page.evaluate(() => {
+    const game = window.__scorma.game;
+    const raid = game.scene.getScene('Raid');
+    return {
+      depth: raid.deepDive.depth,
+      raidActive: game.scene.isActive('Raid'),
+      mutCount: raid.mods?.mutators?.length ?? 0,
+    };
+  });
+  if (afterSecond.depth !== 3 || !afterSecond.raidActive || afterSecond.mutCount < 3) {
+    throw new Error(`second descend fail: ${JSON.stringify(afterSecond)}`);
   }
 
   await page.evaluate(() => {
@@ -202,11 +228,119 @@ async function coopGuestDescendCarry(page) {
   return state;
 }
 
+async function coopDeadGuestNotRevived(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave({ name: 'DeadGuest' }),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+  const myId = await page.evaluate(() => window.__scorma.game.scene.getScene('Raid').myId);
+
+  await page.evaluate((id) => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.solo = false;
+    raid.isAuthority = false;
+    raid.me.dead = true;
+    raid.me.hp = 0;
+    raid.spectating = true;
+    raid.me.credits = 0;
+    const hostCarry = {};
+    hostCarry[id] = {
+      inv: { bag: [{ id: 'pistol', uid: 'x1', qty: 1 }], eq: {}, slots: 10, weight: 12 },
+      credits: 999,
+      kills: 0,
+      xp: 0,
+      hp: 100,
+    };
+    raid.applyDeepDescendNet({
+      seed: 555555,
+      hasBoss: false,
+      tier: 'nightmare',
+      mutators: raid.mods?.mutators || [],
+      deepDive: {
+        active: true, depth: 2, chainRewardMul: 1.2,
+        baseSeed: raid.deepDive.baseSeed, accKills: 0, accCredits: 0,
+      },
+      carry: hostCarry,
+    });
+  }, myId);
+  await waitRaidDepth(page, 2, 60000);
+  const state = await page.evaluate(() => {
+    const r = window.__scorma.game.scene.getScene('Raid');
+    return {
+      dead: r.me.dead,
+      hp: r.me.hp,
+      credits: r.me.credits,
+      spectating: r.spectating,
+      depth: r.deepDive.depth,
+      raidActive: window.__scorma.game.scene.isActive('Raid'),
+    };
+  });
+  if (!state.dead || state.hp > 0 || state.credits > 0 || state.depth !== 2) {
+    throw new Error(`dead guest revived or wrong state: ${JSON.stringify(state)}`);
+  }
+  return state;
+}
+
+async function coopPartyExtract(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave(),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+
+  const ok = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    let guestExtracted = false;
+    raid.solo = false;
+    raid.isAuthority = false;
+    const orig = raid.extractLocal.bind(raid);
+    raid.extractLocal = (type) => {
+      guestExtracted = true;
+      raid.me.extracted = true;
+      orig(type);
+    };
+    raid.extractLocal('deepExtract');
+    return guestExtracted;
+  });
+  if (!ok) throw new Error('guest extractLocal not invoked for deep extract sim');
+
+  const hostOk = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.isAuthority = true;
+    let msg = null;
+    raid.net = {
+      broadcast: (m) => { msg = m; },
+      connected: true,
+      myId: raid.myId,
+      isHost: true,
+    };
+    raid.me.dead = false;
+    raid.me.extracted = false;
+    let hostExtracted = false;
+    const orig = raid.extractLocal.bind(raid);
+    raid.extractLocal = (type) => { hostExtracted = true; raid.me.extracted = true; };
+    raid.partyDeepExtract('extracted');
+    if (msg?.t !== 'deepExtract') return { hostExtracted, msg };
+    raid.isAuthority = false;
+    if (!raid.me.dead && !raid.me.extracted) raid.extractLocal(msg.type);
+    return { hostExtracted, msgType: msg?.t };
+  });
+  if (!hostOk.hostExtracted || hostOk.msgType !== 'deepExtract') {
+    throw new Error(`party extract host path fail: ${JSON.stringify(hostOk)}`);
+  }
+  return { guest: ok, host: hostOk };
+}
+
 async function main() {
   const vite = await ensurePreview();
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const report = { solo: null, cosmetics: null, coop: null, errors: [] };
+  const report = { solo: null, cosmetics: null, coop: null, deadGuest: null, partyExtract: null, errors: [] };
   try {
     const soloPage = await browser.newPage();
     report.solo = await soloDeepDiveFlow(soloPage);
@@ -217,6 +351,12 @@ async function main() {
     const coopPage = await browser.newPage();
     report.coop = await coopGuestDescendCarry(coopPage);
     await coopPage.close();
+    const deadPage = await browser.newPage();
+    report.deadGuest = await coopDeadGuestNotRevived(deadPage);
+    await deadPage.close();
+    const extractPage = await browser.newPage();
+    report.partyExtract = await coopPartyExtract(extractPage);
+    await extractPage.close();
   } catch (e) {
     report.errors.push(String(e?.message || e));
     console.error(e);

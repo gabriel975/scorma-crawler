@@ -112,13 +112,21 @@ async function main() {
   });
   await raidPage.waitForFunction(() => {
     const r = window.__scorma?.game?.scene?.getScene?.('Raid');
-    return !!(r?.me && r?.deepDive?.active);
+    return !!(r?.me && r?.deepDive?.active && r.deepDive.depth === 1);
   }, { timeout: 45000 });
+  await raidPage.evaluate(() => {
+    window.__scorma.game.scene.getScene('Raid').beginDeepDescent();
+  });
+  await raidPage.waitForFunction(() => {
+    const r = window.__scorma?.game?.scene?.getScene?.('Raid');
+    return !!(r?.me && r?.deepDive?.active && r.deepDive.depth === 2 && window.__scorma.game.scene.isActive('Raid'));
+  }, { timeout: 60000 });
   await raidPage.waitForTimeout(1200);
   const raidInfo = await raidPage.evaluate(() => {
     const r = window.__scorma?.game?.scene?.getScene?.('Raid');
     return {
       depth: r?.deepDive?.depth,
+      raidActive: window.__scorma?.game?.scene?.isActive?.('Raid'),
       hasHud: !!document.querySelector('.hud'),
       deepHud: document.querySelector('.hud-deep-top')?.textContent || '',
       versionBadge: document.querySelector('.version-badge')?.textContent || '',
@@ -132,7 +140,7 @@ async function main() {
   if (vite) try { process.kill(-vite.pid, 'SIGTERM'); } catch (_) { /* ignore */ }
 
   console.log(JSON.stringify({ raidInfo, errors, out: OUT, artifacts: ARTIFACTS }, null, 2));
-  if (errors.length || !raidInfo.depth) {
+  if (errors.length || raidInfo.depth !== 2 || !raidInfo.raidActive) {
     console.error('features-v36-screenshots: FAIL');
     process.exit(1);
   }

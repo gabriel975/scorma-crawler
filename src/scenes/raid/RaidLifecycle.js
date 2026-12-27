@@ -42,6 +42,7 @@ import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from 
 import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../../systems/raidCombatGate.js';
 import { entityDefNumber } from '../../ui/armorUi.js';
 import { app } from '../../app.js';
+import { deepDiveExtractionMul } from '../../data/deepDive.js';
 import { findPath, resetPathBudget } from '../../systems/pathfind.js';
 import { updateSquads } from '../../systems/squadAI.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../../systems/keybinds.js';
@@ -310,7 +311,7 @@ export const RaidLifecycle = {
       const preScore = computeScore({ kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled, extracted: true, credits: me.credits, time: this.time_ });
       rewardMul = this.mods.active ? finalRewardMul(this.mods, preScore) : 1;
       if (this.deepDive?.active) {
-        rewardMul = Math.min(2, rewardMul * (this.deepDive.chainRewardMul || 1));
+        rewardMul = deepDiveExtractionMul(this.mods, this.deepDive.depth || 1, preScore);
       }
       awardedCredits = Math.round(me.credits * rewardMul);
       d.credits += awardedCredits;

@@ -14,6 +14,7 @@ import { Rng, hashString } from '../../systems/rng.js';
 import { save } from '../../systems/save.js';
 import { recordRaidQuestEvents } from '../../systems/questTracker.js';
 import { sfx } from '../../systems/sfx.js';
+import { music } from '../../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../../systems/inventory.js';
 import { computeStats } from '../../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../../systems/loot.js';
@@ -973,6 +974,7 @@ export const RaidCombatLoop = {
     this.hud?.log?.(`${name} enters ${phaseLabel}!`);
     if (save.data?.settings?.shake) this.fx.shake(0.012, 260);
     sfx.play('roar', { vol: 0.75 });
+    music.setBossPhase(p);
     if (!fromNet && this.isAuthority) {
       if (isArchonBossType(boss?.type) && this.archonArena) {
         this.ev('bossPhase', archonPhaseNetPayload(boss, this.archonArena));

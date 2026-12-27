@@ -83,6 +83,7 @@ import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
+import { buildDeepDiveRaidSetup } from '../../data/deepDive.js';
 import { isDeepDiveUnlocked, deepChainRewardMul } from '../../data/deepDive.js';
 import {
   ARMOR_SLOTS, ARMOR_CLASSES, ARMOR_SETS, classDisplayName, socketsForRarity, normalizeArmorInstance,
@@ -1059,11 +1060,20 @@ export function applyLobby(proto) {
     if (!training) roster = roster.map((r) => ({ ...r, team: 1 }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
-    const deepDive = !training && this.deepDiveMode
-      ? { active: true, depth: 1, chainRewardMul: 1, baseSeed: seed, accKills: 0, accCredits: 0 }
-      : null;
-    const tier = deepDive ? 'nightmare' : setup.tier;
-    const mutators = deepDive ? [] : setup.mutators;
+    let deepDive = null;
+    let tier = setup.tier;
+    let mutators = setup.mutators;
+    if (!training && this.deepDiveMode) {
+      const built = buildDeepDiveRaidSetup({
+        biomeId: this.biome, depth: 1, seed, raidTiers: save.data.raidTiers,
+      });
+      tier = built.setup.tier;
+      mutators = built.setup.mutators;
+      deepDive = {
+        active: true, depth: 1, chainRewardMul: built.chainRewardMul,
+        baseSeed: seed, accKills: 0, accCredits: 0,
+      };
+    }
     net.broadcast({
       t: 'start',
       seed,
