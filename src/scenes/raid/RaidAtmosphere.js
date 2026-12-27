@@ -77,9 +77,18 @@ export class RaidAtmosphere {
   spawnParticle(scatter = false) {
     if (this.destroyed || !this.budget.trySpawn()) return null;
     const scene = this.scene;
+    if (!scene?.sys) return null;
     const cam = scene.cameras.main;
     const view = cam.worldView;
-    let img = this.pool.pop();
+    // Discard Images destroyed when a prior raid scene stopped.
+    let img = null;
+    while (this.pool.length) {
+      const cand = this.pool.pop();
+      if (cand && cand.scene && cand.scene.sys && !cand.destroyed) {
+        img = cand;
+        break;
+      }
+    }
     if (!img) {
       img = scene.add.image(0, 0, 'px').setDepth(DEPTH_AMBIENT_PARTICLES);
     } else {
