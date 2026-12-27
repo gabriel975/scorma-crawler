@@ -40,8 +40,16 @@
     /** @type {Record<string, string>} */
     const shots = {};
 
-    shots['armorless-base-poses'] = sheet(5, 1, (ctx) => {
+    shots['armorless-base-poses'] = (() => {
+      const labels = ['down', 'side', 'up', 'walk', 'downed'];
       const poses = [['down', 0], ['side', 0], ['up', 0], ['down', 1], ['downed', 0]];
+      const labelH = 18;
+      const c = document.createElement('canvas');
+      c.width = 5 * cell * S;
+      c.height = cell * S + labelH;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#141018';
+      ctx.fillRect(0, 0, c.width, c.height);
       poses.forEach(([p, f], i) => {
         ctx.save();
         ctx.translate(i * cell * S, 0);
@@ -49,8 +57,12 @@
         if (p === 'downed') drawPlayerDowned(ctx);
         else drawPlayer(ctx, p, f);
         ctx.restore();
+        ctx.fillStyle = '#c9a04a';
+        ctx.font = '12px monospace';
+        ctx.fillText(labels[i], i * cell * S + 8, cell * S + 14);
       });
-    });
+      return c.toDataURL('image/png');
+    })();
 
     shots['all-17-armor-sets'] = sheet(6, 3, (ctx) => {
       ARMOR_SET_IDS.forEach((setId, i) => {
@@ -97,10 +109,17 @@
         ctx.save();
         ctx.translate(i * cell * S, 0);
         ctx.scale(S, S);
-        drawLookFrame(ctx, {
-          helmetDmg: false, vestDmg: false, bootsDmg: false, hat: 'hat_none', ...L,
-        }, 'down', 0);
-        if (hat) drawCosmeticHat(ctx, hat, 0, -5.5 * ART_SCALE, 16 * ART_SCALE);
+        const look = { helmetDmg: false, vestDmg: false, bootsDmg: false, hat: hat || 'hat_none', ...L };
+        drawLookFrame(ctx, look, 'down', 0);
+        if (hat) {
+          const s = ART_SCALE;
+          const isCrown = hat.includes('archon');
+          const boxW = 16 * s;
+          const boxH = isCrown ? 11 * s : 7 * s;
+          // Seat band into mid-skull so sheet composites show no float.
+          const headTopY = (8.2 - 3.55 + 0.85) * s;
+          drawCosmeticHat(ctx, hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
+        }
         ctx.restore();
       });
     });

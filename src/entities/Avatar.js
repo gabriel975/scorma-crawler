@@ -51,7 +51,8 @@ export class Avatar {
     this.held = scene.add.image(x, y, 'held_melee').setOrigin(0.2, 0.5).setDepth(11);
     applyArtScale(this.held);
 
-    this.hat = scene.add.image(x, y - 12, 'px4').setDepth(12).setVisible(false);
+    // Origin bottom-center: hat textures are baked with the band at the bottom edge.
+    this.hat = scene.add.image(x, y - 6, 'px4').setDepth(12).setVisible(false).setOrigin(0.5, 1);
     applyArtScale(this.hat);
 
     this.shadow = scene.add.image(x, y + 7, 'shadow').setDepth(9).setAlpha(0.6);
@@ -122,8 +123,11 @@ export class Avatar {
         if (hat.tint != null) this.hat.setTint(hat.tint);
         else this.hat.clearTint();
       }
-      const hs = WORLD_ART_SCALE * (hat.scale ?? 1.2);
+      // Vector hat bakes are already ART_SCALE; WORLD_ART_SCALE brings them to body size.
+      // Do not multiply by large cosmetic.scale — that floated oversized crowns above the head.
+      const hs = WORLD_ART_SCALE * (hat.scale ?? 1);
       this.hat.setScale(hs);
+      this.hat.setOrigin(0.5, 1);
     }
 
     // Aura behind — vector cosmetic aura when baked, else soft glow disc.
@@ -263,8 +267,14 @@ export class Avatar {
     b.setRotation(lean);
 
     if (this.hat.visible) {
-      const hy = (hatDef.offsetY ?? -12) + bob * 0.5;
-      const hx = (hatDef.offsetX ?? 0) + (dir === 'side' ? (cx > 0 ? 1 : -1) : 0);
+      // Origin is bottom of bake; band sits ~1.2wu above origin. Seat on skull top.
+      // Up-facing hair is slightly higher; side gets a tiny forward bias.
+      const base = hatDef.offsetY ?? -3.8;
+      // Up-facing hairline is a hair higher; down seats slightly deeper.
+      const dirNudge = dir === 'up' ? -0.3 : dir === 'side' ? 0.05 : 0.15;
+      const hy = base + dirNudge + bob * 0.35;
+      const hx = (hatDef.offsetX ?? 0) + (dir === 'side' ? (cx > 0 ? 0.5 : -0.5) : 0);
+      this.hat.setOrigin(0.5, 1);
       this.hat.setPosition(x + hx, y + hy);
       this.hat.setFlipX(b.flipX);
       this.hat.setRotation(lean);

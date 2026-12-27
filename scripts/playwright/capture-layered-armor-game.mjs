@@ -195,20 +195,79 @@ async function main() {
     await page.screenshot({ path: path.join(OPT, 'raid-layered-armor.png') });
     console.log('wrote', path.join(OPT, 'raid-layered-armor.png'));
 
-    // Cosmetics override in raid (hat hides helmet)
-    await page.evaluate(() => {
-      const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
-      const me = raid?.me;
-      me?.avatar?.applyCosmetics?.({
-        outfit: 'outfit_foundry',
-        hat: 'hat_archon_crown',
-        aura: 'aura_ember',
-        weaponSkin: 'weaponSkin_gold',
-      });
-    });
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(OPT, 'raid-cosmetics-hat-priority.png') });
-    console.log('wrote', path.join(OPT, 'raid-cosmetics-hat-priority.png'));
+    // Cosmetics: both hats in every facing, zoomed so seating is inspectable.
+    async function captureHat(hatId, tag) {
+      const seat = await page.evaluate((id) => {
+        const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+        const me = raid?.me;
+        if (!me?.avatar) return { ok: false, reason: 'no avatar' };
+        me.avatar.applyCosmetics({
+          outfit: 'outfit_foundry',
+          hat: id,
+          aura: 'aura_none',
+          weaponSkin: 'weaponSkin_gold',
+        });
+        me.avatar.held?.setVisible?.(false);
+        // Force one visual tick so hat offsetY is applied before we measure.
+        me.avatar.setVisual(me.x, me.y, Math.PI / 2, false, null, false, false);
+        const hat = me.avatar.hat;
+        const body = me.avatar.body;
+        raid.cameras?.main?.setZoom?.(5.5);
+        raid.cameras?.main?.centerOn?.(me.x, me.y);
+        return {
+          ok: true,
+          hatKey: hat?.texture?.key,
+          hatOrigin: [hat?.originX, hat?.originY],
+          hatScale: hat?.scaleY,
+          offsetY: hat?.y - me.y,
+          bodyY: body?.y,
+          hatY: hat?.y,
+          hatVisible: hat?.visible,
+          hideHelmet: me.avatar.look?.hideHelmet,
+        };
+      }, hatId);
+      console.log('hat seat', tag, JSON.stringify(seat));
+      if (!seat.ok) errors.push(`hat seat failed: ${JSON.stringify(seat)}`);
+      // Band into mid-skull; origin bottom ⇒ offsetY around -3.8.
+      if (seat.ok && (seat.offsetY < -5.5 || seat.offsetY > -2.8)) {
+        errors.push(`hat ${tag} offsetY out of seat range: ${seat.offsetY}`);
+      }
+      const dirs = [
+        { aim: Math.PI / 2, name: 'down' },
+        { aim: Math.PI, name: 'side-left' },
+        { aim: 0, name: 'side-right' },
+        { aim: -Math.PI / 2, name: 'up' },
+      ];
+      for (const d of dirs) {
+        await page.evaluate((a) => {
+          const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+          const me = raid?.me;
+          if (!me) return;
+          me._facingTestAim = a;
+          if (!raid._facingTestPatched) {
+            const orig = raid.gatherInput.bind(raid);
+            raid.gatherInput = () => {
+              const input = orig();
+              const ang = me._facingTestAim;
+              if (Number.isFinite(ang)) {
+                input.aimX = me.x + Math.cos(ang) * 120;
+                input.aimY = me.y + Math.sin(ang) * 120;
+              }
+              return input;
+            };
+            raid._facingTestPatched = true;
+          }
+          raid.cameras?.main?.centerOn?.(me.x, me.y);
+        }, d.aim);
+        await page.waitForTimeout(280);
+        const name = `raid-hat-${tag}-${d.name}.png`;
+        await page.screenshot({ path: path.join(OPT, name) });
+        console.log('wrote', path.join(OPT, name));
+      }
+    }
+
+    await captureHat('hat_archon_crown', 'archon');
+    await captureHat('hat_scout', 'scout');
   }
 
   await browser.close();

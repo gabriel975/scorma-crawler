@@ -602,8 +602,12 @@ export function bakeAllTextures(scene) {
     const key = /** @type {string} */ (bake[0]);
     const w = /** @type {number} */ (bake[1]);
     const h = /** @type {number} */ (bake[2]);
-    if (scene.textures.exists(key)) continue;
     if (!VECTOR_DRAWERS[key]) continue;
+    // Always re-bake cosmetics — hat/aura drawers change during art passes, and
+    // `exists → skip` left stale band-at-center textures that floated above the head.
+    if (scene.textures.exists(key)) {
+      try { scene.textures.remove(key); } catch (_) { /* ignore */ }
+    }
     const tex = scene.textures.createCanvas(key, w * ART_SCALE, h * ART_SCALE);
     drawTextureKey(tex.getContext(), key, { w, h });
     tex.refresh();

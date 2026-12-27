@@ -153,7 +153,14 @@ export function drawLookPortrait(ctx, size, look) {
   ctx.scale(scale, scale);
   drawLookFrame(ctx, look, 'down', 0);
   if (look?.hat && look.hat !== 'hat_none') {
-    drawCosmeticHat(ctx, look.hat, 0, -5.5 * ART_SCALE, 16 * ART_SCALE);
+    // Band at bottom of hat bake; seat on skull TOP (not head center).
+    const s = ART_SCALE;
+    const isCrown = look.hat.includes('archon');
+    const boxW = 16 * s;
+    const boxH = isCrown ? 11 * s : 7 * s;
+    // Band flush with texture bottom; seat into mid-skull.
+    const headTopY = (8.2 - 3.55 + 0.85) * s;
+    drawCosmeticHat(ctx, look.hat, 0, headTopY - boxH + 0.55 * s, boxW, boxH);
   }
   ctx.restore();
 }

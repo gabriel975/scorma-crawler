@@ -151,42 +151,42 @@ export function emissiveCore(ctx, cx, cy, r, color, intensity = 0.85) {
  */
 export function hatchGrain(ctx, x, y, w, h, alpha = 0.12, step = 3.5) {
   if (typeof ctx.save === 'function') ctx.save();
-  // Clip when available (browser bake); Node stub stamps without clip.
+  // Inset clip — never stroke on the AABB edge (that painted a 1px vertical seam).
+  const inset = 1.25;
+  const ix = x + inset;
+  const iy = y + inset;
+  const iw = Math.max(1, w - inset * 2);
+  const ih = Math.max(1, h - inset * 2);
   if (typeof ctx.clip === 'function') {
     ctx.beginPath();
-    ctx.rect(x, y, w, h);
+    ctx.rect(ix, iy, iw, ih);
     ctx.clip();
   }
   ctx.strokeStyle = rgba('#000000', alpha);
-  ctx.lineWidth = 0.7;
-  const x0 = x;
-  const y0 = y;
-  const x1 = x + w;
-  const y1 = y + h;
-  for (let i = -h; i < w + h; i += step) {
+  ctx.lineWidth = 0.65;
+  ctx.lineCap = 'butt';
+  for (let i = -ih; i < iw + ih; i += step) {
     ctx.beginPath();
-    // Keep strokes inside AABB even without clip
-    const sx = Math.max(x0, Math.min(x1, x + i));
-    const sy = y0;
-    const ex = Math.max(x0, Math.min(x1, x + i + h));
-    const ey = y1;
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
+    ctx.moveTo(ix + i, iy);
+    ctx.lineTo(ix + i + ih, iy + ih);
     ctx.stroke();
   }
-  ctx.strokeStyle = rgba('#000000', alpha * 0.55);
-  for (let i = -h; i < w + h; i += step * 1.7) {
+  ctx.strokeStyle = rgba('#000000', alpha * 0.5);
+  for (let i = -ih; i < iw + ih; i += step * 1.7) {
     ctx.beginPath();
-    ctx.moveTo(Math.max(x0, Math.min(x1, x + i + h)), y0);
-    ctx.lineTo(Math.max(x0, Math.min(x1, x + i)), y1);
+    ctx.moveTo(ix + i + ih, iy);
+    ctx.lineTo(ix + i, iy + ih);
     ctx.stroke();
   }
-  // Dry-brush speckles
-  ctx.fillStyle = rgba('#000000', alpha * 0.9);
+  // Dry-brush speckles (further inset)
+  ctx.fillStyle = rgba('#000000', alpha * 0.85);
+  const speckInset = 2;
+  const sw = Math.max(1, w - speckInset * 2);
+  const sh = Math.max(1, h - speckInset * 2);
   for (let i = 0; i < Math.max(4, (w * h) / 180); i++) {
-    const px = x + ((i * 37) % Math.max(1, w));
-    const py = y + ((i * 53) % Math.max(1, h));
-    ctx.fillRect(px, py, 0.8, 0.8);
+    const px = x + speckInset + ((i * 37) % sw);
+    const py = y + speckInset + ((i * 53) % sh);
+    ctx.fillRect(px, py, 0.7, 0.7);
   }
   if (typeof ctx.restore === 'function') ctx.restore();
 }
