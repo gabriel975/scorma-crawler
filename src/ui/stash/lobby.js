@@ -386,7 +386,8 @@ export function applyLobby(proto) {
         this.preRaid = true;
         this.mapSelectOpen = false;
         this.setJoinOpen(false);
-        this.applyFreeKit({ confirm: false });
+        // Never auto-select Free Kit — keep the player's own loadout.
+        this.render();
       }, 'primary big lobby-action-ready'));
     }
 
@@ -585,6 +586,7 @@ export function applyLobby(proto) {
     for (const it of filtered) {
       const slot = itemSlot(it, {
         selected: sel && sel.item.uid === it.uid,
+        ...this.itemContextHandlers(it, 'stash'),
         onClick: () => { this.selected = { uid: it.uid, where: 'stash' }; this.render(); },
       });
       slot.onmouseenter = () => { this.hoveredUid = it.uid; this.refreshDeployInfo(); };
@@ -600,21 +602,19 @@ export function applyLobby(proto) {
     const col = h('div.deploy-col', { 'data-scroll': 'pre-inv' });
     col.appendChild(h('h3', 'Inventory'));
     const sel = this.findSelected();
-    const freeLock = this.isFreeLoadoutSelected();
     const invInner = h('div');
     invInner.appendChild(this.renderLoadoutSections(inv, sel));
     const bag = h('div.grid');
     for (let i = 0; i < inv.slots(); i++) {
-      const it = freeLock ? null : inv.bag[i];
+      const it = inv.bag[i];
       const el = itemSlot(it, {
-        locked: freeLock,
-        selected: !freeLock && sel && it && sel.item.uid === it.uid,
+        selected: sel && it && sel.item.uid === it.uid,
+        ...(it ? this.itemContextHandlers(it, 'bag') : {}),
         onClick: () => {
-          if (freeLock) { toast('Free Kit selected — gear is issued at raid load-in'); return; }
           if (it) { this.selected = { uid: it.uid, where: 'loadout' }; this.render(); }
         },
       });
-      if (it && !freeLock) {
+      if (it) {
         el.onmouseenter = () => { this.hoveredUid = it.uid; this.refreshDeployInfo(); };
         el.onmouseleave = () => { if (this.hoveredUid === it.uid) { this.hoveredUid = null; this.refreshDeployInfo(); } };
       }
@@ -622,15 +622,15 @@ export function applyLobby(proto) {
     }
     invInner.appendChild(h('div.small.muted', { style: { marginTop: '8px' } }, 'Bag'));
     invInner.appendChild(bag);
-    col.appendChild(this.wrapFreeKitLock(invInner));
+    col.appendChild(invInner);
     const actions = h('div.actions.mt');
-    if (!freeLock && sel && sel.where === 'stash') {
+    if (sel && sel.where === 'stash') {
       const item = sel.item;
       for (const slot of this.equipTargets(item)) {
         actions.appendChild(btn(`Equip ${SLOT_NAMES[slot]}`, () => this.equipFromStash(item, slot), 'small primary'));
       }
       if (!['kit'].includes(ITEMS[item.id].type)) actions.appendChild(btn('Add to bag', () => this.stashToBag(item), 'small'));
-    } else if (!freeLock && sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
+    } else if (sel && (sel.where === 'bag' || EQUIP_SLOTS.includes(sel.where))) {
       const item = sel.item;
       if (sel.where === 'bag') {
         for (const slot of this.equipTargets(item)) {

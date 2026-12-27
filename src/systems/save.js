@@ -87,6 +87,8 @@ function defaults() {
     loadout: emptyLoadout(),
     freeKit: false,
     freeLoadout: false,
+    /** One-shot: clear accidental Free Kit flags from older Ready Up auto-select (v3.5.2). */
+    freeKitHubResetV352: true,
     stashOrder: 'auto',
     lore: [],
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
@@ -437,6 +439,14 @@ export function migrateSave(data) {
     data.settings.graphics = (g === 'performance' || g === 'perf' || g === 'low') ? 'performance' : 'auto';
   }
 
+  // v3.5.2: one-shot clear of Free Kit hub flags from older Ready Up auto-select.
+  // Keeps stash/loadout/credits intact; player can still manually choose Free Kit afterward.
+  if (!data.freeKitHubResetV352) {
+    data.freeKit = false;
+    data.freeLoadout = false;
+    data.freeKitHubResetV352 = true;
+  }
+
   data.version = SAVE_VERSION;
   return data;
 }
@@ -520,6 +530,10 @@ class Save {
       if (raw) {
         const parsed = JSON.parse(raw);
         this.data = { ...defaults(), ...parsed };
+        // Legacy saves lack freeKitHubResetV352 — force false so migrateSave can clear once.
+        if (!Object.prototype.hasOwnProperty.call(parsed, 'freeKitHubResetV352')) {
+          this.data.freeKitHubResetV352 = false;
+        }
         this.data.stats = { ...defaults().stats, ...(parsed.stats || {}) };
         this.data.settings = { ...defaults().settings, ...(parsed.settings || {}) };
         delete this.data.codex;
