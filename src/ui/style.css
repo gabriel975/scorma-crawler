@@ -900,7 +900,7 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .quests-tab { padding: 16px; overflow: auto; height: 100%; }
 .quests-tab .quest-cards { max-width: 720px; gap: 12px; }
 .lobby-stage {
-  /* Centered on the full lobby viewport — not the leftover column between side panels */
+  /* Centered on the full lobby viewport — figures float with no framed stage panel */
   position: absolute;
   left: 50%;
   top: 50%;
@@ -909,90 +909,20 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   pointer-events: auto;
   width: max-content;
   max-width: calc(100% - 32px);
-  /* Torchlit gothic stone alcove / hearth behind the explorer portrait */
-  background:
-    radial-gradient(ellipse 42% 55% at 50% 38%, rgba(180, 90, 40, 0.16) 0%, transparent 62%),
-    radial-gradient(ellipse 70% 48% at 50% 88%, rgba(40, 28, 18, 0.55) 0%, transparent 70%),
-    linear-gradient(180deg, rgba(18, 14, 22, 0.15) 0%, rgba(8, 6, 10, 0.55) 100%),
-    repeating-linear-gradient(
-      90deg,
-      rgba(70, 58, 48, 0.12) 0px,
-      rgba(70, 58, 48, 0.12) 14px,
-      rgba(30, 24, 28, 0.18) 14px,
-      rgba(30, 24, 28, 0.18) 28px
-    ),
-    radial-gradient(ellipse at center, rgba(22, 18, 28, 0.78) 0%, rgba(8, 6, 12, 0.4) 60%, transparent 80%);
+  background: transparent;
   border: 0;
-  box-shadow:
-    inset 0 0 0 1px rgba(154, 122, 58, 0.22),
-    inset 0 0 40px rgba(0, 0, 0, 0.35);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 18px 12px 28px;
-}
-.lobby-stage::before {
-  content: '';
-  position: absolute;
-  left: 8%;
-  right: 8%;
-  top: 10%;
-  height: 10px;
-  background: linear-gradient(90deg, transparent, rgba(154, 122, 58, 0.35), transparent);
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-  z-index: 0;
-}
-.lobby-stage::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 18px;
-  width: min(420px, 86%);
-  height: 28px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(200, 120, 50, 0.32) 0%, rgba(80, 50, 25, 0.14) 45%, transparent 72%);
-  box-shadow: inset 0 0 0 1px rgba(200, 150, 80, 0.2);
-  pointer-events: none;
-  z-index: 0;
+  padding: 8px 4px;
 }
 .lobby-stage-row { display: flex; align-items: flex-end; justify-content: center; gap: 28px; width: 100%; min-height: 220px; position: relative; z-index: 1; }
 .lobby-figure { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 110px; cursor: default; position: relative; }
 .lobby-figure.local { transform: translateY(-6px); }
-.lobby-figure.empty { opacity: 0.55; }
-.lobby-figure-slot {
-  width: 76px; height: 92px;
-  display: flex; align-items: flex-end; justify-content: center;
-  color: var(--muted);
-  border: 0;
-  opacity: 0.85;
-  background:
-    linear-gradient(180deg, transparent 0%, rgba(40, 34, 52, 0.35) 70%, rgba(40, 34, 52, 0.55) 100%);
-  border-radius: 10px 10px 40% 40%;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-.lobby-figure-slot::before {
-  content: '';
-  width: 36px; height: 8px;
-  margin-bottom: 10px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(255, 214, 150, 0.35) 0%, transparent 70%);
-}
 .lobby-crown { position: absolute; top: -6px; font-size: 16px; color: #ffd35a; text-shadow: 0 1px 0 #5a3a00, 0 0 6px rgba(255, 211, 90, 0.45); z-index: 2; line-height: 1; pointer-events: none; }
 .lobby-sprite-wrap { position: relative; display: flex; align-items: flex-end; justify-content: center; }
-.lobby-sprite-wrap.big::after {
-  content: '';
-  position: absolute;
-  left: 50%; bottom: 0;
-  width: 78%; height: 14px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(255, 214, 150, 0.35) 0%, transparent 72%);
-  pointer-events: none;
-  z-index: 0;
-}
 .lobby-shadow {
   position: absolute; left: 50%; bottom: 2px; width: 70%; height: 10px;
   transform: translateX(-50%);
