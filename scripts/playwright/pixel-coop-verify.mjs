@@ -314,7 +314,7 @@ async function main() {
     report.guestVersion = await guest.page.evaluate(() => document.querySelector('.version-badge')?.textContent || '');
 
     // Badge patch auto-bumps from commits since the 3.5.0 package.json anchor.
-    const verOk = /v3\.5\.\d+/.test(raidLooks?.versionBadge || '');
+    const verOk = /v3\.(5|6)\.\d+/.test(raidLooks?.versionBadge || '');
     report.ok = report.hostSeesGuest
       && report.guestSeesHost
       && report.figuresHost === 2

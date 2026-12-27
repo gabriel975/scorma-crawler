@@ -56,6 +56,7 @@ import {
   applyMendingHotToTarget, MENDING_PULSE_RADIUS,
 } from '../../systems/armorHooks.js';
 import { applyArchonArenaSnap, createArchonArenaState } from './RaidBossArena.js';
+import { music } from '../../systems/music.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidNetSync = {
@@ -129,6 +130,14 @@ export const RaidNetSync = {
     });
     on('dmg', (m) => {
       this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source || 'enemy', root: m.root });
+    });
+    on('deepDescend', (m) => {
+      if (this.isAuthority) return;
+      this.applyDeepDescendNet?.(m);
+    });
+    on('deepExtract', (m) => {
+      if (this.isAuthority) return;
+      if (this.me && !this.me.dead && !this.me.extracted) this.extractLocal(m.type);
     });
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
     on('lootXp', (m) => this.creditLootXp(m.xp));
@@ -329,6 +338,7 @@ export const RaidNetSync = {
       case 'bossPhase': {
         const b = (m.id && this.enemies.get(m.id)) || this.boss;
         if (b) b.bossPhase = m.phase;
+        music.setBossPhase(m.phase || 1);
         if (m.arena || m.conduits || m.safeRingRadius != null) {
           const { applyArchonArenaSnap, createArchonArenaState } = this._archonSnapApi
             || {};

@@ -172,6 +172,20 @@ export class Effects {
     this.particles(x, y, { count: 4, color: 0xffd35a, speed: 90, life: 180 });
   }
 
+  hitSparks(x, y, angle = 0, { crit = false, armor = false } = {}) {
+    const col = armor ? 0xb8c4d0 : crit ? 0xff6ad5 : 0xffe9a8;
+    const n = lowFxEnabled() ? 2 : (crit ? 7 : 4);
+    this.particles(x, y, {
+      count: n,
+      color: col,
+      speed: crit ? 110 : 80,
+      life: 160,
+      size: 1,
+      angle,
+      spread: crit ? 1.2 : 0.9,
+    });
+  }
+
   number(x, y, value, color = '#ffffff', crit = false) {
     const t = this.scene.add.text(x, y - 10, String(value), {
       fontFamily: 'monospace', fontSize: crit ? '11px' : '8px', color, stroke: '#000', strokeThickness: 2, resolution: 2,

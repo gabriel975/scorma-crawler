@@ -17,6 +17,12 @@ const FLANK_OFFSET_RAD = (50 * Math.PI) / 180; // ±50° flank offset
 const FLANK_RADIUS = 55;
 const BOSS_CADENCE = [3.8, 3.8, 3.0, 2.3]; // indexed by bossPhase (1..3)
 
+/** Directional enemy SFX toward the local player. */
+function spatialSfx(enemy, name, opts = {}) {
+  if (!enemy.visible) return;
+  sfx.playWorld(name, enemy.x, enemy.y, enemy.scene, opts);
+}
+
 function archonBossBusy(ability, phase) {
   switch (ability) {
     case 'orrery_sweep': return phase >= 2 ? 3.2 : 4.2;
@@ -364,7 +370,7 @@ export class Enemy {
     const seen = this.perceive();
     if (seen) {
       if (this.state !== 'chase' && this.state !== 'attack') {
-        if (this.visible) sfx.play('alert', { vol: 0.5 });
+        spatialSfx(this, 'alert', { vol: 0.5 });
         if (this.def.pack && !this.howled) {
           this.howled = true;
           s.alertEnemies(this.x, this.y, 170, seen, this.type);
@@ -473,7 +479,7 @@ export class Enemy {
       if (def.lunge && seen && d < 70 && d > 24 && this.lungeT <= 0 && this.atkCd <= 0) {
         this.lungeT = 0.28;
         this.lungeDir = Math.atan2(t.y - this.y, t.x - this.x);
-        if (this.visible) sfx.play('dodge', { vol: 0.6 });
+        spatialSfx(this, 'dodge', { vol: 0.6 });
       }
       if (this.lungeT > 0) {
         this.lungeT -= dt;
@@ -557,7 +563,7 @@ export class Enemy {
         const a = Math.atan2(t.y - this.y, t.x - this.x);
         s.hurtPlayer(t, (this.dmg || def.dmg) * s.dmgScale, { element: def.element || 'physical', kx: Math.cos(a) * 120, ky: Math.sin(a) * 120, source: this.type });
         if (this.visible) {
-          sfx.play('melee', { vol: 0.5 });
+          spatialSfx(this, 'melee', { vol: 0.5 });
           s.fx.particles(t.x, t.y, { count: 4, color: 0xffffff, speed: 40, life: 150 });
         }
       }
@@ -615,7 +621,7 @@ export class Enemy {
       tint: opts.tint !== undefined ? opts.tint : (tex === 'bullet' ? 0xff8c5a : null),
       source: this.type,
     });
-    if (this.visible) sfx.play(tex === 'voidbolt' ? 'void' : 'eshoot', { vol: 0.6 });
+    spatialSfx(this, tex === 'voidbolt' ? 'void' : 'eshoot', { vol: 0.6 });
     s.noiseVisual(this.x, this.y, 40, 0xff8080, 200);
   }
 
@@ -681,7 +687,7 @@ export class Enemy {
       s.onBossPhaseChange?.(this, next);
       s.onArchonPhaseEnter?.(this, next, arena);
       s.telegraphRing?.(this.x, this.y, 14, 96, 0.7);
-      if (this.visible) sfx.play('roar', { vol: 0.65 });
+      spatialSfx(this, 'roar', { vol: 0.65 });
       return;
     }
 
@@ -690,7 +696,7 @@ export class Enemy {
       this.bossPhase = targetPhase;
       s.onBossPhaseChange?.(this, targetPhase);
       s.telegraphRing?.(this.x, this.y, 14, 96, 0.7);
-      if (this.visible) sfx.play('roar', { vol: 0.65 });
+      spatialSfx(this, 'roar', { vol: 0.65 });
       const bx = this.x;
       const by = this.y;
       s.time?.delayedCall?.(700, () => {
@@ -805,7 +811,7 @@ export class Enemy {
           this.chargeT = this.bossPhase >= 3 ? 0.75 : 0.9;
           this.sprite.setTint(0xff8080);
           s.telegraphLine(this.x, this.y, this.chargeDir, 185, this.chargeT);
-          if (this.visible) sfx.play('roar', { vol: 0.5 });
+          spatialSfx(this, 'roar', { vol: 0.5 });
         }
         this.chargeT -= dt;
         if (this.chargeT > 0) {
@@ -856,7 +862,7 @@ export class Enemy {
             const c = s.randomNearbyFloor(this.x + Math.cos(a) * 30, this.y + Math.sin(a) * 30, 2);
             if (c) s.spawnEnemy(type, c[0] * TILE + 8, c[1] * TILE + 8);
           }
-          if (this.visible) sfx.play('roar', { vol: 0.4 });
+          spatialSfx(this, 'roar', { vol: 0.4 });
         }
         this.sprite.body.setVelocity(0, 0);
         if (this.bossBusy <= 0.05) this.restoreBaseTint();
@@ -869,7 +875,7 @@ export class Enemy {
           this.spinAcc = 0.45;
           this.sprite.setTint(0xff8080);
           s.telegraphRing?.(this.x, this.y, 20, 110, this.spinWindup);
-          if (this.visible) sfx.play('roar', { vol: 0.45 });
+          spatialSfx(this, 'roar', { vol: 0.45 });
         }
         if (this.spinWindup > 0) {
           this.spinWindup -= dt;
@@ -916,7 +922,7 @@ export class Enemy {
                     }
                   }
                 }
-                if (this.visible) sfx.play('earth');
+                spatialSfx(this, 'earth');
               });
             });
           }
@@ -933,7 +939,7 @@ export class Enemy {
           this.thornT = 0.75;
           this.thornsFired = false;
           s.telegraphCone?.(this.x, this.y, this.thornDir, this.thornSpread, 155, this.thornT);
-          if (this.visible) sfx.play('roar', { vol: 0.4 });
+          spatialSfx(this, 'roar', { vol: 0.4 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.thornT -= dt;
@@ -969,7 +975,7 @@ export class Enemy {
               s.hurtPlayer(p, 44 * s.dmgScale, { kx: Math.cos(a) * 320, ky: Math.sin(a) * 320, source: this.type });
             }
           }
-          if (this.visible) sfx.play('explode');
+          spatialSfx(this, 'explode');
         }
         if (this.bossBusy <= 0.05) {
           this.slammed = false;
@@ -1021,7 +1027,7 @@ export class Enemy {
           s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
           if (this.blinkDest) this.sprite.setPosition(this.blinkDest.x, this.blinkDest.y);
           s.fx.particles(this.x, this.y, { count: 14, color: 0xc98cff, speed: 80, life: 400 });
-          if (this.visible) sfx.play('blink');
+          spatialSfx(this, 'blink');
           this.bossBusy = 0.45;
           const bolts = this.bossPhase >= 3 ? 3 : 2;
           s.time.delayedCall(250, () => {
@@ -1037,7 +1043,7 @@ export class Enemy {
           this.novaFired = false;
           this.sprite.setTint(0xc98cff);
           s.telegraphRing?.(this.x, this.y, 30, 120, this.novaT);
-          if (this.visible) sfx.play('roar', { vol: 0.5 });
+          spatialSfx(this, 'roar', { vol: 0.5 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.novaT -= dt;
@@ -1056,7 +1062,7 @@ export class Enemy {
           for (let i = 0; i < 8; i++) {
             this.fireAt(t, { angle: (i / 8) * Math.PI * 2, speed: 155, dmg: 15, element: 'void', spread: 0 });
           }
-          if (this.visible) sfx.play('void', { vol: 0.7 });
+          spatialSfx(this, 'void', { vol: 0.7 });
         }
         break;
       }
@@ -1068,7 +1074,7 @@ export class Enemy {
           this.lanceFired = false;
           this.sprite.setTint(0xffe08a);
           s.telegraphLine?.(this.x, this.y, this.lanceDir, 260, this.lanceT);
-          if (this.visible) sfx.play('roar', { vol: 0.45 });
+          spatialSfx(this, 'roar', { vol: 0.45 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.lanceT -= dt;
@@ -1079,7 +1085,7 @@ export class Enemy {
             angle: this.lanceDir, speed: 420, dmg: 30, element: 'void',
             spread: 0, range: 280, texture: 'voidbolt',
           });
-          if (this.visible) sfx.play('void', { vol: 0.65 });
+          spatialSfx(this, 'void', { vol: 0.65 });
         }
         break;
       }
@@ -1092,7 +1098,7 @@ export class Enemy {
           const lap = this.bossPhase >= 2 ? 3.0 : 4.0;
           this.orreryLap = lap;
           s.telegraphRing?.(this.x, this.y, 40, 140, 0.6);
-          if (this.visible) sfx.play('roar', { vol: 0.4 });
+          spatialSfx(this, 'roar', { vol: 0.4 });
         }
         this.orreryAcc = (this.orreryAcc || 0) + dt;
         const lap = this.orreryLap || 4;
@@ -1113,7 +1119,7 @@ export class Enemy {
           this.volleyFired = false;
           this.sprite.setTint(0xa8c8ff);
           s.telegraphRing?.(this.x, this.y, 20, 90, this.volleyWindup);
-          if (this.visible) sfx.play('roar', { vol: 0.4 });
+          spatialSfx(this, 'roar', { vol: 0.4 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.volleyWindup -= dt;
@@ -1141,7 +1147,7 @@ export class Enemy {
           this.tearPulled = false;
           this.sprite.setTint(0x9b6bff);
           s.telegraphCircle?.(this.tearX, this.tearY, 64, this.tearT);
-          if (this.visible) sfx.play('void', { vol: 0.5 });
+          spatialSfx(this, 'void', { vol: 0.5 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.tearT -= dt;
@@ -1196,7 +1202,7 @@ export class Enemy {
           s.fx?.particles?.(this.x, this.y, { count: 14, color: 0xffe08a, speed: 80, life: 400 });
           if (this.blinkDest) this.sprite.setPosition(this.blinkDest.x, this.blinkDest.y);
           s.fx?.particles?.(this.x, this.y, { count: 14, color: 0xffe08a, speed: 80, life: 400 });
-          if (this.visible) sfx.play('blink');
+          spatialSfx(this, 'blink');
           this.lanceDir = Math.atan2(t.y - this.y, t.x - this.x);
           s.telegraphLine?.(this.x, this.y, this.lanceDir, 260, 0.35);
           s.time?.delayedCall?.(350, () => {
@@ -1216,7 +1222,7 @@ export class Enemy {
           this.collapseSafe = Math.random() * Math.PI * 2;
           this.sprite.setTint(0xff6b6b);
           s.telegraphRing?.(this.x, this.y, 20, 60, 0.5);
-          if (this.visible) sfx.play('roar', { vol: 0.55 });
+          spatialSfx(this, 'roar', { vol: 0.55 });
         }
         this.sprite.body.setVelocity(0, 0);
         this.collapseAcc = (this.collapseAcc || 0) + dt;

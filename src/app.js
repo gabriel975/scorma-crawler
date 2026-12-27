@@ -11,6 +11,7 @@ import { BIOMES, getBiome } from './data/biomes.js';
 import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
 } from './data/raidModifiers.js';
+import { buildDeepDiveRaidSetup } from './data/deepDive.js';
 
 export const app = {
   game: null,
@@ -45,12 +46,27 @@ export const app = {
   soloRaid(biomeId, opts = {}) {
     const training = biomeId === 'training' || !!opts.training;
     const seed = randomSeed();
-    const setup = normalizeRaidSetup({
-      tier: opts.tier,
-      mutators: opts.mutators,
-      seed,
-      training,
-    });
+    let deepDive = null;
+    let setup;
+    if (!training && opts.deepDive) {
+      const built = buildDeepDiveRaidSetup({
+        biomeId, depth: 1, seed, raidTiers: save.data.raidTiers,
+      });
+      setup = built.setup;
+      deepDive = {
+        active: true, depth: 1, chainRewardMul: built.chainRewardMul,
+        baseSeed: seed, accKills: 0, accCredits: 0,
+      };
+    } else {
+      setup = normalizeRaidSetup({
+        tier: opts.tier,
+        mutators: opts.mutators,
+        seed,
+        training,
+        raidTiers: save.data.raidTiers,
+        biomeId,
+      });
+    }
     const mods = resolveRaidMods(setup);
     const hasBoss = training ? false : Math.random() < bossChanceWithTier(baseBossChance(biomeId), mods);
     this.startRaid({
@@ -59,6 +75,7 @@ export const app = {
       hasBoss,
       tier: setup.tier,
       mutators: setup.mutators,
+      deepDive,
       net: null,
       roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
       myId: 'me',

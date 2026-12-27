@@ -14,6 +14,7 @@ import { Rng, hashString } from '../../systems/rng.js';
 import { save } from '../../systems/save.js';
 import { recordRaidQuestEvents } from '../../systems/questTracker.js';
 import { sfx } from '../../systems/sfx.js';
+import { music } from '../../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../../systems/inventory.js';
 import { computeStats } from '../../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../../systems/loot.js';
@@ -41,6 +42,7 @@ import { h, btn, ui, modal, itemSlot, closeTopOverlay, hasOverlay, toast } from 
 import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../../systems/raidCombatGate.js';
 import { entityDefNumber } from '../../ui/armorUi.js';
 import { app } from '../../app.js';
+import { deepDiveExtractionMul } from '../../data/deepDive.js';
 import { findPath, resetPathBudget } from '../../systems/pathfind.js';
 import { updateSquads } from '../../systems/squadAI.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../../systems/keybinds.js';
@@ -227,12 +229,14 @@ export const RaidLifecycle = {
     const me = this.me;
     if (me.extracted || me.dead) return;
     me.extracted = true;
-    sfx.play('extract');
+    sfx.playWorld('extract', me.x, me.y, this, { vol: 0.85 });
+    music.setExtracting(false);
     this.hud.message('EXTRACTED', 'big');
     this.hud.prompt(null);
     this.wheel.hide();
     this.raidInv.hide();
-    this.fx.particles(me.x, me.y, { count: 20, color: 0xffd35a, speed: 60, life: 600, gravity: -80 });
+    this.fx.particles(me.x, me.y, { count: 28, color: 0xffd35a, speed: 80, life: 720, gravity: -90, size: 2 });
+    this.fx.ring(me.x, me.y, 48, 0xffd35a, 500, 0.55);
     this.tweens.add({ targets: [me.sprite, me.avatar.held], alpha: 0, duration: 800 });
     this.cameras.main.fadeOut(1000, 5, 4, 10);
     this.time.delayedCall(1100, () => this.finishRaid('extracted', type));
@@ -306,6 +310,9 @@ export const RaidLifecycle = {
       if (!usedFree) d.loadout = inv.serialize();
       const preScore = computeScore({ kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled, extracted: true, credits: me.credits, time: this.time_ });
       rewardMul = this.mods.active ? finalRewardMul(this.mods, preScore) : 1;
+      if (this.deepDive?.active) {
+        rewardMul = deepDiveExtractionMul(this.mods, this.deepDive.depth || 1, preScore);
+      }
       awardedCredits = Math.round(me.credits * rewardMul);
       d.credits += awardedCredits;
       d.stats.creditsEarned += awardedCredits;
@@ -363,6 +370,13 @@ export const RaidLifecycle = {
         d.bestScores[bk] = score;
         newBestScore = true;
       }
+      if (this.deepDive?.active) {
+        if (!d.bestDeepDepth || typeof d.bestDeepDepth !== 'object') d.bestDeepDepth = {};
+        const bid = this.biome.id;
+        const depth = this.deepDive.depth || 1;
+        const prevD = d.bestDeepDepth[bid] || 0;
+        if (depth > prevD) d.bestDeepDepth[bid] = depth;
+      }
       save.commit();
     }
     const result = {
@@ -386,6 +400,8 @@ export const RaidLifecycle = {
       cause: win ? null : detail,
       loreFound: this.loreFound || 0,
       multiplayer: !!this.net,
+      deepDepth: this.deepDive?.active ? this.deepDive.depth : null,
+      deepHaul: this.deepDive?.active ? this.deepHaulCredits?.() : null,
     };
     this.shutdownRaid();
     if (this.net?.connected) {
@@ -401,6 +417,7 @@ export const RaidLifecycle = {
   },
 
   shutdownRaid() {
+    music.stop();
     setBlueprintChanceMul(1);
     setHealDropMul(1);
     if (this._onRaidKeyDown) {
@@ -417,9 +434,14 @@ export const RaidLifecycle = {
     this.wheel?.hide();
     this.raidInv?.hide();
     this.pauseEl?.remove();
-    if (this.solo) this.physics.world.resume();
+    this.spectateHud?.remove();
+    this.spectateHud = null;
+    this.deathPanel?.remove();
+    this.deathPanel = null;
+    document.querySelectorAll('#ui .spectate-hud').forEach((el) => el.remove());
+    if (this.solo && this.physics?.world) this.physics.world.resume();
     this.time.timeScale = 1;
-    this.physics.world.timeScale = 1;
+    if (this.physics?.world) this.physics.world.timeScale = 1;
   },
 
   restoreTrainingLoadout() {

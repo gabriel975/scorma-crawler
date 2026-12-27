@@ -58,6 +58,7 @@ import {
 import { TEAM_COLORS } from '../lobby.js';
 import { getGenOverrides, getPresetRoomList } from '../../editor/store.js';
 import { LOBBY_QUESTS } from '../../systems/quests.js';
+import { showCosmeticsScreen } from '../cosmetics.js';
 import {
   STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
   matchesStashFilter, traderSection, craftCategoryForRecipe,
@@ -82,6 +83,8 @@ import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
+import { buildDeepDiveRaidSetup } from '../../data/deepDive.js';
+import { isDeepDiveUnlocked, deepChainRewardMul } from '../../data/deepDive.js';
 import {
   ARMOR_SLOTS, ARMOR_CLASSES, ARMOR_SETS, classDisplayName, socketsForRarity, normalizeArmorInstance,
 } from '../../data/armor.js';
@@ -191,7 +194,17 @@ export function applyLobby(proto) {
     const left = others.slice(0, Math.ceil(others.length / 2));
     const right = others.slice(Math.ceil(others.length / 2));
     for (const p of left) row.appendChild(this.renderLobbyFigure(p, net, false));
-    row.appendChild(this.renderLobbyFigure(local, net, true));
+    const localFig = this.renderLobbyFigure(local, net, true);
+    row.appendChild(localFig);
+    localFig.appendChild(h('button.cosmetics-fab', {
+      type: 'button',
+      title: 'Cosmetics',
+      onClick: (e) => {
+        e.stopPropagation();
+        sfx.play('ui');
+        showCosmeticsScreen({ onChanged: () => this.render() });
+      },
+    }, '✦ Cosmetics'));
     for (const p of right) row.appendChild(this.renderLobbyFigure(p, net, false));
     // Figures float on the lobby backdrop — no empty flank pedestals / stage frame.
     stage.appendChild(row);
@@ -344,6 +357,35 @@ export function applyLobby(proto) {
         }
         box.appendChild(mg);
       }
+      const ddUnlocked = this.biome !== 'training' && isDeepDiveUnlocked(this.d.raidTiers, this.biome);
+      const bestDeep = this.d.bestDeepDepth?.[this.biome];
+      const ddRow = h('div.deep-dive-toggle.mt', { cls: ddUnlocked ? '' : 'locked' });
+      const ddCheck = h('input', {
+        type: 'checkbox',
+        checked: !!this.deepDiveMode,
+        disabled: !ddUnlocked,
+        onChange: (e) => {
+          if (!ddUnlocked) return;
+          this.deepDiveMode = !!e.target.checked;
+          if (this.deepDiveMode) {
+            this.raidTier = 'nightmare';
+            this.raidMutators = [];
+          }
+          sfx.play('ui');
+          this.broadcastRaidOpts();
+          draw();
+        },
+      });
+      ddRow.append(
+        ddCheck,
+        h('span', ' Deep Dive'),
+        h('div.tiny.muted', ddUnlocked
+          ? `Nightmare chain — extract or descend at exits (max depth 5, up to ${deepChainRewardMul(5).toFixed(1)}× haul).`
+          : 'Clear Nightmare on this map to unlock Deep Dive.'),
+        bestDeep ? h('div.tiny.gold', `Best depth: ${bestDeep}`) : null,
+      );
+      box.appendChild(ddRow);
+
       const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
       box.appendChild(h('div.small.mt.raid-mods-summary',
         h('b', formatRaidModsLabel(preview)),
@@ -566,6 +608,7 @@ export function applyLobby(proto) {
           trainingMonsters: this.trainingMonsters,
           tier: this.raidTier,
           mutators: this.raidMutators,
+          deepDive: this.deepDiveMode,
         });
         return;
       }
@@ -916,6 +959,7 @@ export function applyLobby(proto) {
         trainingMonsters: !!m.trainingMonsters,
         trainingFriendlyFire: !!m.trainingFriendlyFire,
         trainingSnapshot: training ? JSON.stringify(save.data.loadout) : null,
+        deepDive: training ? null : (m.deepDive || null),
       });
     }));
     this._netUnsubs.push(net.on('hostLost', () => {
@@ -1016,13 +1060,28 @@ export function applyLobby(proto) {
     if (!training) roster = roster.map((r) => ({ ...r, team: 1 }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
+    let deepDive = null;
+    let tier = setup.tier;
+    let mutators = setup.mutators;
+    if (!training && this.deepDiveMode) {
+      const built = buildDeepDiveRaidSetup({
+        biomeId: this.biome, depth: 1, seed, raidTiers: save.data.raidTiers,
+      });
+      tier = built.setup.tier;
+      mutators = built.setup.mutators;
+      deepDive = {
+        active: true, depth: 1, chainRewardMul: built.chainRewardMul,
+        baseSeed: seed, accKills: 0, accCredits: 0,
+      };
+    }
     net.broadcast({
       t: 'start',
       seed,
       biome: this.biome,
       hasBoss,
-      tier: setup.tier,
-      mutators: setup.mutators,
+      tier,
+      mutators,
+      deepDive,
       roster,
       genOverrides,
       presetRooms,
@@ -1033,8 +1092,9 @@ export function applyLobby(proto) {
       biome: BIOMES[this.biome],
       seed,
       hasBoss,
-      tier: setup.tier,
-      mutators: setup.mutators,
+      tier,
+      mutators,
+      deepDive,
       net,
       roster,
       myId: net.myId,

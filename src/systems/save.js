@@ -9,6 +9,7 @@ import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, ARMOR_SLOTS, isQuickUseItem } fro
 import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/armor.js';
 import { makeItem } from '../data/items.js';
 import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
+import { migrateCosmeticOwnership } from './cosmeticsShop.js';
 
 export const SAVE_VERSION = 6;
 
@@ -71,6 +72,7 @@ function defaults() {
     nameSet: false,
     raidTiers: {},   // Phase 7: highest raid tier index cleared per biome
     bestScores: {},  // Phase 7: best raid score per `${biome}:${tier}`
+    bestDeepDepth: {}, // deepest deep-dive floor banked per biome
     credits: RULES.economy.startingCredits,
     xp: 0,
     level: 1,
@@ -94,9 +96,18 @@ function defaults() {
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: true, shake: true, lowFx: false, graphics: 'auto' },
+    settings: {
+      sound: true, shake: true, lowFx: false, graphics: 'auto',
+      volumeMaster: 1, volumeSfx: 1, volumeMusic: 1,
+    },
     /** Equipped cosmetics (visual only — never affect hitboxes). */
     cosmetics: { ...DEFAULT_COSMETICS },
+    /** Owned cosmetic ids (starter + purchases). */
+    cosmeticOwned: [],
+    /** Style Tokens — quest currency for cosmetics shop. */
+    styleTokens: 0,
+    /** Quest ids that already awarded their one-time Style Token bonus on claim. */
+    questStyleTokenPaid: [],
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
     selectedMap: 'foundry',
     selectedTier: 'standard',
@@ -408,6 +419,9 @@ export function migrateSave(data) {
   if (!data.bestScores || typeof data.bestScores !== 'object' || Array.isArray(data.bestScores)) {
     data.bestScores = {};
   }
+  if (!data.bestDeepDepth || typeof data.bestDeepDepth !== 'object' || Array.isArray(data.bestDeepDepth)) {
+    data.bestDeepDepth = {};
+  }
 
   // Stash Expansion upgrades — legacy saves default to 0 (base 100 slots).
   {
@@ -431,9 +445,21 @@ export function migrateSave(data) {
 
   // Cosmetics + lowFx + graphics — additive merge into SAVE_VERSION 6 (no version bump).
   data.cosmetics = sanitizeCosmetics(data.cosmetics);
+  if (!Array.isArray(data.cosmeticOwned)) data.cosmeticOwned = [];
+  if (typeof data.styleTokens !== 'number' || !Number.isFinite(data.styleTokens)) {
+    data.styleTokens = 0;
+  } else {
+    data.styleTokens = Math.max(0, Math.floor(data.styleTokens));
+  }
+  if (!Array.isArray(data.questStyleTokenPaid)) data.questStyleTokenPaid = [];
+  migrateCosmeticOwnership(data);
   if (!data.settings || typeof data.settings !== 'object') data.settings = { ...defaults().settings };
   else data.settings = { ...defaults().settings, ...data.settings };
   data.settings.lowFx = !!data.settings.lowFx;
+  for (const key of ['volumeMaster', 'volumeSfx', 'volumeMusic']) {
+    const n = Number(data.settings[key]);
+    data.settings[key] = Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+  }
   {
     const g = typeof data.settings.graphics === 'string' ? data.settings.graphics.trim().toLowerCase() : '';
     data.settings.graphics = (g === 'performance' || g === 'perf' || g === 'low') ? 'performance' : 'auto';

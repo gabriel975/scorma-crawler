@@ -114,7 +114,7 @@ export const RaidTraps = {
     const r = d.radius ?? 22;
     const dmg = d.dmg ?? 10;
     const element = d.element || 'physical';
-    sfx.play(trap.kind === 'steam_vent' ? 'siren' : 'explode', { vol: 0.4 });
+    sfx.playWorld(trap.kind === 'steam_vent' ? 'siren' : 'explode', trap.wx, trap.wy, this, { vol: 0.45 });
     this.fx.particles(trap.wx, trap.wy, {
       count: 10,
       color: element === 'void' ? 0x6a3cff : element === 'nature' ? 0xb6e35a : 0xff7a2a,

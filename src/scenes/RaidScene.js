@@ -12,6 +12,7 @@ import { Effects } from '../systems/effects.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
+import { music } from '../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { ITEMS, gunStats } from '../data/items.js';
@@ -48,6 +49,8 @@ import { RaidSpectator } from './raid/RaidSpectator.js';
 import { RaidLifecycle } from './raid/RaidLifecycle.js';
 import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
+import { RaidDeepDive } from './raid/RaidDeepDive.js';
+import { deepDepthStatMul, MAX_DEEP_MUTATORS, deepDiveExtractionMul } from '../data/deepDive.js';
 
 /**
  * Raid orchestrator — scene lifecycle, input, and per-frame update.
@@ -85,7 +88,25 @@ export default class RaidScene extends Phaser.Scene {
     this.hpScale = 1 + (n - 1) * RULES.scaling.enemyHpPerExtraPlayer;
     this.dmgScale = RULES.scaling.enemyDmgScale;
     // Phase 7: raid tier + mutators (never in Training Ground).
-    this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
+    if (!this.training && cfg.deepDive?.active) {
+      const depth = cfg.deepDive.depth || 1;
+      const setup = {
+        tier: cfg.tier || 'nightmare',
+        mutators: cfg.mutators || [],
+        seed: cfg.seed,
+        deepDive: true,
+        authoritativeMutators: true,
+        mutatorsMax: MAX_DEEP_MUTATORS,
+        raidTiers: save.data.raidTiers,
+        biomeId: resolvedId,
+      };
+      let mods = resolveRaidMods(setup);
+      const statMul = deepDepthStatMul(depth);
+      this.mods = { ...mods, hp: mods.hp * statMul, dmg: mods.dmg * statMul };
+    } else {
+      this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
+    }
+    this.initDeepDiveFromCfg();
     this.hpScale *= this.mods.hp;
     this.dmgScale *= this.mods.dmg;
     this.eliteKills = 0;
@@ -191,6 +212,7 @@ export default class RaidScene extends Phaser.Scene {
     this.initBiomeTraps();
     this.buildVision();
     this.buildPlayers();
+    this.applyDeepCarryToPlayer();
     this.buildEnemies();
     this.buildExtraction();
     this.buildGlowLayer();
@@ -210,9 +232,23 @@ export default class RaidScene extends Phaser.Scene {
     this.hud.message(`${this.biome.name}`, 'big');
     if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
     else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
-    if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
+    if (this.deepDive?.active) this.hud.log(`Deep Dive — Depth ${this.deepDive.depth}`);
+    if (this.mods?.active) {
+      if (this.deepDive?.active) {
+        this.hud.log(`Raid base (tier+mutators): ${formatRaidModsLabel(this.mods)}`);
+        const est = deepDiveExtractionMul(this.mods, this.deepDive.depth || 1, 0);
+        this.hud.log(`Est. bank ~${est.toFixed(2)}× incl. depth bonus (+score bonus at extract)`);
+      } else {
+        this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
+      }
+    }
+    this.restoreSpectatorAfterDeepCarry?.();
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
+    if (!this.training && save.data.settings?.sound) {
+      music.setEnabled(true);
+      music.startBiome(this.biome.id);
+    }
   }
 
   /** Destroy tile anim / atmosphere / glow / juice so raids never leak timers or particles. */
@@ -443,6 +479,13 @@ export default class RaidScene extends Phaser.Scene {
       if (!hasStandingMate) this.onLocalDeath('squad wiped');
     }
     this.handleInteraction(dt, input);
+    if (!this.training) {
+      const extracting = (this.extractPoints || []).some((e) => e.active);
+      if (extracting !== this._wasExtracting) {
+        this._wasExtracting = extracting;
+        music.setExtracting(extracting);
+      }
+    }
     this.updateEntities(dt);
     if (this.isAuthority) this.authorityTick(dt);
     this.updateZones(dt);
@@ -1358,4 +1401,5 @@ Object.assign(
   RaidTraps,
   RaidSpectator,
   RaidLifecycle,
+  RaidDeepDive,
 );

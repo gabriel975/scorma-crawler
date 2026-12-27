@@ -1,6 +1,7 @@
 import { h, btn, overlayRoot, modal, closeAllUi } from './dom.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
+import { music } from '../systems/music.js';
 import { app } from '../app.js';
 import {
   BIND_ACTIONS, getBinds, saveBinds, resetBinds, reloadBinds, formatBind, eventToBindName, bindLabel,
@@ -171,6 +172,9 @@ export function showSettings(onClose) {
   let turn = {};
   try { turn = JSON.parse(localStorage.getItem('scorma.turn') || '{}') || {}; } catch (e) { turn = {}; }
   const sound = h('input', { type: 'checkbox', checked: d.settings.sound });
+  const volMaster = h('input', { type: 'range', min: '0', max: '100', value: Math.round((d.settings.volumeMaster ?? 1) * 100) });
+  const volSfx = h('input', { type: 'range', min: '0', max: '100', value: Math.round((d.settings.volumeSfx ?? 1) * 100) });
+  const volMusic = h('input', { type: 'range', min: '0', max: '100', value: Math.round((d.settings.volumeMusic ?? 1) * 100) });
   const shake = h('input', { type: 'checkbox', checked: d.settings.shake });
   const lowFx = h('input', { type: 'checkbox', checked: !!d.settings.lowFx });
   const graphicsMode = (d.settings.graphics === 'performance') ? 'performance' : 'auto';
@@ -192,6 +196,9 @@ export function showSettings(onClose) {
   );
   const body = h('div.col',
     h('div.settings-row', h('span', 'Sound'), sound),
+    h('div.settings-row', h('span', 'Master volume'), volMaster),
+    h('div.settings-row', h('span', 'Effects volume'), volSfx),
+    h('div.settings-row', h('span', 'Music volume'), volMusic),
     h('div.settings-row', h('span', 'Screen shake'), shake),
     h('div.settings-row', h('span', 'Graphics'), graphics),
     h('div.small.muted', { style: { margin: '0 0 8px' } },
@@ -209,10 +216,16 @@ export function showSettings(onClose) {
   const root = modal('Settings', [body], [['Save', () => {
     teardown();
     d.settings.sound = sound.checked;
+    d.settings.volumeMaster = Math.min(1, Math.max(0, Number(volMaster.value) / 100));
+    d.settings.volumeSfx = Math.min(1, Math.max(0, Number(volSfx.value) / 100));
+    d.settings.volumeMusic = Math.min(1, Math.max(0, Number(volMusic.value) / 100));
     d.settings.shake = shake.checked;
     d.settings.lowFx = lowFx.checked;
     d.settings.graphics = graphics.value === 'performance' ? 'performance' : 'auto';
     sfx.setEnabled(d.settings.sound);
+    music.setEnabled(d.settings.sound);
+    sfx.applyVolumeSettings();
+    music.setVolumes();
     saveBinds(draft);
     reloadBinds();
     if (turnUrl.value.trim()) localStorage.setItem('scorma.turn', JSON.stringify({ urls: turnUrl.value.trim(), username: turnUser.value.trim(), credential: turnPass.value.trim() }));

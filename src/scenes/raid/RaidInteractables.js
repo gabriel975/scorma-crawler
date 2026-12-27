@@ -507,10 +507,10 @@ export const RaidInteractables = {
     if (m.active) {
       if (this.isHatchLike(e)) this.hatchOpenUntil = this.time_ + m.timer;
       if (e.phase === 'open') {
-        sfx.play('generator');
+        sfx.playWorld('generator', e.x, e.y, this, { vol: 0.7 });
         e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0x58c45e);
       } else {
-        sfx.play('siren');
+        sfx.playWorld('siren', e.x, e.y, this, { vol: 0.65 });
         e.sprite.setTint(0xffd35a);
       }
     } else {
@@ -805,10 +805,10 @@ export const RaidInteractables = {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
         if (this.isHatchLike(e)) {
           prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
-          action = () => this.extractLocal('escape hatch');
+          action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('escape hatch') : this.extractLocal('escape hatch'));
         } else if (e.phase === 'open') {
           prompt = `<b>Waypoint open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
-          action = () => this.extractLocal('Waypoint');
+          action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('Waypoint') : this.extractLocal('Waypoint'));
         } else {
           prompt = `<b>Waypoint charging</b> · ${left.toFixed(1)}s`;
         }

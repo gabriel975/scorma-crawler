@@ -12,10 +12,10 @@ Living roadmap for product phases. Status reflects `main` after **PR #71** (Phas
 | **4 — Crafting Blueprint System & Material Recipes** | **Done** | PR **#71** — 244 recipes (153 unlocked, 91 Blueprint-gated) + 17 Material recipes |
 | **5 — Map Rework** | **Up next** | Stronger visual style so rooms/maps read apart; parked **room-based map overhaul** waiting on hand-drawn room templates |
 | **6 — Enemies, Bosses & AI Rework** | Planned | Biome elites, smarter squad/flanking AI, telegraphed boss phases |
-| **7 — Endgame & Raid Modifiers** | Planned | High-risk/reward raid tiers, mutators, deep-dive runs |
-| **3D Phase** | Planned (unnumbered) | Unnumbered so new 2D phases can slot in before it |
-| **Post-3D — Story & Journal** | After 3D | Quests, **quest XP**, and lore systems; **never XP for lore** |
-| **Final Phase — Audio, VFX & Combat Juice** | After 3D | Soundscapes, directional audio, punchy VFX, extraction tension |
+| **7 — Endgame & Raid Modifiers** | **Partial** | Raid tiers + mutators shipped; **deep-dive chains** shipped (v3.6) |
+| **Cosmetics & Style Tokens** | **Done** | Lobby cosmetics screen + quest currency (v3.6) |
+| **Audio, VFX & Combat Juice** | **Done** | Procedural music/ambience, directional SFX, combat juice (v3.6) |
+| **Post-launch — Story & Journal** | Planned | Field Journal expansion beyond current quests/lore |
 
 ## Phase details
 
@@ -44,19 +44,15 @@ Five radial branches (Combat, Arcane, Survivability, Mobility, Tech) + Core; 284
 
 Biome elites, squad/flanking behaviors, telegraphed boss phases, clearer threat reads without breaking school-laptop performance.
 
-### Phase 7 — Endgame & Raid Modifiers (Planned)
+### Phase 7 — Endgame & Raid Modifiers (Partial — tiers shipped, deep dives v3.6)
 
-Higher-risk raid tiers, mutators, deep-dive scoring/rewards — after maps and AI can support the pressure.
+Raid tiers, mutators, scoring, and **deep-dive** nightmare chains (extract vs descend, haul multipliers, per-map best depth).
 
-### 3D Phase (Unnumbered)
+### Cosmetics (v3.6)
 
-Left unnumbered so additional 2D phases can insert before a 3D move. Scope TBD after Phases 5–7 land.
+Lobby cosmetics picker, Style Token quest currency, shop prices, layered live preview.
 
-### Post-3D — Story & Journal (After 3D)
-
-Field Journal expansion, quest lines, **quest XP**, lore presentation. Invariant: **never grant XP for reading lore**; quest XP ships here, not earlier.
-
-### Final Phase — Audio, VFX & Combat Juice (After 3D)
+### Audio, VFX & Combat Juice (v3.6 — was Final Phase)
 
 Soundscapes, directional audio, impactful combat VFX, extraction tension — polish pass after content systems stabilize.
 

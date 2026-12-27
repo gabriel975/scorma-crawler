@@ -14,6 +14,7 @@ import { Rng, hashString } from '../../systems/rng.js';
 import { save } from '../../systems/save.js';
 import { recordRaidQuestEvents } from '../../systems/questTracker.js';
 import { sfx } from '../../systems/sfx.js';
+import { music } from '../../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../../systems/inventory.js';
 import { computeStats } from '../../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../../systems/loot.js';
@@ -247,17 +248,24 @@ export const RaidCombatLoop = {
       if (e.visible && Math.random() < 0.5) this.fx.number(e.x + (Math.random() - 0.5) * 8, e.y, amount, '#ff8c5a');
       return;
     }
-    this.fx.flash(e.sprite, 0xffffff, 60);
-    const col = mult > 1.2 ? '#ffd35a' : mult < 0.8 ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
+    const armorHit = mult < 0.8;
+    this.fx.flash(e.sprite, armorHit ? 0xa8b8c8 : crit ? 0xff9be0 : 0xffffff, armorHit ? 45 : 60);
+    this.fx.hitSparks(e.x, e.y, angle, { crit, armor: armorHit });
+    const col = mult > 1.2 ? '#ffd35a' : armorHit ? '#8d899c' : crit ? '#ff6ad5' : '#ffffff';
     this.fx.number(e.x + (Math.random() - 0.5) * 6, e.y - 4, mult > 1.2 ? `${amount}!` : amount, col, crit || mult > 1.2);
     const fam = e.def.family;
     this.fx.blood(e.x, e.y, fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : fam === 'cultists' ? 0x8c1f2e : 0x9fd3a8, angle || 0);
-    sfx.play(mult < 0.8 ? 'hit_armor' : 'hit');
+    const lx = this.me?.x ?? e.x;
+    const ly = this.me?.y ?? e.y;
+    if (crit) sfx.playAt('hit_crit', e.x, e.y, lx, ly, { vol: 0.9 });
+    else if (armorHit) sfx.playAt('hit_armor', e.x, e.y, lx, ly, { vol: 0.85 });
+    else sfx.playAt('hit', e.x, e.y, lx, ly);
     if (shatter) {
       sfx.play('shatter');
       this.fx.particles(e.x, e.y, { count: 14, color: 0xa8e8ff, speed: 110, life: 400, size: 2 });
     }
-    if (amount >= 25 || crit) this.fx.hitStop(crit ? 50 : 30);
+    if (crit) this.fx.hitStop(36);
+    else if (amount >= 28) this.fx.hitStop(22);
   },
 
   killEnemy(e, from, element) {
@@ -341,7 +349,10 @@ export const RaidCombatLoop = {
       this.fx.particles(e.x, e.y, { count: 14, color: 0xff7a2a, speed: 70, life: 380 });
     }
     if (e.visible || e.isBoss) {
-      sfx.play(e.isBoss ? 'roar' : 'death', { vol: e.isBoss ? 1 : 0.6 });
+      const lx = this.me?.x ?? e.x;
+      const ly = this.me?.y ?? e.y;
+      if (!e.isBoss) sfx.playAt('hit_kill', e.x, e.y, lx, ly, { vol: 0.75 });
+      else sfx.playAt('roar', e.x, e.y, lx, ly, { vol: 1 });
       const fam = e.def.family;
       this.fx.particles(e.x, e.y, { count: e.isBoss ? 40 : 12, color: fam === 'machines' ? 0xffb469 : fam === 'undead' ? 0x58c45e : 0x8c1f2e, speed: 90, life: 500, size: 2 });
       this.fx.shake(e.isBoss ? 0.02 : 0.004, e.isBoss ? 500 : 80);
@@ -963,6 +974,7 @@ export const RaidCombatLoop = {
     this.hud?.log?.(`${name} enters ${phaseLabel}!`);
     if (save.data?.settings?.shake) this.fx.shake(0.012, 260);
     sfx.play('roar', { vol: 0.75 });
+    music.setBossPhase(p);
     if (!fromNet && this.isAuthority) {
       if (isArchonBossType(boss?.type) && this.archonArena) {
         this.ev('bossPhase', archonPhaseNetPayload(boss, this.archonArena));

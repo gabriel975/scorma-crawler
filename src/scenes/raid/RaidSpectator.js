@@ -121,6 +121,9 @@ export const RaidSpectator = {
   refreshSpectateHud() {
     this.spectateHud?.remove();
     this.spectateHud = null;
+    document.querySelectorAll('#ui .spectate-hud').forEach((el) => el.remove());
+    const shell = ui();
+    shell?.classList?.toggle('raid-spectating', !!this.spectating);
     if (!this.spectating) return;
     const t = this.spectateTarget();
     const name = t?.name || '—';
@@ -170,6 +173,8 @@ export const RaidSpectator = {
     this.spectating = false;
     this.spectateHud?.remove();
     this.spectateHud = null;
+    ui()?.classList?.remove('raid-spectating');
+    document.querySelectorAll('#ui .spectate-hud').forEach((el) => el.remove());
     this.deathPanel?.remove();
     this.deathPanel = null;
     this.shutdownRaid();

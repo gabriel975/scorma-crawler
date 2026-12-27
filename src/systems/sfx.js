@@ -1,9 +1,13 @@
 // @ts-check
 // Procedural sound effects via WebAudio: no audio files needed.
+import { save } from './save.js';
+
 class Sfx {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.sfxBus = null;
+    this.musicBus = null;
     this.enabled = true;
     this.lastPlayed = {};
   }
@@ -14,9 +18,13 @@ class Sfx {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.enabled ? 0.35 : 0;
+    this.sfxBus = this.ctx.createGain();
+    this.musicBus = this.ctx.createGain();
+    this.sfxBus.connect(this.master);
+    this.musicBus.connect(this.master);
     this.master.connect(this.ctx.destination);
     this.noiseBuffer = this.makeNoise();
+    this.applyVolumeSettings();
   }
 
   unlock() {
@@ -24,9 +32,53 @@ class Sfx {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   }
 
+  _readVolume(kind) {
+    const s = /** @type {{ volumeMaster?: number, volumeMusic?: number, volumeSfx?: number }} */ (save.data?.settings || {});
+    const master = typeof s.volumeMaster === 'number' ? s.volumeMaster : 1;
+    const bus = kind === 'music'
+      ? (typeof s.volumeMusic === 'number' ? s.volumeMusic : 1)
+      : (typeof s.volumeSfx === 'number' ? s.volumeSfx : 1);
+    return { master, bus };
+  }
+
+  volumeScale(kind = 'sfx') {
+    const { master, bus } = this._readVolume(kind);
+    return this.enabled ? master * bus : 0;
+  }
+
+  applyVolumeSettings() {
+    if (!this.master) return;
+    const { master } = this._readVolume('sfx');
+  /** Master once; per-bus sliders on sfxBus/musicBus (notes do not multiply bus again). */
+    this.master.gain.value = this.enabled ? master * 0.38 : 0;
+    if (this.sfxBus) this.sfxBus.gain.value = this.enabled ? this._readVolume('sfx').bus : 0;
+    if (this.musicBus) this.musicBus.gain.value = this.enabled ? this._readVolume('music').bus : 0;
+  }
+
   setEnabled(on) {
     this.enabled = on;
-    if (this.master) this.master.gain.value = on ? 0.35 : 0;
+    this.applyVolumeSettings();
+  }
+
+  /** Directional SFX at world coordinates (listener = player). */
+  playAt(name, worldX, worldY, listenerX, listenerY, opts = {}) {
+    const dx = worldX - listenerX;
+    const dy = worldY - listenerY;
+    const dist = Math.hypot(dx, dy);
+    const maxDist = opts.maxDist ?? 420;
+    const falloff = Math.max(0.06, 1 - dist / maxDist);
+    const pan = Math.max(-1, Math.min(1, dx / 280));
+    this.play(name, { ...opts, vol: (opts.vol ?? 1) * falloff, pan });
+  }
+
+  /** Directional SFX at a world point; listener is usually the local player. */
+  playWorld(name, worldX, worldY, scene, opts = {}) {
+    const me = scene?.me;
+    if (me && typeof me.x === 'number' && typeof me.y === 'number' && !me.dead) {
+      this.playAt(name, worldX, worldY, me.x, me.y, opts);
+      return;
+    }
+    this.play(name, opts);
   }
 
   makeNoise() {
@@ -44,7 +96,21 @@ class Sfx {
     return true;
   }
 
-  tone({ type = 'square', freq = 440, end = freq, dur = 0.1, vol = 0.3, delay = 0, curve = 'exp' }) {
+  _connectOutput(node, pan = 0) {
+    if (!this.sfxBus) return node.connect(this.master);
+    if (Math.abs(pan) < 0.01) return node.connect(this.sfxBus);
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = pan;
+    node.connect(p);
+    p.connect(this.sfxBus);
+    return p;
+  }
+
+  /**
+   * @param {{ type?: string, freq?: number, end?: number, dur?: number, vol?: number, delay?: number, curve?: string, pan?: number }} [opts]
+   */
+  tone({ type = 'square', freq = 440, end = freq, dur = 0.1, vol = 0.3, delay = 0, curve = 'exp', pan } = {}) {
+    pan = pan ?? this._playPan ?? 0;
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
@@ -56,15 +122,16 @@ class Sfx {
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g);
-    g.connect(this.master);
+    this._connectOutput(g, pan);
     o.start(t);
     o.stop(t + dur + 0.02);
   }
 
   /**
-   * @param {{ dur?: number, vol?: number, freq?: number, q?: number, type?: string, delay?: number, end?: number }} [opts]
+   * @param {{ dur?: number, vol?: number, freq?: number, q?: number, type?: string, delay?: number, end?: number, pan?: number }} [opts]
    */
-  noise({ dur = 0.2, vol = 0.3, freq = 1000, q = 1, type = 'lowpass', delay = 0, end } = {}) {
+  noise({ dur = 0.2, vol = 0.3, freq = 1000, q = 1, type = 'lowpass', delay = 0, end, pan } = {}) {
+    pan = pan ?? this._playPan ?? 0;
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
@@ -79,14 +146,15 @@ class Sfx {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f);
     f.connect(g);
-    g.connect(this.master);
+    this._connectOutput(g, pan);
     src.start(t);
     src.stop(t + dur + 0.02);
   }
 
   play(name, opts = {}) {
     if (!this.ctx || !this.enabled) return;
-    const v = opts.vol ?? 1;
+    this._playPan = opts.pan ?? 0;
+    const v = (opts.vol ?? 1);
     switch (name) {
       case 'pistol':
         if (!this.gate(name, 40)) return;
@@ -170,9 +238,20 @@ class Sfx {
         if (!this.gate(name, 25)) return;
         this.tone({ type: 'square', freq: 220, end: 90, dur: 0.05, vol: 0.14 * v });
         break;
+      case 'hit_crit':
+        if (!this.gate(name, 30)) return;
+        this.tone({ type: 'square', freq: 520, end: 880, dur: 0.07, vol: 0.16 * v, curve: 'lin' });
+        this.noise({ dur: 0.05, vol: 0.1 * v, freq: 2400, end: 900, type: 'highpass' });
+        break;
+      case 'hit_kill':
+        if (!this.gate(name, 40)) return;
+        this.tone({ type: 'triangle', freq: 330, end: 120, dur: 0.12, vol: 0.18 * v });
+        this.tone({ type: 'square', freq: 660, end: 990, dur: 0.08, vol: 0.12 * v, delay: 0.04 });
+        break;
       case 'hit_armor':
         if (!this.gate(name, 25)) return;
         this.tone({ type: 'triangle', freq: 900, end: 500, dur: 0.05, vol: 0.12 * v });
+        this.tone({ type: 'square', freq: 420, end: 280, dur: 0.04, vol: 0.1 * v });
         break;
       case 'hurt':
         this.tone({ type: 'sawtooth', freq: 180, end: 50, dur: 0.25, vol: 0.3 * v });
@@ -302,6 +381,10 @@ class Sfx {
         break;
       case 'revive':
         [392, 523, 659, 784].forEach((f, i) => this.tone({ type: 'sine', freq: f, end: f, dur: 0.2, vol: 0.16 * v, delay: i * 0.1 }));
+        break;
+      case 'descend':
+        this.tone({ type: 'triangle', freq: 180, end: 90, dur: 0.35, vol: 0.16 * v });
+        this.noise({ dur: 0.25, vol: 0.12 * v, freq: 400, end: 1200, type: 'bandpass', q: 1.2 });
         break;
       default:
         break;

@@ -25,6 +25,8 @@ export const BASE_BOSS_CHANCE = {
   mines: 0.30, roots: 0.35, tombs: 0.40,
 };
 export const MAX_TOTAL_REWARD_MUL = 2.0;
+/** Deep dives stack more mutators and can pay above normal raid caps. */
+export const MAX_DEEP_TOTAL_REWARD_MUL = 3.5;
 export const MAX_SCORE_BONUS = 0.5;
 
 export const baseBossChance = (biomeId) => BASE_BOSS_CHANCE[biomeId] ?? 0.30;
@@ -62,14 +64,18 @@ export function clampTierForBiome(raidTiers, biomeId, tierId) {
  * When `raidTiers` and `biomeId` are supplied, optional mutators are cleared unless that tier is cleared on that biome.
  * Nightmare tops up to its forced mutator count deterministically from `seed`.
  */
-export function normalizeRaidSetup({ tier = 'standard', mutators = [], seed = 0, training = false, raidTiers = null, biomeId = null } = {}) {
+export function normalizeRaidSetup({
+  tier = 'standard', mutators = [], seed = 0, training = false, raidTiers = null, biomeId = null,
+  authoritativeMutators = false, mutatorsMax = null,
+} = {}) {
   if (training) return { tier: 'standard', mutators: [] };
   const t = tierById(tier);
   let list = [...new Set((Array.isArray(mutators) ? mutators : []).filter((id) => mutatorById(id)))];
-  if (raidTiers && biomeId && !areMutatorsUnlocked(raidTiers, biomeId, t.id)) {
+  if (raidTiers && biomeId && !areMutatorsUnlocked(raidTiers, biomeId, t.id) && !authoritativeMutators) {
     list = [];
   }
-  list = list.slice(0, t.mutatorsMax);
+  const cap = mutatorsMax ?? t.mutatorsMax;
+  list = list.slice(0, cap);
   if (t.forcedMutators > 0 && list.length < t.forcedMutators) {
     const pool = MUTATORS.filter((m) => !list.includes(m.id));
     let s = (Number(seed) >>> 0) || 1;
@@ -84,6 +90,7 @@ export function normalizeRaidSetup({ tier = 'standard', mutators = [], seed = 0,
 /** Resolve a setup into flat multipliers consumed by RaidScene / results. */
 export function resolveRaidMods(setup) {
   const { tier, mutators } = normalizeRaidSetup(setup || {});
+  const deepDive = !!(setup && setup.deepDive);
   const t = tierById(tier);
   const has = (id) => mutators.includes(id);
   let hp = t.hp;
@@ -109,7 +116,7 @@ export function resolveRaidMods(setup) {
     bossAdd: t.bossAdd,
     bossForced: t.bossForced,
     bpMul: t.bpMul,
-    reward: Math.min(MAX_TOTAL_REWARD_MUL, t.reward + mutBonus),
+    reward: Math.min(deepDive ? MAX_DEEP_TOTAL_REWARD_MUL : MAX_TOTAL_REWARD_MUL, t.reward + mutBonus),
     active: tier !== 'standard' || mutators.length > 0,
   };
 }
