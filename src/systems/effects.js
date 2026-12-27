@@ -62,7 +62,15 @@ export class Effects {
   }
 
   _acquireParticle(key) {
-    let p = this.particlePool.pop();
+    let p = null;
+    while (this.particlePool.length) {
+      const cand = this.particlePool.pop();
+      // Skip Images destroyed on a prior raid scene stop (scene.sys gone).
+      if (cand && cand.scene && cand.scene.sys && !cand.destroyed) {
+        p = cand;
+        break;
+      }
+    }
     if (!p) {
       p = this.scene.add.image(0, 0, key);
       applyArtScale(p);
@@ -77,9 +85,10 @@ export class Effects {
 
   _releaseParticle(p) {
     if (!p) return;
+    this.particleActive = Math.max(0, this.particleActive - 1);
+    if (!p.scene || !p.scene.sys || p.destroyed) return;
     p.setActive(false).setVisible(false);
     this.particlePool.push(p);
-    this.particleActive = Math.max(0, this.particleActive - 1);
   }
 
   particles(x, y, { count = 6, color = 0xffffff, speed = 60, life = 300, size = 1, gravity = 0, spread = Math.PI * 2, angle = 0 } = {}) {
