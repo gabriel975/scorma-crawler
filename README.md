@@ -3,9 +3,13 @@
 Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.5.3`
+**Version:** `3.5.4`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.5.4
+
+**DEF label crash fix & gentler screen shake:** remove enemy/drone overhead `DEF …` Phaser Texts (the pool that crashed on the next raid via `setText` → `drawImage` on a destroyed canvas); ambient atmosphere particles skip destroyed pool Images between raids. Zoom-normalized camera shake so Auto and Performance feel the same at every resolution, at half the on-screen strength of v3.5.0; explosion kick scroll nudge halved. Defense mechanics, HP bars, shake triggers/durations, shake on/off, Low FX, reduced-motion, pixel art, and hitboxes unchanged.
 
 ### v3.5.3
 

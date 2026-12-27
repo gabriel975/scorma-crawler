@@ -1,10 +1,54 @@
 // @ts-check
 import { save } from './save.js';
-import { ART_SCALE, WORLD_ART_SCALE } from '../config.js';
+import { ART_SCALE, WORLD_ART_SCALE, RENDER_SCALE } from '../config.js';
 import { applyArtScale } from '../gen/artScale.js';
 import { MAX_COMBAT_PARTICLES } from '../scenes/raid/constants.js';
 import { clampCombatSpawn } from '../scenes/raid/visualBudgets.js';
 import { lowFxEnabled, ensureAnimJuice } from './animJuice.js';
+
+/**
+ * Phaser Camera.shake offset is `intensity * camera.width * camera.zoom` (canvas px).
+ * With DPR-aware backings, width ∝ zoom and Scale.FIT CSS scale ∝ 1/width, so
+ * on-screen motion ∝ intensity * zoom. Normalize to v3.5.0's zoom (= RENDER_SCALE)
+ * and apply SHAKE_STRENGTH so all modes match at half of v3.5.0 strength.
+ *
+ * Use linear (1/zoom), not (1/zoom)^2: squared would under-shake sharp Auto modes
+ * on screen. Recompute from live zoom each frame so Auto resolution steps mid-shake
+ * stay consistent.
+ *
+ * @param {number} zoom
+ * @param {{ referenceZoom?: number, strength?: number }} [opts]
+ * @returns {number}
+ */
+export function shakeIntensityFactor(zoom, opts = {}) {
+  const referenceZoom = opts.referenceZoom ?? RENDER_SCALE;
+  const strength = opts.strength ?? SHAKE_STRENGTH;
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : referenceZoom;
+  return strength * (referenceZoom / z);
+}
+
+/** Half of v3.5.0 on-screen shake once zoom-normalized. */
+export const SHAKE_STRENGTH = 0.5;
+
+/** Soft pan fraction for kick() — half of the pre-3.5.2 0.15 nudge. */
+export const KICK_SCROLL_NUDGE = 0.075;
+
+/**
+ * Keep shake intensity matched to the live camera zoom for the whole duration.
+ * @param {any} cam
+ * @param {number} baseIntensity gameplay intensity (before zoom/strength scale)
+ * @param {number} duration
+ */
+function startZoomNormalizedShake(cam, baseIntensity, duration) {
+  const apply = () => {
+    if (!cam?.shakeEffect?.intensity) return;
+    const z = cam.zoom || RENDER_SCALE;
+    cam.shakeEffect.intensity.set(baseIntensity * shakeIntensityFactor(z));
+  };
+  const scaled = baseIntensity * shakeIntensityFactor(cam.zoom || RENDER_SCALE);
+  cam.shake(duration, scaled, false, apply);
+  apply();
+}
 
 // Juice: screen shake, hit-stop, pooled particles, damage numbers, noise rings.
 export class Effects {
@@ -21,7 +65,7 @@ export class Effects {
   shake(intensity = 0.004, duration = 80) {
     if (!save.data.settings.shake) return;
     if (lowFxEnabled()) intensity *= 0.45;
-    this.scene.cameras.main.shake(duration, intensity);
+    startZoomNormalizedShake(this.scene.cameras.main, intensity, duration);
   }
 
   /** Directional camera kick (respects shake + lowFx). */
@@ -30,10 +74,10 @@ export class Effects {
     const cam = this.scene.cameras.main;
     const ox = Math.cos(angle) * amount * 40;
     const oy = Math.sin(angle) * amount * 40;
-    cam.shake(duration, amount);
-    // Soft pan nudge
-    cam.scrollX -= ox * 0.15;
-    cam.scrollY -= oy * 0.15;
+    startZoomNormalizedShake(cam, amount, duration);
+    // Soft pan nudge (world units — already resolution-independent on screen)
+    cam.scrollX -= ox * KICK_SCROLL_NUDGE;
+    cam.scrollY -= oy * KICK_SCROLL_NUDGE;
   }
 
   hitStop(ms = 40) {
