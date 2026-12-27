@@ -544,13 +544,16 @@ export function spriteUrl(rows, scale = 3, opts = {}) {
     if (opts.look) {
       drawLookPortrait(ctx0, size, opts.look);
     } else if (opts.cosmetics) {
+      const c = opts.cosmetics;
       drawLookPortrait(ctx0, size, {
-        ...opts.cosmetics,
-        helmetSet: opts.cosmetics.helmetSet || null,
-        vestSet: opts.cosmetics.vestSet || null,
-        bootsSet: opts.cosmetics.bootsSet || null,
-        helmetDmg: false, vestDmg: false, bootsDmg: false,
-        hideHelmet: opts.cosmetics.hat && opts.cosmetics.hat !== 'hat_none',
+        ...c,
+        helmetSet: c.helmetSet || null,
+        vestSet: c.vestSet || null,
+        bootsSet: c.bootsSet || null,
+        helmetDmg: !!c.helmetDmg,
+        vestDmg: !!c.vestDmg,
+        bootsDmg: !!c.bootsDmg,
+        hideHelmet: !!(c.hideHelmet || (c.hat && c.hat !== 'hat_none')),
       });
     } else {
       drawPixelPortrait(ctx0, size, opts.cosmetics || {});

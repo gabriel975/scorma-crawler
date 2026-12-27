@@ -156,7 +156,8 @@ export function drawLookPortrait(ctx, size, look) {
     const isCrown = look.hat.includes('archon');
     const boxW = 16 * s;
     const boxH = isCrown ? 10 * s : 6 * s;
-    const seatY = 3 * s;
+    // Crown band overlaps hair (rows 3–4); scout brim stays at the hairline.
+    const seatY = isCrown ? 5 * s : 3 * s;
     drawCosmeticHat(ctx, look.hat, 0, seatY - boxH, boxW, boxH);
   }
   ctx.restore();

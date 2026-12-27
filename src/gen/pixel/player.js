@@ -97,8 +97,8 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, boxW = 16 * ART_SCAL
   const isCrown = hatId?.includes('archon');
   // Band sits on the last row — no empty bottom padding (that caused floating crowns).
   if (isCrown) {
-    // Last rows are a visible brass seating band (not black outline — black
-    // vanishes on dark raid/board backgrounds and looks like a floating crown).
+    // Bottom rows are bright brass that overlaps hair. Do not end on dark brown
+    // (`a`) — on black backgrounds that band vanishes and the crown looks floating.
     const rows = [
       '......n.......',
       '.....mnm......',
@@ -107,9 +107,9 @@ export function drawCosmeticHat(ctx, hatId, ox = 0, oy = 0, boxW = 16 * ART_SCAL
       '..mmmmmmmmm...',
       '..mmmmmmmmm...',
       '...mmmmmmm....',
-      '...mmmmmmm....',
+      '...mcccccm....',
       '...ccccccc....',
-      '...aaaaaaa....',
+      '...bccbccb....',
     ];
     const h = boxH || rows.length * s;
     const scaleY = h / (rows.length * s);
@@ -274,8 +274,8 @@ export function drawPlayerPortrait(ctx, size, opts = {}, drawLook = null) {
     const isCrown = String(opts.hat).includes('archon');
     const boxW = 16 * s;
     const boxH = isCrown ? 10 * s : 6 * s;
-    // Band bottom overlaps hair top (row 2–3).
-    const seatY = 3 * s;
+    // Band bottom overlaps into hair (rows 3–4); was 3*s and still read as floating.
+    const seatY = isCrown ? 5 * s : 3 * s;
     drawCosmeticHat(ctx, opts.hat, 0, seatY - boxH, boxW, boxH);
   }
   ctx.restore();

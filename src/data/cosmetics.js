@@ -55,8 +55,8 @@ export const COSMETICS = {
   /** Tall hat — visual bounds clearly exceed the base sprite (hitbox must stay identical). */
   hat_archon_crown: {
     id: 'hat_archon_crown', slot: 'hat', name: 'Archon Crown', tier: 'preview',
-    // Band overlaps the top of the hair (not floating above it).
-    offsetY: -4.45, scale: 0.9, tint: 0xd8b25a, height: 20,
+    // Origin is hat-band bottom; less-negative Y pushes brass into the hairline.
+    offsetY: -3.85, scale: 0.9, tint: 0xd8b25a, height: 20,
     desc: 'Brass crown seated on the head. Looks tall; hitbox unchanged.',
   },
 
