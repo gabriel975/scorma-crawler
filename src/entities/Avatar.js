@@ -11,12 +11,12 @@ import {
   emptyLook, lookFromEquipment, lookFromNet, lookCacheKey, ensureLookTextures,
 } from '../gen/playerLook.js';
 
-/** World display scale for overhead name text (~34% smaller than pre-3.6.1 raid labels). */
-const NAME_LABEL_SCALE = 0.21;
-/** Team-color square above the name (world pixels, via applyArtScale extra). */
-const TEAM_DOT_ART_EXTRA = 0.38 / WORLD_ART_SCALE;
+/** World display scale for overhead name text (~19% smaller than legacy 0.32). */
+const NAME_LABEL_SCALE = 0.26;
+/** Team-color marker above the name — small dot, shorter than the text cap height. */
+const TEAM_DOT_ART_EXTRA = 0.22 / WORLD_ART_SCALE;
 const NAME_OFFSET_BASE = 14;
-const DOT_OFFSET_ABOVE_NAME = 7;
+const DOT_OFFSET_ABOVE_NAME = 6;
 
 /**
  * `player_side` vector/pixel art faces LEFT. Flip when horizontal aim is RIGHT.
@@ -68,7 +68,7 @@ export class Avatar {
 
     this.label = label
       ? scene.add.text(x, y - 13, label, {
-        fontFamily: 'monospace', fontSize: '16px', color, stroke: '#000', strokeThickness: 2, resolution: 4,
+        fontFamily: 'monospace', fontSize: '16px', color, stroke: '#000', strokeThickness: 3, resolution: 4,
       }).setOrigin(0.5).setScale(NAME_LABEL_SCALE).setDepth(12)
       : null;
     this.dot = label

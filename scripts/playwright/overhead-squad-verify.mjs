@@ -247,10 +247,30 @@ async function main() {
       await page.screenshot({ path: shotPath });
       report.shots.push(shotPath);
 
+      const clip = await page.evaluate(() => {
+        const c = document.querySelector('canvas');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        const w = r.width * 0.38;
+        const h = r.height * 0.42;
+        return {
+          x: r.x + r.width * 0.34,
+          y: r.y + r.height * 0.28,
+          width: w,
+          height: h,
+        };
+      });
+      if (clip) {
+        const closeName = `overhead-labels-close-${vp.w}x${vp.h}.png`;
+        const closePath = path.join(OPT, closeName);
+        await page.screenshot({ path: closePath, clip });
+        report.shots.push(closePath);
+      }
+
       await page.close();
     }
 
-    const scaleOk = report.labelScale != null && report.labelScale > 0.19 && report.labelScale < 0.23;
+    const scaleOk = report.labelScale != null && report.labelScale > 0.24 && report.labelScale < 0.28;
     if (!scaleOk) report.errors.push(`label scale out of range: ${report.labelScale}`);
     report.ok = report.errors.length === 0 && report.checks.every((c) => c.pass);
 
