@@ -27,6 +27,15 @@ const cam = {
 };
 const origin = cameraWorldViewOrigin(cam);
 assert.equal(origin.x, 240);
+assert.equal(origin.z, 2);
+const fromWv = cameraWorldViewOrigin({
+  zoom: 2,
+  width: 960,
+  height: 540,
+  worldView: { x: 88, y: 44, width: 400, height: 225 },
+});
+assert.equal(fromWv.x, 88);
+assert.equal(fromWv.y, 44);
 const scene = {
   cameras: { main: cam },
   game: {

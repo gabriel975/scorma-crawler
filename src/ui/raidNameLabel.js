@@ -34,11 +34,16 @@ export function cameraWorldViewOrigin(cam) {
   const z = cam?.zoom || 1;
   const w = cam?.width || 0;
   const h = cam?.height || 0;
+  const wv = cam?.worldView;
+  if (wv && wv.width > 0 && wv.height > 0) {
+    return { x: wv.x, y: wv.y, z };
+  }
   const sx = cam?.scrollX || 0;
   const sy = cam?.scrollY || 0;
   return {
     x: sx + (w - w / z) * 0.5,
     y: sy + (h - h / z) * 0.5,
+    z,
   };
 }
 
@@ -54,8 +59,8 @@ export function worldToViewport(scene, worldX, worldY) {
   if (!cam || !game?.canvas) {
     return { x: 0, y: 0, inView: false };
   }
-  const z = cam.zoom || 1;
   const origin = cameraWorldViewOrigin(cam);
+  const z = origin.z;
   let cx = (worldX - origin.x) * z;
   let cy = (worldY - origin.y) * z;
   const shake = cam.shakeEffect;

@@ -377,6 +377,7 @@ export const RaidMapBuilder = {
     cam.preRender = (resolution) => {
       prevPreRender.call(cam, resolution);
       this.drawDarknessMask();
+      this.raidNameOverlay?.syncFrame?.();
     };
   },
 

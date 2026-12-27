@@ -277,6 +277,7 @@ async function main() {
         );
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         if (!raid) return { ok: false, reason: 'no raid' };
+        raid.cameras?.main?.preRender?.();
         raid.raidNameOverlay?.syncFrame?.();
         const canvas = raid.game?.canvas;
         const canvasRect = canvas?.getBoundingClientRect?.();
@@ -335,6 +336,102 @@ async function main() {
 
       const versionBadge = await page.evaluate(() => document.querySelector('.version-badge')?.textContent?.trim() || '');
       report.versionBadge = report.versionBadge || versionBadge;
+
+      if (gfx === 'auto' && vp.w === 1024 && vp.h === 600) {
+        await page.keyboard.down('KeyD');
+        let maxMoveDist = 0;
+        for (let f = 0; f < 12; f += 1) {
+          await page.waitForTimeout(45);
+          const dist = await page.evaluate(async () => {
+            const { worldToViewport, RAID_NAME_OFFSET_BASE } = await import(
+              '/scorma-crawler/src/ui/raidNameLabel.js'
+            );
+            const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+            const rp = raid?.remote?.get?.('mate-intact');
+            const canvas = raid?.game?.canvas;
+            if (!rp || !canvas) return 999;
+            const lift = rp.avatar?.overheadLabelLift?.() || 0;
+            const anchorY = rp.y - (RAID_NAME_OFFSET_BASE + lift);
+            const vpj = worldToViewport(raid, rp.x, anchorY);
+            const tag = [...document.querySelectorAll('.raid-name-tag')].find((el) => (
+              el.querySelector('.raid-name-text')?.textContent === 'Intact'
+            ));
+            const rect = tag?.getBoundingClientRect?.();
+            if (!rect || tag.style.display === 'none' || rect.width < 2) return 999;
+            const c = canvas.getBoundingClientRect();
+            const expectX = c.left + vpj.x;
+            const expectY = c.top + vpj.y;
+            return Math.hypot((rect.left + rect.right) / 2 - expectX, rect.bottom - expectY);
+          });
+          maxMoveDist = Math.max(maxMoveDist, dist);
+        }
+        await page.keyboard.up('KeyD');
+        const moveOk = maxMoveDist < 42;
+        report.checks.push({
+          mate: 'overhead:move-lag',
+          text: `maxDist=${Math.round(maxMoveDist)}`,
+          pass: moveOk,
+          vp: `${gfx}-${vp.w}x${vp.h}`,
+        });
+        if (!moveOk) {
+          report.errors.push(`name lag while moving: maxDist=${Math.round(maxMoveDist)}`);
+        }
+
+        const squadLayer = await page.evaluate(() => {
+          const squad = document.querySelector('.squad');
+          if (!squad) return { ok: false, reason: 'no squad' };
+          const sr = squad.getBoundingClientRect();
+          const hit = document.elementFromPoint(sr.left + 48, sr.top + 36);
+          const onName = hit?.closest?.('.raid-name-tag');
+          return { ok: !onName, hit: hit?.className || hit?.tagName || '' };
+        });
+        report.checks.push({
+          mate: 'layer:squad-panel',
+          text: squadLayer.hit || squadLayer.reason || '',
+          pass: !!squadLayer.ok,
+          vp: `${gfx}-${vp.w}x${vp.h}`,
+        });
+        if (!squadLayer.ok) report.errors.push(`name above squad panel (hit=${squadLayer.hit})`);
+
+        await page.evaluate(() => {
+          const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+          if (raid?.hud?.bigMap) raid.hud.toggleBigMap();
+          raid?.hud?.toggleBigMap?.();
+        });
+        await page.waitForTimeout(350);
+        const mapLayer = await page.evaluate(() => {
+          const tag = [...document.querySelectorAll('.raid-name-tag')].find(
+            (t) => t.style.display !== 'none' && t.querySelector('.raid-name-text'),
+          );
+          if (!tag) return { ok: true, skip: true };
+          const r = tag.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {
+            ok: !hit?.closest?.('.raid-name-tag'),
+            hit: hit?.className || hit?.tagName || '',
+          };
+        });
+        report.checks.push({
+          mate: 'layer:big-map',
+          text: mapLayer.hit || (mapLayer.skip ? 'skip' : ''),
+          pass: !!mapLayer.ok,
+          vp: `${gfx}-${vp.w}x${vp.h}`,
+        });
+        if (!mapLayer.ok) report.errors.push(`name above big map (hit=${mapLayer.hit})`);
+
+        const mapShot = path.join(OPT, `overhead-map-layer-${gfx}-${vp.w}x${vp.h}.png`);
+        await page.screenshot({ path: mapShot });
+        report.shots.push(mapShot);
+
+        const hudShot = path.join(OPT, `overhead-under-hud-${gfx}-${vp.w}x${vp.h}.png`);
+        await page.screenshot({ path: hudShot });
+        report.shots.push(hudShot);
+
+        await page.evaluate(() => {
+          const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+          if (raid?.hud?.bigMap) raid.hud.toggleBigMap();
+        });
+      }
 
       await page.waitForTimeout(300);
       const shotName = `overhead-squad-${gfx}-${vp.w}x${vp.h}.png`;

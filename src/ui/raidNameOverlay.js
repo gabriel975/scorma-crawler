@@ -32,11 +32,9 @@ export class RaidNameOverlay {
     if (!this.root) {
       this.root = h('div.raid-name-overlay');
     }
-    const gameLayer = document.getElementById('game');
-    if (gameLayer) {
-      gameLayer.appendChild(this.root);
-    } else {
-      ui()?.appendChild(this.root);
+    const layer = ui();
+    if (layer) {
+      layer.insertBefore(this.root, layer.firstChild);
     }
     this.syncCanvasLayout();
   }
@@ -83,23 +81,20 @@ export class RaidNameOverlay {
       e.root.style.display = 'none';
       return;
     }
+    const canvas = this.scene.game?.canvas;
+    const rect = canvas?.getBoundingClientRect?.();
     e.root.style.display = '';
-    e.root.style.left = `${vp.x}px`;
-    e.root.style.top = `${vp.y}px`;
+    e.root.style.left = `${(rect?.left ?? 0) + vp.x}px`;
+    e.root.style.top = `${(rect?.top ?? 0) + vp.y}px`;
   }
 
-  /** Match overlay box to the letterboxed canvas; re-project tags after camera scroll. */
+  /** Full #ui layer; tag positions are viewport pixels (see update). */
   syncCanvasLayout() {
-    const game = this.scene?.game;
-    const canvas = game?.canvas;
-    const gameEl = document.getElementById('game');
-    if (!this.root || !canvas || !gameEl) return;
-    const g = gameEl.getBoundingClientRect();
-    const c = canvas.getBoundingClientRect();
-    this.root.style.left = `${c.left - g.left}px`;
-    this.root.style.top = `${c.top - g.top}px`;
-    this.root.style.width = `${c.width}px`;
-    this.root.style.height = `${c.height}px`;
+    if (!this.root) return;
+    this.root.style.left = '0';
+    this.root.style.top = '0';
+    this.root.style.width = '100%';
+    this.root.style.height = '100%';
   }
 
   syncFrame() {
