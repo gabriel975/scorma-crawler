@@ -122,6 +122,8 @@ export const RaidDeepDive = {
   /** @param {any} m */
   applyDeepDescendNet(m) {
     if (!m || this.finished) return;
+    // Each client keeps their own raid inventory; host message only carries shared seed/mods.
+    const localCarry = this.serializeDeepCarry();
     const nextCfg = {
       ...this.cfg,
       seed: m.seed,
@@ -129,7 +131,7 @@ export const RaidDeepDive = {
       tier: m.tier,
       mutators: m.mutators,
       deepDive: m.deepDive,
-      deepDiveCarry: { ...(this.cfg.deepDiveCarry || {}), ...(m.carry || {}) },
+      deepDiveCarry: { ...localCarry, ...(m.carry || {}) },
     };
     this.restartRaidWithCfg(nextCfg);
   },
