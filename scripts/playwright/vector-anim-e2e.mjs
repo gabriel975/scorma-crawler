@@ -131,10 +131,14 @@ async function main() {
   });
   if (!cfg) throw new Error('__scorma.game missing — open with ?debug=1');
   if (cfg.pixelArt === true) throw new Error('pixelArt must be false');
-  const expectW = GAME_WIDTH * RENDER_SCALE;
-  const expectH = GAME_HEIGHT * RENDER_SCALE;
-  if (cfg.width !== expectW || cfg.height !== expectH) {
-    throw new Error(`canvas config ${cfg.width}x${cfg.height}, expected ${expectW}x${expectH}`);
+  // Auto graphics: backing store is DPR-aware (capped ~1920×1080), never below performance 960×540.
+  const minW = GAME_WIDTH * RENDER_SCALE;
+  const minH = GAME_HEIGHT * RENDER_SCALE;
+  if (!(cfg.width >= minW && cfg.height >= minH && cfg.width <= 1920 + 2 && cfg.height <= 1080 + 2)) {
+    throw new Error(`canvas config ${cfg.width}x${cfg.height}, expected between ${minW}x${minH} and 1920x1080`);
+  }
+  if (Math.abs(cfg.width / cfg.height - GAME_WIDTH / GAME_HEIGHT) > 0.02) {
+    throw new Error(`canvas aspect ${cfg.width}x${cfg.height} != game ${GAME_WIDTH}:${GAME_HEIGHT}`);
   }
 
   await page.screenshot({ path: path.join(OUT, 'vector-menu.png'), fullPage: true });
@@ -217,16 +221,24 @@ async function main() {
     if (raidInfo.texPlayerW && raidInfo.texPlayerW !== 16 * ART_SCALE * 2) {
       errors.push(`player_down sheet width ${raidInfo.texPlayerW}, expected ${16 * ART_SCALE * 2}`);
     }
-    if (raidInfo.zoom != null && Math.abs(raidInfo.zoom - RENDER_SCALE) > 0.01) {
-      errors.push(`camera zoom ${raidInfo.zoom}, expected ${RENDER_SCALE}`);
+    const liveZoom = await page.evaluate((gw) => {
+      const g = window.__scorma?.game;
+      const raid = g?.scene?.getScene?.('Raid');
+      const w = g?.scale?.width || g?.canvas?.width || (gw * 2);
+      return { zoom: raid?.cameras?.main?.zoom, expect: w / gw, canvasW: w };
+    }, GAME_WIDTH);
+    if (liveZoom.zoom != null && Math.abs(liveZoom.zoom - liveZoom.expect) > 0.05) {
+      errors.push(`camera zoom ${liveZoom.zoom}, expected ~${liveZoom.expect} (canvasW=${liveZoom.canvasW})`);
     }
 
-    // darkRT / haze must be centered + inverse-scaled under cam.zoom = RENDER_SCALE
-    const lightCheck = await page.evaluate(({ rs, gw, gh }) => {
-      const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+    // darkRT / haze must be centered + inverse-scaled under live cam.zoom
+    const lightCheck = await page.evaluate(({ gw, gh }) => {
+      const g = window.__scorma?.game;
+      const raid = g?.scene?.getScene?.('Raid');
       if (!raid?.darkRT || !raid?.me) return { ok: false, reason: 'no darkRT/me' };
       const rt = raid.darkRT;
       const cam = raid.cameras.main;
+      const rs = cam.zoom || ((g?.scale?.width || gw * 2) / gw);
       const zoom = cam.zoom || rs;
       const screenW = gw * rs;
       const screenH = gh * rs;
@@ -281,7 +293,7 @@ async function main() {
         sample,
         illuminated,
       };
-    }, { rs: RENDER_SCALE, gw: GAME_WIDTH, gh: GAME_HEIGHT });
+    }, { gw: GAME_WIDTH, gh: GAME_HEIGHT });
 
     console.log('lightCheck', lightCheck);
     if (!lightCheck.ok) {
@@ -376,6 +388,9 @@ async function main() {
   }
   const lowFxVisible = await page.evaluate(() => /low\s*fx/i.test(document.body?.innerText || ''));
   if (!lowFxVisible) errors.push(`Settings Low FX toggle not visible (opened=${JSON.stringify(settingsOpened)})`);
+  const graphicsVisible = await page.evaluate(() => /graphics/i.test(document.body?.innerText || '')
+    && /auto\s*\(sharp\)|performance/i.test(document.body?.innerText || ''));
+  if (!graphicsVisible) errors.push('Settings Graphics mode select not visible');
   await page.screenshot({ path: path.join(OUT, 'vector-settings-ui.png') });
 
   await browser.close();

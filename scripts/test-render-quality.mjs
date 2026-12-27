@@ -1,0 +1,146 @@
+/**
+ * Unit tests for DPR-aware render backing size + FPS quality stepping.
+ * Run: node scripts/test-render-quality.mjs
+ */
+import './stub-location.mjs';
+import assert from 'node:assert/strict';
+import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE } from '../src/config.js';
+import {
+  normalizeGraphicsMode,
+  fitCssSize,
+  snapBackingSize,
+  computeNativeBackingSize,
+  computeBackingSize,
+  tickAutoQuality,
+  AUTO_QUALITY_STEPS,
+  PERF_RENDER_SCALE,
+  MAX_BACKING_WIDTH,
+  MAX_BACKING_HEIGHT,
+  FPS_DOWN_HOLD_MS,
+  FPS_UP_HOLD_MS,
+  RES_SWITCH_COOLDOWN_MS,
+} from '../src/systems/renderQuality.js';
+
+assert.equal(PERF_RENDER_SCALE, RENDER_SCALE);
+assert.equal(normalizeGraphicsMode('auto'), 'auto');
+assert.equal(normalizeGraphicsMode('sharp'), 'auto');
+assert.equal(normalizeGraphicsMode(undefined), 'auto');
+assert.equal(normalizeGraphicsMode('performance'), 'performance');
+assert.equal(normalizeGraphicsMode('perf'), 'performance');
+
+{
+  const fit = fitCssSize(1920, 1080);
+  assert.ok(Math.abs(fit.w - 1920) < 0.01);
+  assert.ok(Math.abs(fit.h - 1080) < 0.01);
+}
+{
+  const fit = fitCssSize(1366, 768);
+  assert.ok(Math.abs(fit.w - 1366) < 1);
+  assert.ok(Math.abs(fit.h - 768) < 1);
+}
+{
+  // Tall window letterboxes width
+  const fit = fitCssSize(800, 1200);
+  assert.ok(Math.abs(fit.h - 800 / (GAME_WIDTH / GAME_HEIGHT)) < 1 || Math.abs(fit.w / fit.h - GAME_WIDTH / GAME_HEIGHT) < 0.01);
+}
+
+{
+  const n = computeNativeBackingSize(1920, 1080, 1);
+  assert.equal(n.w, 1920);
+  assert.equal(n.h, 1080);
+  assert.equal(n.renderScale, 4);
+}
+{
+  // Cap at 1920×1080 even if CSS×DPR wants 4K
+  const n = computeNativeBackingSize(1920, 1080, 2);
+  assert.ok(n.w <= MAX_BACKING_WIDTH);
+  assert.ok(n.h <= MAX_BACKING_HEIGHT);
+  assert.equal(n.w, 1920);
+  assert.equal(n.h, 1080);
+}
+{
+  const n = computeNativeBackingSize(1366, 768, 1);
+  assert.ok(n.w >= GAME_WIDTH * PERF_RENDER_SCALE);
+  assert.ok(n.w <= 1366 + 2);
+  assert.ok(Math.abs(n.w / n.h - GAME_WIDTH / GAME_HEIGHT) < 0.02);
+  assert.ok(n.renderScale > 2.5 && n.renderScale < 3);
+}
+
+{
+  const perf = computeBackingSize({ parentW: 1920, parentH: 1080, dpr: 1, mode: 'performance' });
+  assert.equal(perf.w, GAME_WIDTH * 2);
+  assert.equal(perf.h, GAME_HEIGHT * 2);
+  assert.equal(perf.renderScale, 2);
+}
+{
+  const auto0 = computeBackingSize({ parentW: 1920, parentH: 1080, dpr: 1, mode: 'auto', qualityStep: 0 });
+  assert.equal(auto0.w, 1920);
+  assert.equal(auto0.h, 1080);
+  assert.equal(auto0.renderScale, 4);
+}
+{
+  const auto2 = computeBackingSize({ parentW: 1920, parentH: 1080, dpr: 1, mode: 'auto', qualityStep: 2 });
+  // 0.5 × 1920 = 960 → performance floor
+  assert.equal(auto2.w, GAME_WIDTH * PERF_RENDER_SCALE);
+  assert.equal(auto2.h, GAME_HEIGHT * PERF_RENDER_SCALE);
+}
+{
+  const mid = computeBackingSize({ parentW: 1920, parentH: 1080, dpr: 1, mode: 'auto', qualityStep: 1 });
+  assert.ok(mid.w < 1920 && mid.w > 960);
+  assert.ok(Math.abs(mid.renderScale - 3) < 0.05 || (mid.w >= 1400 && mid.w <= 1480));
+}
+
+// World view invariant: backing / renderScale === GAME_* 
+for (const mode of ['auto', 'performance']) {
+  for (const step of [0, 1, 2]) {
+    const s = computeBackingSize({ parentW: 1536, parentH: 864, dpr: 1.25, mode, qualityStep: step });
+    assert.ok(Math.abs(s.w / s.renderScale - GAME_WIDTH) < 0.01);
+    assert.ok(Math.abs(s.h / s.renderScale - GAME_HEIGHT) < 0.01);
+  }
+}
+
+{
+  // FPS down after sustained low fps
+  let st = { step: 0, lowMs: 0, highMs: 0, cooldownMs: 0 };
+  let changed = false;
+  for (let i = 0; i < 20 && !changed; i++) {
+    const t = tickAutoQuality(st, { fps: 50, dtMs: 100 });
+    st = t.state;
+    changed = t.changed;
+  }
+  assert.equal(changed, true);
+  assert.equal(st.step, 1);
+  assert.ok(st.cooldownMs >= RES_SWITCH_COOLDOWN_MS - 100);
+}
+{
+  // No up while cooling down
+  let st = { step: 1, lowMs: 0, highMs: 0, cooldownMs: RES_SWITCH_COOLDOWN_MS };
+  const t = tickAutoQuality(st, { fps: 60, dtMs: 1000 });
+  assert.equal(t.changed, false);
+  assert.equal(t.step, 1);
+}
+{
+  // Up after sustained good fps + cooldown cleared
+  let st = { step: 1, lowMs: 0, highMs: 0, cooldownMs: 0 };
+  let changed = false;
+  const frames = Math.ceil(FPS_UP_HOLD_MS / 100) + 2;
+  for (let i = 0; i < frames && !changed; i++) {
+    const t = tickAutoQuality(st, { fps: 60, dtMs: 100 });
+    st = t.state;
+    changed = t.changed;
+  }
+  assert.equal(changed, true);
+  assert.equal(st.step, 0);
+}
+{
+  // Need hold time before down
+  let st = { step: 0, lowMs: 0, highMs: 0, cooldownMs: 0 };
+  const t = tickAutoQuality(st, { fps: 40, dtMs: FPS_DOWN_HOLD_MS - 100 });
+  assert.equal(t.changed, false);
+  assert.equal(t.step, 0);
+}
+
+assert.deepEqual(AUTO_QUALITY_STEPS, [1, 0.75, 0.5]);
+assert.equal(snapBackingSize(100).w, GAME_WIDTH * PERF_RENDER_SCALE); // floor
+
+console.log('test-render-quality: ok');

@@ -38,6 +38,7 @@ import { keystoneScavengerEye } from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 import { PROP_LIGHT } from './raid/constants.js';
 import { updateGlowSprites } from './raid/RaidAtmosphere.js';
+import { getRenderQuality } from '../systems/renderQuality.js';
 
 import { RaidMapBuilder } from './raid/RaidMapBuilder.js';
 import { RaidNetSync } from './raid/RaidNetSync.js';
@@ -395,6 +396,11 @@ export default class RaidScene extends Phaser.Scene {
     this.fx.update();
     if (this.fx.hitStopUntil) dt *= 0.05;
     this.time_ += dt;
+    // Auto graphics: step backing resolution down/up from sustained FPS (hysteresis + cooldown).
+    if (!this.paused && dt > 0) {
+      const fps = this.game?.loop?.actualFps;
+      getRenderQuality()?.updateAutoFps?.(dt, fps);
+    }
     if (!this.paused) {
       this.tileAnim?.update?.(time, delta);
       this.atmosphere?.update?.(dt);

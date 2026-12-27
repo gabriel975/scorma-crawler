@@ -1,6 +1,7 @@
 // @ts-check
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE, WORLD_ART_SCALE } from '../../config.js';
+import { layoutScreenSpaceOverlay } from '../../systems/renderQuality.js';
 import {
   DEPTH_FOG_TINT,
   DEPTH_AMBIENT_PARTICLES,
@@ -35,14 +36,17 @@ export class RaidAtmosphere {
 
     const tint = hazeColor(biome);
     // Single lightweight screen-space tint — keep alpha modest so fog/lighting still read.
-    // Match darkRT: center + inverse scale so cam.zoom = RENDER_SCALE does not stretch/clip haze.
-    const screenW = GAME_WIDTH * RENDER_SCALE;
-    const screenH = GAME_HEIGHT * RENDER_SCALE;
+    // Match darkRT: center + inverse scale under the live camera zoom / backing store.
+    const rs = scene._renderScale
+      || (scene.scale?.width ? scene.scale.width / GAME_WIDTH : RENDER_SCALE);
+    const screenW = GAME_WIDTH * rs;
+    const screenH = GAME_HEIGHT * rs;
     this.haze = scene.add.rectangle(screenW / 2, screenH / 2, screenW, screenH, tint.color, tint.alpha)
       .setOrigin(0.5, 0.5)
-      .setScale(1 / RENDER_SCALE)
+      .setScale(1 / rs)
       .setScrollFactor(0)
       .setDepth(DEPTH_FOG_TINT);
+    layoutScreenSpaceOverlay(scene, rs);
 
     const style = particleStyle(biome);
     this.style = style;

@@ -11,14 +11,31 @@ import { save } from './systems/save.js';
 import { closeTopOverlay, hasOverlay } from './ui/dom.js';
 import { eventMatchesBind } from './systems/keybinds.js';
 import { mountVersionBadge } from './ui/versionBadge.js';
+import {
+  computeBackingSize,
+  initRenderQuality,
+  normalizeGraphicsMode,
+  readDisplayMetrics,
+} from './systems/renderQuality.js';
 
 mountVersionBadge();
+
+const bootMetrics = readDisplayMetrics(
+  typeof document !== 'undefined' ? document.getElementById('game') : null,
+);
+const bootSize = computeBackingSize({
+  parentW: bootMetrics.parentW,
+  parentH: bootMetrics.parentH,
+  dpr: bootMetrics.dpr,
+  mode: normalizeGraphicsMode(save.data?.settings?.graphics),
+  qualityStep: 0,
+});
 
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
-  width: GAME_WIDTH * RENDER_SCALE,
-  height: GAME_HEIGHT * RENDER_SCALE,
+  width: bootSize.w || GAME_WIDTH * RENDER_SCALE,
+  height: bootSize.h || GAME_HEIGHT * RENDER_SCALE,
   backgroundColor: '#0b0a0e',
   pixelArt: false,
   roundPixels: false,
@@ -38,6 +55,9 @@ const config = {
 
 const game = new Phaser.Game(config);
 app.init(game);
+initRenderQuality(game, {
+  getMode: () => normalizeGraphicsMode(save.data?.settings?.graphics),
+});
 if (DEBUG || EDITOR) {
   window.__scorma = { game, app, save };
   import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });

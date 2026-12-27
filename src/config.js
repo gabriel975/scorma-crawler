@@ -1,12 +1,16 @@
 // @ts-check
-// Logical world resolution (tile grid + gameplay). The Phaser canvas is
-// RENDER_SCALE× larger; textures bake at ART_SCALE× for crisp dark-gothic painterly art.
+// Logical world resolution (tile grid + gameplay). Camera zoom maps this view onto
+// the Phaser backing store (see systems/renderQuality.js). Textures bake at ART_SCALE×
+// for crisp dark-gothic painterly art.
 export const GAME_WIDTH = 480;
 export const GAME_HEIGHT = 270;
 export const TILE = 16;
 export const PIXEL = 1;
 
-/** Internal canvas multiplier: 960×540 vs 480×270 world. */
+/**
+ * Performance-mode / floor canvas multiplier: 960×540 vs 480×270 world.
+ * Auto/sharp mode uses a DPR-aware backing size (capped ~1920×1080) via renderQuality.
+ */
 export const RENDER_SCALE = 2;
 /** Texture bake multiplier: 64 px per 16 px world tile. */
 export const ART_SCALE = 4;

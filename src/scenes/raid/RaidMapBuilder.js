@@ -6,6 +6,7 @@ import {
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE, ART_SCALE, WORLD_ART_SCALE } from '../../config.js';
 import { applyRectHitbox, applyArtScale, bodyPx } from '../../gen/artScale.js';
+import { getRenderQuality, layoutScreenSpaceOverlay } from '../../systems/renderQuality.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
@@ -340,19 +341,25 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    // Under cam.zoom = RENDER_SCALE, scrollFactor(0) objects zoom around the camera center.
-    // Center darkRT and inverse-scale so its 960×540 tex maps 1:1 onto the viewport.
-    const screenW = GAME_WIDTH * RENDER_SCALE;
-    const screenH = GAME_HEIGHT * RENDER_SCALE;
+    // Screen-space fog: size follows current backing store; zoom = backingW / GAME_WIDTH
+    // so the visible world stays 480×270. Inverse-scale keeps darkRT 1:1 with the canvas.
+    const rq = getRenderQuality();
+    rq?.refresh?.({ reason: 'raid-vision' });
+    const rs = (this.scale?.width ? this.scale.width / GAME_WIDTH : null)
+      || rq?.current?.renderScale
+      || RENDER_SCALE;
+    const screenW = GAME_WIDTH * rs;
+    const screenH = GAME_HEIGHT * rs;
     this.darkRT = this.add.renderTexture(screenW / 2, screenH / 2, screenW, screenH)
       .setOrigin(0.5, 0.5)
-      .setScale(1 / RENDER_SCALE)
+      .setScale(1 / rs)
       .setScrollFactor(0)
       .setDepth(DEPTH_DARKNESS);
     this.lightImg = this.make.image({ key: 'light', add: false });
+    this._renderScale = rs;
     // Fog mask is screen-space (scrollFactor 0). Camera follow finalizes scroll in preRender.
     const cam = this.cameras.main;
-    cam.setZoom(RENDER_SCALE);
+    cam.setZoom(rs);
     const prevPreRender = cam.preRender;
     cam.preRender = (resolution) => {
       prevPreRender.call(cam, resolution);
@@ -394,8 +401,11 @@ export const RaidMapBuilder = {
     this.physics.add.collider(this.me.sprite, this.propGroup);
     const cam = this.cameras.main;
     cam.startFollow(this.me.sprite, true, 0.12, 0.12);
-    cam.setZoom(RENDER_SCALE);
+    const rs = this._renderScale
+      || (this.scale?.width ? this.scale.width / GAME_WIDTH : RENDER_SCALE);
+    cam.setZoom(rs);
     cam.setRoundPixels(false);
+    layoutScreenSpaceOverlay(this, rs);
     for (const r of this.roster) {
       if (r.id === this.myId) continue;
       const s = this.spawnFor(r.index, r.team);
