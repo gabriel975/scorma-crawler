@@ -44,7 +44,7 @@ async function ensureVite() {
   return child;
 }
 
-function nakedSave(name) {
+function nakedSave(name, graphics = 'auto') {
   return {
     version: 6,
     name,
@@ -73,7 +73,7 @@ function nakedSave(name) {
     lore: [],
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: false, shake: true, lowFx: true },
+    settings: { sound: false, shake: true, lowFx: true, graphics },
     cosmetics: { outfit: 'outfit_none', hat: 'hat_none', aura: 'aura_none', weaponSkin: 'weaponSkin_none' },
     selectedMap: 'foundry',
     selectedTier: 'standard',
@@ -208,15 +208,18 @@ async function main() {
   const report = { checks: [], errors: [], shots: [] };
 
   try {
+    for (const gfx of ['auto', 'performance']) {
     for (const vp of [{ w: 1024, h: 600 }, { w: 1280, h: 720 }]) {
       const page = await browser.newPage({ viewport: { width: vp.w, height: vp.h } });
       page.on('pageerror', (e) => report.errors.push(e.message));
       await page.goto(PAGE_URL, { waitUntil: 'networkidle', timeout: 90000 });
       await page.evaluate(({ key, save }) => {
         localStorage.setItem(key, JSON.stringify(save));
-      }, { key: SAVE_KEY, save: nakedSave('LabelHost') });
+      }, { key: SAVE_KEY, save: nakedSave('LabelHost', gfx) });
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 });
       await page.waitForTimeout(800);
+      await page.evaluate(() => { window.__scorma?.refreshRenderQuality?.(); });
+      await page.waitForTimeout(400);
       await page.evaluate(() => { window.__scorma?.app?.soloRaid?.('foundry', { freeKit: false }); });
       await page.waitForTimeout(4000);
 
@@ -224,25 +227,36 @@ async function main() {
       if (!inject.ok) throw new Error(inject.reason || 'inject failed');
       report.remoteCount = inject.remoteCount;
 
-      const labelScale = await page.evaluate(async () => {
+      const labelMeta = await page.evaluate(async () => {
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         const rp = raid?.remote?.get?.('mate-no-armor');
-        const scale = rp?.avatar?.label?.scaleX;
-        return scale ?? null;
+        const label = rp?.avatar?.label;
+        const gfx = window.__scorma?.getRenderQuality?.();
+        return {
+          scale: label?.scaleX ?? null,
+          font: label?.style?.fontFamily || '',
+          resolution: label?.style?.resolution ?? null,
+          backingW: raid?.game?.scale?.width ?? null,
+          graphics: gfx?.mode ?? null,
+        };
       });
-      report.labelScale = labelScale;
+      report.labelMeta = labelMeta;
+      if (gfx === 'auto' && vp.w === 1280 && vp.h === 720) report.labelScale = labelMeta.scale;
+      if (!/system-ui|Segoe UI|Arial/i.test(labelMeta.font || '')) {
+        report.errors.push(`font not sans-serif @${gfx} ${vp.w}x${vp.h}: "${labelMeta.font}"`);
+      }
 
       for (let mi = 0; mi < MATES.length; mi += 1) {
         const spec = MATES[mi];
         const row = inject.squadMates[mi] || { text: '', mdef: '' };
         const text = spec.id === 'mate-dead' ? row.text : row.mdef;
         const pass = spec.squadExpect.test(text);
-        report.checks.push({ mate: spec.name, text, pass, vp: `${vp.w}x${vp.h}` });
-        if (!pass) report.errors.push(`squad ${spec.name}@${vp.w}: expected ${spec.squadExpect}, got "${text}"`);
+        report.checks.push({ mate: spec.name, text, pass, vp: `${gfx}-${vp.w}x${vp.h}` });
+        if (!pass) report.errors.push(`squad ${spec.name}@${gfx}@${vp.w}: expected ${spec.squadExpect}, got "${text}"`);
       }
 
       await page.waitForTimeout(300);
-      const shotName = `overhead-squad-${vp.w}x${vp.h}.png`;
+      const shotName = `overhead-squad-${gfx}-${vp.w}x${vp.h}.png`;
       const shotPath = path.join(OPT, shotName);
       await page.screenshot({ path: shotPath });
       report.shots.push(shotPath);
@@ -261,13 +275,14 @@ async function main() {
         };
       });
       if (clip) {
-        const closeName = `overhead-labels-close-${vp.w}x${vp.h}.png`;
+        const closeName = `overhead-labels-close-${gfx}-${vp.w}x${vp.h}.png`;
         const closePath = path.join(OPT, closeName);
         await page.screenshot({ path: closePath, clip });
         report.shots.push(closePath);
       }
 
       await page.close();
+    }
     }
 
     const scaleOk = report.labelScale != null && report.labelScale > 0.24 && report.labelScale < 0.28;

@@ -10,9 +10,14 @@ import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosme
 import {
   emptyLook, lookFromEquipment, lookFromNet, lookCacheKey, ensureLookTextures,
 } from '../gen/playerLook.js';
+import {
+  RAID_NAME_WORLD_SCALE,
+  configureRaidNameLabel,
+  raidNameLabelStyle,
+} from '../ui/raidNameLabel.js';
 
 /** World display scale for overhead name text (~19% smaller than legacy 0.32). */
-const NAME_LABEL_SCALE = 0.26;
+const NAME_LABEL_SCALE = RAID_NAME_WORLD_SCALE;
 /** Team-color marker above the name — small dot, shorter than the text cap height. */
 const TEAM_DOT_ART_EXTRA = 0.22 / WORLD_ART_SCALE;
 const NAME_OFFSET_BASE = 14;
@@ -67,10 +72,10 @@ export class Avatar {
     applyArtScale(this.shadow);
 
     this.label = label
-      ? scene.add.text(x, y - 13, label, {
-        fontFamily: 'monospace', fontSize: '16px', color, stroke: '#000', strokeThickness: 3, resolution: 4,
-      }).setOrigin(0.5).setScale(NAME_LABEL_SCALE).setDepth(12)
+      ? scene.add.text(x, y - 13, label, raidNameLabelStyle(color, scene))
+        .setOrigin(0.5).setScale(NAME_LABEL_SCALE).setDepth(12)
       : null;
+    if (this.label) configureRaidNameLabel(this.label, scene);
     this.dot = label
       ? scene.add.image(x, y - 18, 'px4').setTint(parseInt(color.slice(1), 16)).setDepth(12)
       : null;
@@ -114,6 +119,11 @@ export class Avatar {
 
   positionOverheadLabel(x, y) {
     if (!this.label) return;
+    const bw = this.scene.game?.scale?.width;
+    if (bw != null && bw !== this._labelBackingW) {
+      this._labelBackingW = bw;
+      configureRaidNameLabel(this.label, this.scene);
+    }
     const lift = this.overheadLabelLift();
     const nameOff = NAME_OFFSET_BASE + lift;
     this.label.setPosition(x, y - nameOff).setDepth(y + 2);
@@ -355,7 +365,10 @@ export class Avatar {
   }
 
   setLabel(text) {
-    if (this.label) this.label.setText(String(text || ''));
+    if (this.label) {
+      this.label.setText(String(text || ''));
+      configureRaidNameLabel(this.label, this.scene);
+    }
   }
 
   setVisible(v) {
