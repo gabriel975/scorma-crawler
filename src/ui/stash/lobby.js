@@ -58,6 +58,7 @@ import {
 import { TEAM_COLORS } from '../lobby.js';
 import { getGenOverrides, getPresetRoomList } from '../../editor/store.js';
 import { LOBBY_QUESTS } from '../../systems/quests.js';
+import { showCosmeticsScreen } from '../cosmetics.js';
 import {
   STASH_FILTERS, TRADER_SECTIONS, CRAFT_CATS,
   matchesStashFilter, traderSection, craftCategoryForRecipe,
@@ -191,7 +192,17 @@ export function applyLobby(proto) {
     const left = others.slice(0, Math.ceil(others.length / 2));
     const right = others.slice(Math.ceil(others.length / 2));
     for (const p of left) row.appendChild(this.renderLobbyFigure(p, net, false));
-    row.appendChild(this.renderLobbyFigure(local, net, true));
+    const localFig = this.renderLobbyFigure(local, net, true);
+    row.appendChild(localFig);
+    localFig.appendChild(h('button.cosmetics-fab', {
+      type: 'button',
+      title: 'Cosmetics',
+      onClick: (e) => {
+        e.stopPropagation();
+        sfx.play('ui');
+        showCosmeticsScreen({ onChanged: () => this.render() });
+      },
+    }, '✦ Cosmetics'));
     for (const p of right) row.appendChild(this.renderLobbyFigure(p, net, false));
     // Figures float on the lobby backdrop — no empty flank pedestals / stage frame.
     stage.appendChild(row);

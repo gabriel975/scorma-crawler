@@ -102,6 +102,7 @@ export function applyQuests(proto) {
       const parts = [];
       if (r.xp) parts.push(`${r.xp} XP`);
       if (r.credits) parts.push(`${r.credits} cr`);
+      if (typeof r.styleTokens === 'number' && r.styleTokens > 0) parts.push(`${r.styleTokens} ✦`);
       if (Array.isArray(r.items)) {
         for (const it of r.items) parts.push(`${it.qty || 1}× ${ITEMS[it.id]?.name || it.id}`);
       }
@@ -113,7 +114,8 @@ export function applyQuests(proto) {
       if (!res.ok) { toast('Cannot claim yet'); return; }
       sfx.play('buy');
       save.commit();
-      toast(`Claimed ${res.title}: ${rewardText(res.rewards)}`);
+      const extra = res.styleTokens ? ` + ${res.styleTokens} Style Tokens` : '';
+      toast(`Claimed ${res.title}: ${rewardText(res.rewards)}${extra}`);
       this.render();
     };
 

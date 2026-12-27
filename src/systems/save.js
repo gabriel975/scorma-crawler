@@ -9,6 +9,7 @@ import { EQUIP_SLOTS, QUICK_SLOTS, SAFE_SLOTS, ARMOR_SLOTS, isQuickUseItem } fro
 import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/armor.js';
 import { makeItem } from '../data/items.js';
 import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
+import { migrateCosmeticOwnership } from './cosmeticsShop.js';
 
 export const SAVE_VERSION = 6;
 
@@ -97,6 +98,12 @@ function defaults() {
     settings: { sound: true, shake: true, lowFx: false, graphics: 'auto' },
     /** Equipped cosmetics (visual only — never affect hitboxes). */
     cosmetics: { ...DEFAULT_COSMETICS },
+    /** Owned cosmetic ids (starter + purchases). */
+    cosmeticOwned: [],
+    /** Style Tokens — quest currency for cosmetics shop. */
+    styleTokens: 0,
+    /** Quest ids that already awarded their one-time Style Token bonus on claim. */
+    questStyleTokenPaid: [],
     /** Last lobby map selection (DEPLOY_MAPS id). Restored on raid → lobby. */
     selectedMap: 'foundry',
     selectedTier: 'standard',
@@ -431,6 +438,14 @@ export function migrateSave(data) {
 
   // Cosmetics + lowFx + graphics — additive merge into SAVE_VERSION 6 (no version bump).
   data.cosmetics = sanitizeCosmetics(data.cosmetics);
+  if (!Array.isArray(data.cosmeticOwned)) data.cosmeticOwned = [];
+  if (typeof data.styleTokens !== 'number' || !Number.isFinite(data.styleTokens)) {
+    data.styleTokens = 0;
+  } else {
+    data.styleTokens = Math.max(0, Math.floor(data.styleTokens));
+  }
+  if (!Array.isArray(data.questStyleTokenPaid)) data.questStyleTokenPaid = [];
+  migrateCosmeticOwnership(data);
   if (!data.settings || typeof data.settings !== 'object') data.settings = { ...defaults().settings };
   else data.settings = { ...defaults().settings, ...data.settings };
   data.settings.lowFx = !!data.settings.lowFx;

@@ -129,3 +129,20 @@ export function sanitizeCosmetics(raw) {
 export function cosmeticsForSlot(slot) {
   return Object.values(COSMETICS).filter((c) => c.slot === slot);
 }
+
+/** Style Token prices for purchasable cosmetics (none/starter = free). */
+export const COSMETIC_PRICES = {
+  outfit_foundry: 30,
+  outfit_void: 50,
+  hat_archon_crown: 45,
+  aura_rift_wide: 40,
+  weaponSkin_gold: 35,
+  weaponSkin_void: 55,
+};
+
+/** Bake texture key for lobby / cosmetics picker thumbnails. */
+export function cosmeticThumbKey(id) {
+  const def = COSMETICS[id];
+  if (!def || def.none) return null;
+  return `cosmetic_${id}`;
+}
