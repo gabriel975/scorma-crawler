@@ -3,9 +3,13 @@
 Top-down dark-gothic painted extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.4.2`
+**Version:** `3.4.3`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.4.3
+
+**Death causes:** solo and co-op death screens show the specific enemy, boss, rival player, trap, hazard, explosion, or status that killed you — including who downed you before a bleed-out (e.g. `Bled out (Dread Knight)`). Display names, not internal ids.
 
 ### v3.4.2
 
