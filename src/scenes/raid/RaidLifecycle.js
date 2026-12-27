@@ -434,6 +434,11 @@ export const RaidLifecycle = {
     this.wheel?.hide();
     this.raidInv?.hide();
     this.pauseEl?.remove();
+    this.spectateHud?.remove();
+    this.spectateHud = null;
+    this.deathPanel?.remove();
+    this.deathPanel = null;
+    document.querySelectorAll('#ui .spectate-hud').forEach((el) => el.remove());
     if (this.solo && this.physics?.world) this.physics.world.resume();
     this.time.timeScale = 1;
     if (this.physics?.world) this.physics.world.timeScale = 1;

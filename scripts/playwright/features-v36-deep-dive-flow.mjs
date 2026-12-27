@@ -364,7 +364,46 @@ async function deadSpectatorHudAfterDescend(page) {
   if (!state.spectating || !state.hud) {
     throw new Error(`spectator HUD missing after descend: ${JSON.stringify(state)}`);
   }
+  const panelCount = await page.evaluate(() => document.querySelectorAll('#ui .spectate-hud').length);
+  if (panelCount !== 1) throw new Error(`expected 1 spectate panel, got ${panelCount}`);
   return state;
+}
+
+async function deadSpectatorNoDupePanels(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave({ name: 'SpecDupe' }),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+  const counts = [];
+  for (let d = 2; d <= 5; d++) {
+    await page.evaluate((depth) => {
+      const raid = window.__scorma.game.scene.getScene('Raid');
+      raid.me.dead = true;
+      raid.me.hp = 0;
+      raid.spectating = true;
+      raid.remote.set('ally', { name: 'Ally', dead: false, hp: 40, x: 64, y: 64 });
+      raid.applyDeepDescendNet({
+        seed: 9000 + depth,
+        hasBoss: false,
+        tier: 'nightmare',
+        mutators: raid.mods?.mutators || [],
+        deepDive: {
+          active: true, depth, chainRewardMul: 1.2,
+          baseSeed: raid.deepDive.baseSeed, accKills: 0, accCredits: 0,
+        },
+        carry: {},
+      });
+    }, d);
+    await waitRaidDepth(page, d, 60000);
+    const n = await page.evaluate(() => document.querySelectorAll('#ui .spectate-hud').length);
+    counts.push({ depth: d, panels: n });
+  }
+  const bad = counts.filter((c) => c.panels !== 1);
+  if (bad.length) throw new Error(`spectate panel dupe: ${JSON.stringify(counts)}`);
+  return counts;
 }
 
 async function coopHostMigrationDeepMods(page) {
@@ -462,7 +501,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
   const report = {
     solo: null, cosmetics: null, coop: null, deadGuest: null, partyExtract: null,
-    hostDescend: null, deadSpectatorHud: null, hostMigration: null, errors: [],
+    hostDescend: null, deadSpectatorHud: null, deadSpectatorDupe: null, hostMigration: null, errors: [],
   };
   try {
     const soloPage = await browser.newPage();
@@ -486,6 +525,9 @@ async function main() {
     const specHudPage = await browser.newPage();
     report.deadSpectatorHud = await deadSpectatorHudAfterDescend(specHudPage);
     await specHudPage.close();
+    const dupePage = await browser.newPage();
+    report.deadSpectatorDupe = await deadSpectatorNoDupePanels(dupePage);
+    await dupePage.close();
     const migrPage = await browser.newPage();
     report.hostMigration = await coopHostMigrationDeepMods(migrPage);
     await migrPage.close();

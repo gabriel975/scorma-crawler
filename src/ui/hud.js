@@ -199,7 +199,8 @@ export class Hud {
       const est = deepDiveExtractionMul(raid.mods, depth, 0);
       const depthMul = deepChainRewardMul(depth);
       this.deepTopEl.style.display = 'block';
-      this.deepTopEl.textContent = `Deep Dive · Depth ${depth} · Haul ~${haul} cr · ~${est.toFixed(2)}× est. bank (depth ×${depthMul.toFixed(2)}; +score at extract)`;
+      this.deepTopEl.textContent = `Depth ${depth} · ~${est.toFixed(2)}×`;
+      this.deepTopEl.title = `Deep Dive · Haul ~${haul} cr · depth ×${depthMul.toFixed(2)} · +score bonus at extract (see raid log)`;
       this.root.classList.add('hud-deep-active');
     } else if (this.deepTopEl) {
       this.deepTopEl.style.display = 'none';
@@ -304,10 +305,13 @@ export class Hud {
       if (mutNames.length) {
         this.modsEl.style.display = '';
         this.modsEl.textContent = mutNames.join(', ');
+        this.modsEl.title = mutNames.join(', ');
       } else {
         this.modsEl.style.display = 'none';
         this.modsEl.textContent = '';
+        this.modsEl.title = '';
       }
+      this.root.classList.toggle('hud-mods-active', mutNames.length > 0);
     }
     this.hazardEl.textContent = raid.hazardText || '';
     this.objEl.textContent = raid.objectiveText || '';
@@ -358,9 +362,11 @@ export class Hud {
   updateBoss(boss, visible) {
     if (!boss || !visible) {
       this.bossWrap.style.display = 'none';
+      this.root.classList.remove('hud-boss-active');
       return;
     }
     this.bossWrap.style.display = '';
+    this.root.classList.add('hud-boss-active');
     this.bossName.textContent = boss.def?.name || boss.type || 'BOSS';
     const phase = Math.max(1, Math.min(3, boss.bossPhase || 1));
     const phaseCol = phase >= 3 ? '#ff4d4d' : phase === 2 ? '#ff9248' : '#ffd35a';
