@@ -68,6 +68,10 @@ export class Player {
     this.downed = false;
     this.extracted = false;
     this.bleed = 0;
+    /** @type {string} last combat source that damaged this player (enemy type, trap, name, …) */
+    this.lastDamageSource = '';
+    /** @type {string} source that put the player into the downed/bleed state */
+    this.downedBy = '';
     this.invuln = 0;
     this.dodging = 0;
     this.dodgeDir = { x: 1, y: 0 };
@@ -404,7 +408,7 @@ export class Player {
       b.setVelocity(0, 0);
       if (!(s.beingRevivedUntil > s.time_)) this.bleed -= dt;
       this.avatar.setVisual(this.x, this.y, this.aim, false, null, true);
-      if (this.bleed <= 0) s.onLocalDeath('bled out');
+      if (this.bleed <= 0) s.onLocalDeath('bled out', { bledOut: true, downedBy: this.downedBy || this.lastDamageSource });
       return;
     }
 
@@ -840,6 +844,7 @@ export class Player {
     if (this.scene.god) return;
     const s = this.scene;
     this.outOfCombat = 0;
+    if (source) this.lastDamageSource = String(source);
     let left = amount;
     const mod = keystoneModifyIncoming(this, left, { kx, ky, root, source });
     if (mod.blocked) return;

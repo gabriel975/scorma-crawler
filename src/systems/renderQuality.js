@@ -20,9 +20,10 @@ export const MAX_BACKING_HEIGHT = 1080;
 export const PERF_RENDER_SCALE = RENDER_SCALE; // 2 → 960×540
 
 /**
- * Base darkness-mask scale (960×540). At runtime the mask matches the live
- * canvas size on a zoom=1 overlay camera so soft lights stay aligned; Auto
- * quality steps shrink the canvas (and thus the mask) for school-laptop FPS.
+ * Darkness-mask buffer stays at main's 960×540 (LIGHT_MASK_SCALE = RENDER_SCALE).
+ * Paint in that space, then SF0-display under the live camera zoom so sharp
+ * backings (zoom>2) upscale the same mask instead of reallocating a larger RT.
+ * Auto quality steps still shrink the Phaser canvas for school-laptop FPS.
  */
 export const LIGHT_MASK_SCALE = RENDER_SCALE;
 export const LIGHT_MASK_WIDTH = GAME_WIDTH * LIGHT_MASK_SCALE;
@@ -292,131 +293,81 @@ export function syncRaidScreenSpace(game, renderScale) {
     || (game.scale?.width ? game.scale.width / GAME_WIDTH : PERF_RENDER_SCALE);
   cam.setZoom(rs);
   cam.setRoundPixels(false);
-  layoutScreenSpaceOverlay(raid, rs);
+  layoutScreenSpaceFog(raid, rs);
 }
 
 /**
- * Mark a Game Object as overlay-only (hidden from main, shown on RaidOverlay).
- * Phaser cameraFilter bits = cameras that IGNORE the object.
+ * Drop a leftover zoom=1 overlay camera from earlier lighting experiments.
  * @param {any} scene
- * @param {any} obj
  */
-export function markOverlayOnly(scene, obj) {
-  if (!obj || !scene?._overlayCam) return;
-  const ov = scene._overlayCam;
-  let filter = 0;
-  for (const c of scene.cameras.cameras) {
-    if (c && c !== ov) filter |= c.id;
-  }
-  obj.cameraFilter = filter;
+export function discardOverlayCamera(scene) {
+  if (!scene?._overlayCam) return;
+  try { scene.cameras?.remove?.(scene._overlayCam, true); } catch (_) { /* ignore */ }
+  scene._overlayCam = null;
+  scene._overlayHooked = false;
+  if (scene.darkRT) scene.darkRT.cameraFilter = 0;
+  if (scene.atmosphere?.haze) scene.atmosphere.haze.cameraFilter = 0;
 }
 
 /**
- * Hide a world object from the overlay camera (keep on main).
- * @param {any} scene
- * @param {any} obj
- */
-export function markWorldOnly(scene, obj) {
-  if (!obj || !scene?._overlayCam) return;
-  obj.cameraFilter |= scene._overlayCam.id;
-}
-
-/**
- * Ensure a zoom=1 overlay camera exists that only draws darkRT (+ optional haze).
- * Main-camera zoom must not transform the fog texture — that caused the light pool
- * to drift downward at zoom>2.
- * @param {any} scene RaidScene
- */
-export function ensureOverlayCamera(scene) {
-  if (!scene?.cameras) return null;
-  const main = scene.cameras.main;
-  const w = scene.scale?.width || main?.width || LIGHT_MASK_WIDTH;
-  const h = scene.scale?.height || main?.height || LIGHT_MASK_HEIGHT;
-  let cam = scene._overlayCam;
-  if (!cam || !cam.scene) {
-    cam = scene.cameras.add(0, 0, w, h);
-    cam.setName('RaidOverlay');
-    cam.setZoom(1);
-    cam.setScroll(0, 0);
-    cam.setRoundPixels(false);
-    scene._overlayCam = cam;
-    if (!scene._overlayHooked) {
-      scene._overlayHooked = true;
-      scene.events.on('addedtoscene', (go) => {
-        if (!go || go === scene.darkRT || go === scene.atmosphere?.haze) return;
-        markWorldOnly(scene, go);
-      });
-    }
-  } else if (Math.abs(cam.width - w) > 0.5 || Math.abs(cam.height - h) > 0.5) {
-    cam.setSize(w, h);
-  }
-  cam.setZoom(1);
-  cam.setScroll(0, 0);
-
-  const keep = new Set([scene.darkRT, scene.atmosphere?.haze].filter(Boolean));
-  const kids = scene.children?.list;
-  if (kids?.length) {
-    for (let i = 0; i < kids.length; i++) {
-      const c = kids[i];
-      if (!c) continue;
-      if (keep.has(c)) markOverlayOnly(scene, c);
-      else markWorldOnly(scene, c);
-    }
-  }
-  for (const o of keep) markOverlayOnly(scene, o);
-  return cam;
-}
-
-/**
- * Position/size darkRT + biome haze under a zoom=1 overlay camera.
- * Mask buffer matches the live canvas (1:1 pixels) so cutouts never drift when
- * zoom≠2; Auto quality steps still cap fill-rate by shrinking the canvas.
+ * Position/size darkRT + biome haze on the main camera (main's SF0 recipe).
+ * Mask stays 960×540; under cam.zoom = renderScale, center + scale 1/LIGHT_MASK_SCALE
+ * maps the texture 1:1 onto the viewport — same as main at zoom=2, and correct at zoom>2.
  * @param {any} scene RaidScene
  * @param {number} renderScale
  */
-export function layoutScreenSpaceOverlay(scene, renderScale) {
+export function layoutScreenSpaceFog(scene, renderScale) {
   const rs = renderScale || PERF_RENDER_SCALE;
-  const w = Math.max(2, Math.round(scene.scale?.width || (GAME_WIDTH * rs)));
-  const h = Math.max(2, Math.round(scene.scale?.height || (GAME_HEIGHT * rs)));
+  discardOverlayCamera(scene);
 
-  ensureOverlayCamera(scene);
+  const cam = scene.cameras?.main;
+  const cw = cam?.width || scene.scale?.width || LIGHT_MASK_WIDTH;
+  const ch = cam?.height || scene.scale?.height || LIGHT_MASK_HEIGHT;
+  // SF0 + zoom: displayed size = tex * scale * zoom. Want full viewport coverage:
+  // LIGHT_MASK_WIDTH * (1/LIGHT_MASK_SCALE) * rs === GAME_WIDTH * rs === cw (16:9).
+  const fogScale = 1 / LIGHT_MASK_SCALE;
 
   if (scene.darkRT) {
     const rt = scene.darkRT;
-    // 1:1 with canvas on the zoom=1 overlay camera.
     if (typeof rt.resize === 'function'
-      && (Math.abs(rt.width - w) > 0.5 || Math.abs(rt.height - h) > 0.5)) {
-      rt.resize(w, h);
+      && (Math.abs(rt.width - LIGHT_MASK_WIDTH) > 0.5
+        || Math.abs(rt.height - LIGHT_MASK_HEIGHT) > 0.5)) {
+      rt.resize(LIGHT_MASK_WIDTH, LIGHT_MASK_HEIGHT);
     }
-    const dt = rt.texture;
-    if (dt && typeof dt.setIsSpriteTexture === 'function') dt.setIsSpriteTexture(false);
+    rt.cameraFilter = 0;
     rt.setScrollFactor(0);
     rt.setOrigin(0.5, 0.5);
-    rt.setPosition(w / 2, h / 2);
-    rt.setScale(1);
+    rt.setPosition(cw / 2, ch / 2);
+    rt.setScale(fogScale);
   }
 
   const haze = scene.atmosphere?.haze;
   if (haze) {
-    if (typeof haze.setSize === 'function') haze.setSize(w, h);
+    haze.cameraFilter = 0;
+    if (typeof haze.setSize === 'function') {
+      haze.setSize(LIGHT_MASK_WIDTH, LIGHT_MASK_HEIGHT);
+    }
     haze.setScrollFactor(0);
     haze.setOrigin(0.5, 0.5);
-    haze.setPosition(w / 2, h / 2);
-    haze.setScale(1);
+    haze.setPosition(cw / 2, ch / 2);
+    haze.setScale(fogScale);
   }
 
-  // Paint space uses live camera zoom (world → canvas pixels).
   scene._renderScale = rs;
-  scene._lightMaskScale = rs;
+  // Always paint into the fixed 960×540 mask (not the live camera zoom).
+  scene._lightMaskScale = LIGHT_MASK_SCALE;
 }
 
+/** @deprecated Use layoutScreenSpaceFog — kept for any stray imports. */
+export const layoutScreenSpaceOverlay = layoutScreenSpaceFog;
+
 /**
- * Keep overlay camera + fog layout in sync after resize / quality changes.
+ * Keep fog layout in sync after resize / quality changes.
  * @param {any} scene
  */
 export function syncOverlayToCamera(scene) {
   if (!scene) return;
-  layoutScreenSpaceOverlay(scene, scene._renderScale || PERF_RENDER_SCALE);
+  layoutScreenSpaceFog(scene, scene._renderScale || PERF_RENDER_SCALE);
 }
 
 /**

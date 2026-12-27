@@ -8,7 +8,8 @@ import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE
 import { applyRectHitbox, applyArtScale, bodyPx } from '../../gen/artScale.js';
 import {
   getRenderQuality,
-  layoutScreenSpaceOverlay,
+  layoutScreenSpaceFog,
+  LIGHT_MASK_SCALE,
   LIGHT_MASK_WIDTH,
   LIGHT_MASK_HEIGHT,
 } from '../../systems/renderQuality.js';
@@ -346,8 +347,8 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    // Screen-space fog: camera zoom = backingW / GAME_WIDTH (world view stays 480×270).
-    // Darkness mask stays at LIGHT_MASK 960×540 and is laid out under the live zoom.
+    // Main's fog recipe: fixed 960×540 darkRT, SF0, scale 1/LIGHT_MASK_SCALE.
+    // Camera zoom = backingW / GAME_WIDTH; layout recenters the mask on the live cam.
     const rq = getRenderQuality();
     rq?.refresh?.({ reason: 'raid-vision' });
     const rs = (this.scale?.width ? this.scale.width / GAME_WIDTH : null)
@@ -355,22 +356,22 @@ export const RaidMapBuilder = {
       || RENDER_SCALE;
     const cam = this.cameras.main;
     cam.setZoom(rs);
-    // Fog lives on a zoom=1 overlay camera so main zoom never skews the mask.
-    const bw = this.scale?.width || LIGHT_MASK_WIDTH;
-    const bh = this.scale?.height || LIGHT_MASK_HEIGHT;
-    this.darkRT = this.add.renderTexture(bw / 2, bh / 2, bw, bh)
+    // Under cam.zoom, SF0 objects zoom around the camera center — center + inverse
+    // scale so the 960×540 tex maps 1:1 onto the viewport (same as main at zoom=2).
+    this.darkRT = this.add.renderTexture(
+      LIGHT_MASK_WIDTH / 2,
+      LIGHT_MASK_HEIGHT / 2,
+      LIGHT_MASK_WIDTH,
+      LIGHT_MASK_HEIGHT,
+    )
       .setOrigin(0.5, 0.5)
+      .setScale(1 / LIGHT_MASK_SCALE)
       .setScrollFactor(0)
       .setDepth(DEPTH_DARKNESS);
-    // RenderTexture defaults to sprite-texture Y-invert on draw. We draw in screen
-    // space and display the RT itself — disable invert or cutouts flip (light drift).
-    const dt = this.darkRT.texture;
-    if (dt && typeof dt.setIsSpriteTexture === 'function') dt.setIsSpriteTexture(false);
-    else if (typeof this.darkRT.setIsSpriteTexture === 'function') this.darkRT.setIsSpriteTexture(false);
     this.lightImg = this.make.image({ key: 'light', add: false });
     this._renderScale = rs;
-    this._lightMaskScale = rs;
-    layoutScreenSpaceOverlay(this, rs);
+    this._lightMaskScale = LIGHT_MASK_SCALE;
+    layoutScreenSpaceFog(this, rs);
     // Follow lerp finalizes scroll in preRender — then paint mask in screen space.
     const prevPreRender = cam.preRender;
     cam.preRender = (resolution) => {
@@ -417,7 +418,7 @@ export const RaidMapBuilder = {
       || (this.scale?.width ? this.scale.width / GAME_WIDTH : RENDER_SCALE);
     cam.setZoom(rs);
     cam.setRoundPixels(false);
-    layoutScreenSpaceOverlay(this, rs);
+    layoutScreenSpaceFog(this, rs);
     for (const r of this.roster) {
       if (r.id === this.myId) continue;
       const s = this.spawnFor(r.index, r.team);

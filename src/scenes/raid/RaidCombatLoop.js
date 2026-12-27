@@ -98,8 +98,18 @@ export const RaidCombatLoop = {
     if (!this.isAuthority) return;
     const id = 'ep' + this.spawnCounter++;
     const target = o.targetId === this.myId ? this.me : this.remote.get(o.targetId);
-    const p = this.spawnProjectile({ ...o, enemyOwned: true, owner: 'enemy', isBullet: true, targetPlayer: target, netId: id });
-    this.bc({ t: 'ev', k: 'eproj', id, o: { x: o.x, y: o.y, angle: o.angle, speed: o.speed, range: o.range, dmg: o.dmg, element: o.element, texture: o.texture, homing: o.homing, targetId: o.targetId, tint: o.tint } });
+    const source = o.source || 'enemy';
+    const p = this.spawnProjectile({
+      ...o, enemyOwned: true, owner: 'enemy', source, isBullet: true, targetPlayer: target, netId: id,
+    });
+    this.bc({
+      t: 'ev', k: 'eproj', id,
+      o: {
+        x: o.x, y: o.y, angle: o.angle, speed: o.speed, range: o.range, dmg: o.dmg,
+        element: o.element, texture: o.texture, homing: o.homing, targetId: o.targetId, tint: o.tint,
+        source,
+      },
+    });
     return p;
   },
 
@@ -374,7 +384,15 @@ export const RaidCombatLoop = {
     if (!this.pvp) return;
     if (this.training && !this.trainingFriendlyFire && o.team === this.me.team) return;
     const l = Math.hypot(vx, vy) || 1;
-    const msg = { t: 'pvp', to: o.id, dmg: Math.round(dmg * 0.7), el: element, kx: (vx / l) * 80, ky: (vy / l) * 80 };
+    const msg = {
+      t: 'pvp',
+      to: o.id,
+      dmg: Math.round(dmg * 0.7),
+      el: element,
+      kx: (vx / l) * 80,
+      ky: (vy / l) * 80,
+      name: this.me?.name || 'Rival',
+    };
     if (this.isAuthority) this.net.sendTo(o.id, { ...msg, from: this.myId });
     else this.net.send(msg);
     this.fx.number(o.x, o.y - 6, Math.round(dmg * 0.7), '#ff8b8b');

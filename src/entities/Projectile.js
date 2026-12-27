@@ -4,7 +4,8 @@ import { applyArtScale } from '../gen/artScale.js';
 
 // Projectiles are simulated manually (no arcade bodies): fast, predictable, and cheap.
 // opts: { x, y, angle, speed, range, dmg, element, isBullet, ap, knock, owner (player id | 'enemy'),
-//         team, enemyOwned, texture, pierceWalls, explosive, burn, slow, homing, targetPlayer, net }
+//         source (enemy type / cause id for death UI), team, enemyOwned, texture, pierceWalls,
+//         explosive, burn, slow, homing, targetPlayer, net }
 export class Projectile {
   /**
    * @param {any} scene
@@ -34,6 +35,8 @@ export class Projectile {
     this.bounces = o.bounces ?? 0;
     this.pull = o.pull ?? 0;
     this.owner = o.owner ?? null;
+    // Prefer explicit source (enemy type id); fall back to owner only when it is not the generic 'enemy' token.
+    this.source = o.source || (o.owner && o.owner !== 'enemy' ? o.owner : null) || (o.enemyOwned ? 'enemy' : null);
     this.netId = o.netId ?? null;
     this.manaOnHit = o.manaOnHit ?? 0;
     this.seekEnemy = o.seekEnemy ?? null;
@@ -153,7 +156,12 @@ export class Projectile {
     if (!me || me.dead || me.extracted || me.invuln > 0) return;
     const r = 6 + this.radius;
     if ((me.x - this.x) ** 2 + (me.y - this.y) ** 2 > r * r) return;
-    me.takeDamage(this.dmg, { element: this.element, kx: this.vx * 0.3, ky: this.vy * 0.3, source: 'enemy' });
+    me.takeDamage(this.dmg, {
+      element: this.element,
+      kx: this.vx * 0.3,
+      ky: this.vy * 0.3,
+      source: this.source || 'enemy',
+    });
     if (this.netId) s.net?.send({ t: 'projHit', id: this.netId });
     this.kill();
   }

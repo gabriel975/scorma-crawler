@@ -50,6 +50,7 @@ import {
   keystoneContainerNoiseMul, keystoneCarefulBonus, keystoneScavengerEye,
 } from '../../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.js';
+import { formatDeathCause } from '../../systems/deathCause.js';
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
@@ -69,6 +70,7 @@ export const RaidLifecycle = {
       return;
     }
     me.downed = true;
+    me.downedBy = source || me.lastDamageSource || '';
     me.bleed = 60 + (me.stats.bleedOutBonus || 0);
     me.casting = 0;
     me.reloading = 0;
@@ -78,12 +80,22 @@ export const RaidLifecycle = {
     this.fx.shake(0.01, 300);
   },
 
-  onLocalDeath(cause) {
+  /**
+   * @param {unknown} cause
+   * @param {{ bledOut?: boolean, downedBy?: unknown }} [opts]
+   */
+  onLocalDeath(cause, opts = {}) {
     const me = this.me;
     if (me.dead) return;
     me.dead = true;
     me.downed = false;
     me.hp = 0;
+    const bledOut = !!(opts.bledOut || (typeof cause === 'string' && /^bled out$/i.test(cause.trim())));
+    const downedBy = opts.downedBy != null ? opts.downedBy : me.downedBy;
+    const displayCause = formatDeathCause(bledOut ? (downedBy || me.lastDamageSource) : cause, {
+      bledOut,
+      downedBy,
+    });
     sfx.play('death');
     this.fx.shake(0.015, 400);
     this.fx.blood(me.x, me.y, 0x8c1f2e);
@@ -125,13 +137,13 @@ export const RaidLifecycle = {
     const othersAlive = this.net && this.livingSpectateTargets().length > 0;
     if (othersAlive) {
       // Apply death result once now; enter spectate instead of finishing the raid.
-      const result = this.applyDeathResult(cause, lost);
+      const result = this.applyDeathResult(displayCause, lost);
       this._deathResult = result;
       this.showDeathSummaryPanel(result);
       this.time.delayedCall(400, () => this.enterSpectate());
       return;
     }
-    this.time.delayedCall(1400, () => this.finishRaid('died', cause, lost));
+    this.time.delayedCall(1400, () => this.finishRaid('died', displayCause, lost));
   },
 
   applyDeathResult(detail, lostItems = []) {

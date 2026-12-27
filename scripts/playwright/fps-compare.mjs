@@ -1,13 +1,15 @@
 /**
- * Measure raid FPS / frame time at several resolutions on this branch.
- * Also notes Phaser loop FPS vs wall-clock frame pacing (headless SwiftShader).
+ * Measure raid FPS on origin/main and this branch under identical conditions.
  *
- * Env: SCORMA_URL (default http://127.0.0.1:5173/scorma-crawler/?debug=1)
+ * Env:
+ *   SCORMA_URL / SCORMA_MAIN_URL — optional overrides
+ *   SKIP_MAIN_WORKTREE=1 — if main is already served
+ *
  * Artifacts: /opt/cursor/artifacts/fps-compare-report.json
  */
 import fs from 'fs';
 import path from 'path';
-import { spawn } from 'child_process';
+import { spawn, execSync } from 'child_process';
 import { setTimeout as sleep } from 'timers/promises';
 import { resolveArtifactsDir } from '../artifactsDir.mjs';
 
@@ -20,8 +22,12 @@ try {
 }
 
 const OUT = resolveArtifactsDir();
-const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/?debug=1';
-const DEV_PORT = Number(new URL(BASE).port || 5173);
+const BRANCH_PORT = 5173;
+const MAIN_PORT = 5174;
+const BRANCH_URL = process.env.SCORMA_URL
+  || `http://127.0.0.1:${BRANCH_PORT}/scorma-crawler/?debug=1`;
+const MAIN_URL = process.env.SCORMA_MAIN_URL
+  || `http://127.0.0.1:${MAIN_PORT}/scorma-crawler/?debug=1`;
 
 const SAVE = {
   version: 3,
@@ -63,18 +69,45 @@ async function portOpen(port) {
   }
 }
 
-async function ensureDev() {
-  if (await portOpen(DEV_PORT)) return null;
-  const child = spawn('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(DEV_PORT)], {
-    cwd: process.cwd(),
+async function ensureVite(port, cwd) {
+  if (await portOpen(port)) return null;
+  const child = spawn('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port)], {
+    cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BROWSER: 'none' },
   });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 90; i++) {
     await sleep(500);
-    if (await portOpen(DEV_PORT)) return child;
+    if (await portOpen(port)) return child;
   }
   child.kill('SIGTERM');
-  throw new Error('vite failed');
+  throw new Error(`vite failed on ${port}`);
+}
+
+function ensureMainWorktree() {
+  const root = process.cwd();
+  if (process.env.SCORMA_MAIN_CWD && fs.existsSync(path.join(process.env.SCORMA_MAIN_CWD, 'package.json'))) {
+    return process.env.SCORMA_MAIN_CWD;
+  }
+  const wt = path.join('/tmp', 'scorma-main-lighting-baseline');
+  execSync('git fetch origin main', { cwd: root, stdio: 'pipe' });
+  if (fs.existsSync(path.join(wt, 'package.json'))) {
+    execSync('git fetch origin main && git reset --hard origin/main', { cwd: wt, stdio: 'pipe' });
+  } else {
+    try { execSync(`git worktree remove -f "${wt}"`, { cwd: root, stdio: 'pipe' }); } catch { /* */ }
+    try { fs.rmSync(wt, { recursive: true, force: true }); } catch { /* */ }
+    execSync(`git worktree add --detach "${wt}" origin/main`, { cwd: root, stdio: 'inherit' });
+  }
+  if (!fs.existsSync(path.join(wt, 'node_modules'))) {
+    const branchNm = path.join(root, 'node_modules');
+    if (fs.existsSync(branchNm)) {
+      try { fs.symlinkSync(branchNm, path.join(wt, 'node_modules'), 'dir'); }
+      catch { execSync('npm ci --ignore-scripts', { cwd: wt, stdio: 'inherit' }); }
+    } else {
+      execSync('npm ci --ignore-scripts', { cwd: wt, stdio: 'inherit' });
+    }
+  }
+  return wt;
 }
 
 async function measure(page, label, settleMs = 2500) {
@@ -91,8 +124,7 @@ async function measure(page, label, settleMs = 2500) {
   const stats = await page.evaluate(async (ms) => {
     const game = window.__scorma?.game;
     const raid = game?.scene?.getScene?.('Raid');
-    const rqMod = await import('/scorma-crawler/src/systems/renderQuality.js');
-    const rq = rqMod.getRenderQuality();
+    const rq = window.__scorma?.getRenderQuality?.();
     const t0 = performance.now();
     let frames = 0;
     let phaserFps = 0;
@@ -121,7 +153,7 @@ async function measure(page, label, settleMs = 2500) {
       zoom: raid?.cameras?.main?.zoom,
       rtW: raid?.darkRT?.width,
       rtH: raid?.darkRT?.height,
-      qualityStep: rq?.qualityStep,
+      qualityStep: rq?.qualityStep ?? null,
       graphics: window.__scorma?.save?.data?.settings?.graphics,
       ua: navigator.userAgent,
     };
@@ -136,16 +168,12 @@ async function measure(page, label, settleMs = 2500) {
   return { label, ...stats };
 }
 
-const child = await ensureDev();
-const browser = await chromium.launch({
-  args: ['--use-gl=swiftshader', '--ignore-gpu-blocklist'],
-});
-const results = [];
-try {
+async function runSuite(browser, url, tag) {
+  const results = [];
   const cases = [
-    { label: '1920-auto', w: 1920, h: 1080, graphics: 'auto' },
-    { label: '1366-auto', w: 1366, h: 768, graphics: 'auto' },
-    { label: '1920-perf', w: 1920, h: 1080, graphics: 'performance' },
+    { label: `${tag}-1920-auto`, w: 1920, h: 1080, graphics: 'auto' },
+    { label: `${tag}-1366-auto`, w: 1366, h: 768, graphics: 'auto' },
+    { label: `${tag}-1920-perf`, w: 1920, h: 1080, graphics: 'performance' },
   ];
   for (const c of cases) {
     const ctx = await browser.newContext({ viewport: { width: c.w, height: c.h }, deviceScaleFactor: 1 });
@@ -153,21 +181,61 @@ try {
     const save = structuredClone(SAVE);
     save.settings.graphics = c.graphics;
     await page.addInitScript((s) => localStorage.setItem('scorma.save.v1', JSON.stringify(s)), save);
-    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await page.goto(url, { waitUntil: 'networkidle' });
     await page.waitForTimeout(700);
+    // Branch only: force graphics mode after boot (main ignores).
+    // Freeze Auto at qualityStep 0 so SwiftShader FPS stepping cannot shrink
+    // the canvas mid-benchmark (keeps Auto cases comparable across runs).
+    if (tag === 'branch') {
+      await page.evaluate((m) => {
+        const sc = window.__scorma;
+        if (sc?.save?.data?.settings) sc.save.data.settings.graphics = m;
+        const rq = sc.getRenderQuality?.();
+        if (rq) {
+          rq.qualityStep = 0;
+          rq.updateAutoFps = () => null;
+          rq.resetAutoHysteresis?.();
+        }
+        sc.refreshRenderQuality?.({ reason: 'settings', force: true, qualityStep: 0 });
+      }, c.graphics);
+      await page.waitForTimeout(400);
+    }
     results.push(await measure(page, c.label));
     await ctx.close();
   }
+  return results;
+}
+
+const repoRoot = process.cwd();
+let mainChild = null;
+let branchChild = null;
+const mainWt = ensureMainWorktree();
+if (!mainWt || path.resolve(mainWt) === path.resolve(repoRoot)) {
+  throw new Error('main worktree must be a separate checkout');
+}
+const browser = await chromium.launch({
+  args: ['--use-gl=swiftshader', '--ignore-gpu-blocklist'],
+});
+let mainResults = [];
+let branchResults = [];
+try {
+  mainChild = await ensureVite(MAIN_PORT, mainWt);
+  branchChild = await ensureVite(BRANCH_PORT, repoRoot);
+  mainResults = await runSuite(browser, MAIN_URL, 'main');
+  branchResults = await runSuite(browser, BRANCH_URL, 'branch');
 } finally {
   await browser.close();
-  if (child) child.kill('SIGTERM');
+  if (branchChild) branchChild.kill('SIGTERM');
+  if (mainChild) mainChild.kill('SIGTERM');
 }
 
 const env = {
   note: 'Headless Chromium + SwiftShader on Cloud Agent Linux VM — not a school Windows laptop GPU.',
-  compareHint: 'main (v3.4.2) always used 960×540 backing. This branch Auto uses native CSS×DPR backing (capped 1080p); darkness mask matches the live canvas on a zoom=1 overlay camera. Auto FPS steps shrink both when Phaser FPS stays low. Headless SwiftShader is not representative of school-laptop GPUs — expect far higher FPS on real hardware; use these numbers only relatively.',
+  compareHint: 'main always uses 960×540 backing. This branch Auto uses native CSS×DPR backing (capped 1080p) with a fixed 960×540 darkness mask scaled under camera zoom; Performance matches main at 960×540. Numbers are relative only.',
+  mainRef: 'origin/main',
+  branchRef: execSync('git rev-parse --short HEAD', { cwd: repoRoot }).toString().trim(),
 };
-const report = { env, results };
+const report = { env, main: mainResults, branch: branchResults };
 fs.writeFileSync(path.join(OUT, 'fps-compare-report.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
 console.log('fps-compare: ok');

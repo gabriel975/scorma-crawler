@@ -1,7 +1,12 @@
 // @ts-check
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE, WORLD_ART_SCALE } from '../../config.js';
-import { layoutScreenSpaceOverlay } from '../../systems/renderQuality.js';
+import { GAME_WIDTH, RENDER_SCALE, WORLD_ART_SCALE } from '../../config.js';
+import {
+  layoutScreenSpaceFog,
+  LIGHT_MASK_SCALE,
+  LIGHT_MASK_WIDTH,
+  LIGHT_MASK_HEIGHT,
+} from '../../systems/renderQuality.js';
 import {
   DEPTH_FOG_TINT,
   DEPTH_AMBIENT_PARTICLES,
@@ -35,19 +40,24 @@ export class RaidAtmosphere {
     this.pool = [];
 
     const tint = hazeColor(biome);
-    // Screen-space tint on the zoom=1 overlay camera (same as darkRT).
+    // Match darkRT: fixed LIGHT_MASK size + inverse scale under live cam zoom.
     const rs = scene._renderScale
       || (scene.scale?.width ? scene.scale.width / GAME_WIDTH : RENDER_SCALE);
-    const w = scene.scale?.width || (GAME_WIDTH * rs);
-    const h = scene.scale?.height || (GAME_HEIGHT * rs);
-    this.haze = scene.add.rectangle(w / 2, h / 2, w, h, tint.color, tint.alpha)
+    this.haze = scene.add.rectangle(
+      LIGHT_MASK_WIDTH / 2,
+      LIGHT_MASK_HEIGHT / 2,
+      LIGHT_MASK_WIDTH,
+      LIGHT_MASK_HEIGHT,
+      tint.color,
+      tint.alpha,
+    )
       .setOrigin(0.5, 0.5)
-      .setScale(1)
+      .setScale(1 / LIGHT_MASK_SCALE)
       .setScrollFactor(0)
       .setDepth(DEPTH_FOG_TINT);
-    // scene.atmosphere is assigned after construct — bind haze for overlay layout now.
+    // scene.atmosphere is assigned after construct — bind haze for fog layout now.
     scene.atmosphere = this;
-    layoutScreenSpaceOverlay(scene, rs);
+    layoutScreenSpaceFog(scene, rs);
 
     const style = particleStyle(biome);
     this.style = style;

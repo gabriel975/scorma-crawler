@@ -1,16 +1,29 @@
 /**
- * Visual regression: raid darkness mask must stay centered on the player
- * across backing sizes (Performance 960, Auto 1366, Auto 1920), after resize,
- * graphics mode switches, and re-entry.
+ * Visual regression: raid lighting + camera alignment vs origin/main.
  *
- * Env: SCORMA_URL (default http://127.0.0.1:5173/scorma-crawler/?debug=1)
+ * Spins a worktree of origin/main and this branch under identical Training
+ * Ground state (same map, spawn, aim, settled camera). Compares full-frame
+ * screenshots so a broken overlay/mask approach fails hard.
+ *
+ * Cases: 1920 Auto, 1366 Auto, intermediate Auto (~1440), Performance,
+ * after Perf→Auto, and after leave/re-enter.
+ *
+ * Env:
+ *   SCORMA_URL          branch (default http://127.0.0.1:5173/scorma-crawler/?debug=1)
+ *   SCORMA_MAIN_URL     main   (default http://127.0.0.1:5174/scorma-crawler/?debug=1)
+ *   SKIP_MAIN_WORKTREE=1  if main is already served at SCORMA_MAIN_URL
+ *
  * Artifacts: /opt/cursor/artifacts/lighting-align-*.png + report JSON
  */
 import fs from 'fs';
 import path from 'path';
-import { spawn } from 'child_process';
+import { spawn, execSync } from 'child_process';
 import { setTimeout as sleep } from 'timers/promises';
+import { createRequire } from 'module';
 import { resolveArtifactsDir } from '../artifactsDir.mjs';
+
+const require = createRequire(import.meta.url);
+const zlib = require('zlib');
 
 let chromium;
 try {
@@ -21,8 +34,12 @@ try {
 }
 
 const OUT = resolveArtifactsDir();
-const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/?debug=1';
-const DEV_PORT = Number(new URL(BASE).port || 5173);
+const BRANCH_PORT = 5173;
+const MAIN_PORT = 5174;
+const BRANCH_URL = process.env.SCORMA_URL
+  || `http://127.0.0.1:${BRANCH_PORT}/scorma-crawler/?debug=1`;
+const MAIN_URL = process.env.SCORMA_MAIN_URL
+  || `http://127.0.0.1:${MAIN_PORT}/scorma-crawler/?debug=1`;
 
 const SAVE = {
   version: 3,
@@ -55,6 +72,15 @@ const SAVE = {
   meta: {},
 };
 
+/** Max allowed player screen-position delta vs main (viewport pixels). */
+const PLAYER_POS_TOL_PX = 18;
+/** Max allowed lit-region midpoint delta vs main (viewport pixels). */
+const LIT_MID_TOL_PX = 36;
+/** Max mean abs luminance delta in rings around the player (0–255). */
+const RING_LUM_TOL = 22;
+/** Max fraction of ring samples that disagree lit/dark classification. */
+const RING_CLASS_TOL = 0.18;
+
 async function portOpen(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/scorma-crawler/`, { method: 'HEAD' });
@@ -64,26 +90,60 @@ async function portOpen(port) {
   }
 }
 
-async function ensureDev() {
-  if (await portOpen(DEV_PORT)) return null;
-  console.log('starting vite…');
-  const child = spawn('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(DEV_PORT)], {
-    cwd: process.cwd(),
+async function ensureVite(port, cwd) {
+  if (await portOpen(port)) return null;
+  console.log(`starting vite on ${port} (${cwd})…`);
+  const child = spawn('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port)], {
+    cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BROWSER: 'none' },
   });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 90; i++) {
     await sleep(500);
-    if (await portOpen(DEV_PORT)) {
-      console.log('vite ready');
+    if (await portOpen(port)) {
+      console.log(`vite ready :${port}`);
       return child;
     }
   }
   child.kill('SIGTERM');
-  throw new Error('vite failed to start');
+  throw new Error(`vite failed to start on ${port}`);
+}
+
+function ensureMainWorktree() {
+  const root = process.cwd();
+  if (process.env.SCORMA_MAIN_CWD && fs.existsSync(path.join(process.env.SCORMA_MAIN_CWD, 'package.json'))) {
+    return process.env.SCORMA_MAIN_CWD;
+  }
+  const wt = path.join('/tmp', 'scorma-main-lighting-baseline');
+  execSync('git fetch origin main', { cwd: root, stdio: 'pipe' });
+  if (fs.existsSync(path.join(wt, 'package.json'))) {
+    execSync('git fetch origin main && git reset --hard origin/main', { cwd: wt, stdio: 'pipe' });
+  } else {
+    try {
+      execSync(`git worktree remove -f "${wt}"`, { cwd: root, stdio: 'pipe' });
+    } catch { /* not registered */ }
+    try { fs.rmSync(wt, { recursive: true, force: true }); } catch { /* ignore */ }
+    execSync(`git worktree add --detach "${wt}" origin/main`, { cwd: root, stdio: 'inherit' });
+  }
+  // Reuse the branch install when possible (same lockfile major).
+  const nm = path.join(wt, 'node_modules');
+  if (!fs.existsSync(nm)) {
+    const branchNm = path.join(root, 'node_modules');
+    if (fs.existsSync(branchNm)) {
+      try {
+        fs.symlinkSync(branchNm, nm, 'dir');
+      } catch {
+        execSync('npm ci --ignore-scripts', { cwd: wt, stdio: 'inherit' });
+      }
+    } else {
+      execSync('npm ci --ignore-scripts', { cwd: wt, stdio: 'inherit' });
+    }
+  }
+  return wt;
 }
 
 async function waitRaid(page) {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     await page.waitForTimeout(250);
     const ok = await page.evaluate(() => {
       const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
@@ -94,21 +154,71 @@ async function waitRaid(page) {
   return false;
 }
 
-async function enterRaid(page) {
+/** Shared settle: aim up, hard-center camera, wait for mask paint. */
+async function settleRaid(page) {
+  await page.evaluate(() => {
+    const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+    if (!raid?.me) return;
+    raid.me.aim = -Math.PI / 2;
+    // Pin spawn so main/branch share the same world point (training map is fixed).
+    const TILE = 16;
+    const midX = 18;
+    const midY = 14;
+    const ox = -1 * 4;
+    const oy = 1 * 6;
+    const x = (midX + ox) * TILE + 8 - 7;
+    const y = (midY + oy) * TILE + 8 - 7;
+    raid.me.x = x;
+    raid.me.y = y;
+    if (raid.me.sprite) {
+      raid.me.sprite.x = x;
+      raid.me.sprite.y = y;
+    }
+    raid.cameras?.main?.stopFollow?.();
+    raid.cameras?.main?.centerOn?.(x, y);
+    // Force a vision refresh so cone matches the pinned pose.
+    raid.updateVisibility?.();
+  });
+  await page.waitForTimeout(700);
+  // Second center after preRender settle.
+  await page.evaluate(() => {
+    const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+    if (!raid?.me) return;
+    raid.me.aim = -Math.PI / 2;
+    raid.cameras?.main?.centerOn?.(raid.me.x, raid.me.y);
+    raid.updateVisibility?.();
+  });
+  await page.waitForTimeout(400);
+}
+
+/** Freeze Auto quality so SwiftShader FPS stepping cannot shrink the canvas mid-test. */
+async function freezeRenderQuality(page, mode) {
+  await page.evaluate((m) => {
+    const sc = window.__scorma;
+    if (sc?.save?.data?.settings) sc.save.data.settings.graphics = m;
+    const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
+    raw.settings = { ...(raw.settings || {}), graphics: m };
+    localStorage.setItem('scorma.save.v1', JSON.stringify(raw));
+    const rq = sc.getRenderQuality?.();
+    if (rq) {
+      rq.qualityStep = 0;
+      rq.updateAutoFps = () => null;
+      rq.resetAutoHysteresis?.();
+    }
+    sc.refreshRenderQuality?.({ reason: 'settings', force: true, qualityStep: 0 });
+  }, mode);
+  await page.waitForTimeout(400);
+}
+
+async function enterRaid(page, graphics = 'auto') {
+  await freezeRenderQuality(page, graphics);
   await page.evaluate(() => {
     const app = window.__scorma?.app;
     if (app?.soloRaid) app.soloRaid('training', { trainingMonsters: false, freeKit: true });
   });
   if (!(await waitRaid(page))) throw new Error('raid did not start');
-  // Aim up + snap camera so follow-lerp settle doesn't skew lighting samples.
-  await page.evaluate(() => {
-    const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
-    if (raid?.me) {
-      raid.me.aim = -Math.PI / 2;
-      raid.cameras?.main?.centerOn?.(raid.me.x, raid.me.y);
-    }
-  });
-  await page.waitForTimeout(500);
+  await freezeRenderQuality(page, graphics);
+  await settleRaid(page);
 }
 
 async function leaveRaid(page) {
@@ -122,19 +232,11 @@ async function leaveRaid(page) {
 }
 
 async function setGraphics(page, mode) {
-  await page.evaluate((m) => {
-    const sc = window.__scorma;
-    if (sc?.save?.data?.settings) sc.save.data.settings.graphics = m;
-    const raw = JSON.parse(localStorage.getItem('scorma.save.v1') || '{}');
-    raw.settings = { ...(raw.settings || {}), graphics: m };
-    localStorage.setItem('scorma.save.v1', JSON.stringify(raw));
-    // Must use the bundled singleton (dynamic import would be a separate module).
-    sc.refreshRenderQuality?.({ reason: 'settings', force: true });
-  }, mode);
-  await page.waitForTimeout(600);
+  await freezeRenderQuality(page, mode);
+  await settleRaid(page);
 }
 
-async function sampleLighting(page) {
+async function sampleState(page) {
   return page.evaluate(() => {
     const sc = window.__scorma;
     const game = sc?.game;
@@ -145,26 +247,24 @@ async function sampleLighting(page) {
     if (!raid || !cam || !me || !rt) return { ok: false };
 
     const zoom = cam.zoom || 1;
-    const maskZoom = raid._lightMaskScale || 2;
-    const wvx = cam.worldView?.x ?? 0;
-    const wvy = cam.worldView?.y ?? 0;
-    const mx = (me.x - wvx) * maskZoom;
-    const my = (me.y - wvy) * maskZoom;
-    const maskCx = (rt.width || 960) / 2;
-    const maskCy = (rt.height || 540) / 2;
-    const maskErrX = mx - maskCx;
-    const maskErrY = my - maskCy;
-
+    const sx = (me.x - cam.worldView.x) * zoom;
+    const sy = (me.y - cam.worldView.y) * zoom;
+    // Map Phaser canvas pixels → CSS / screenshot pixels (Scale.FIT).
     const canvas = game.canvas;
     const cssW = canvas.clientWidth || canvas.width;
     const cssH = canvas.clientHeight || canvas.height;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = cssW / (game.scale?.width || canvas.width);
+    const scaleY = cssH / (game.scale?.height || canvas.height);
+    const playerScreenX = rect.left + sx * scaleX;
+    const playerScreenY = rect.top + sy * scaleY;
     const rq = sc.getRenderQuality?.();
     return {
       ok: true,
       canvasW: game.scale?.width,
       canvasH: game.scale?.height,
       zoom,
-      maskZoom,
+      maskZoom: raid._lightMaskScale || 2,
       rtW: rt.width,
       rtH: rt.height,
       rtScaleX: rt.scaleX,
@@ -172,24 +272,26 @@ async function sampleLighting(page) {
       rtY: rt.y,
       camW: cam.width,
       camH: cam.height,
-      maskErrX,
-      maskErrY,
-      // World-space error (mask pixels / maskZoom) — ~1 tile of follow/floor bias is OK.
-      worldErrX: maskErrX / maskZoom,
-      worldErrY: maskErrY / maskZoom,
-      qualityStep: rq?.qualityStep,
-      graphics: sc?.save?.data?.settings?.graphics,
+      worldX: me.x,
+      worldY: me.y,
+      aim: me.aim,
+      playerCanvasX: sx,
+      playerCanvasY: sy,
+      playerScreenX,
+      playerScreenY,
+      canvasLeft: rect.left,
+      canvasTop: rect.top,
       cssW,
       cssH,
+      qualityStep: rq?.qualityStep ?? null,
+      graphics: sc?.save?.data?.settings?.graphics,
+      overlayCam: !!raid._overlayCam,
     };
   });
 }
 
-/** Read PNG and compare upper/lower luminance around frame center. */
-async function analyzeShot(pngPath) {
+function readPng(pngPath) {
   const data = fs.readFileSync(pngPath);
-  // Minimal PNG reader (RGBA/RGB, non-interlaced)
-  const zlib = await import('zlib');
   let i = 8;
   let w = 0;
   let h = 0;
@@ -244,67 +346,171 @@ async function analyzeShot(pngPath) {
     rows.push(row);
     prev = row;
   }
-  const cx0 = Math.floor(w * 0.35);
-  const cx1 = Math.floor(w * 0.65);
-  const cy0 = Math.floor(h * 0.2);
-  const cy1 = Math.floor(h * 0.8);
-  const mid = Math.floor((cy0 + cy1) / 2);
-  const mean = (y0, y1) => {
+  return { w, h, bpp, rows };
+}
+
+function lumAt(img, x, y) {
+  const xx = Math.max(0, Math.min(img.w - 1, x | 0));
+  const yy = Math.max(0, Math.min(img.h - 1, y | 0));
+  const o = xx * img.bpp;
+  const row = img.rows[yy];
+  return (row[o] + row[o + 1] + row[o + 2]) / 3;
+}
+
+function analyzeAroundPlayer(img, playerX, playerY) {
+  const { w, h } = img;
+  const px = Math.round(playerX);
+  const py = Math.round(playerY);
+  // Center-column lit span (ignore HUD bands).
+  const y0 = Math.floor(h * 0.08);
+  const y1 = Math.floor(h * 0.88);
+  const col = Math.max(0, Math.min(w - 1, px));
+  const litYs = [];
+  for (let y = y0; y < y1; y++) {
+    if (lumAt(img, col, y) > 32) litYs.push(y);
+  }
+  const litMid = litYs.length ? (litYs[0] + litYs[litYs.length - 1]) / 2 : h / 2;
+
+  // Cardinal samples relative to player (viewport space).
+  const radii = [40, 80, 120, 160];
+  const dirs = [
+    ['up', 0, -1],
+    ['down', 0, 1],
+    ['left', -1, 0],
+    ['right', 1, 0],
+  ];
+  const rings = {};
+  for (const [name, dx, dy] of dirs) {
+    rings[name] = radii.map((r) => lumAt(img, px + dx * r, py + dy * r));
+  }
+
+  // Local mean above / below / left / right of player.
+  const band = (x0, x1, yA, yB) => {
     let s = 0;
     let n = 0;
-    for (let y = y0; y < y1; y++) {
-      const row = rows[y];
-      for (let x = cx0; x < cx1; x++) {
-        const o = x * bpp;
-        s += (row[o] + row[o + 1] + row[o + 2]) / 3;
+    for (let y = yA; y < yB; y++) {
+      for (let x = x0; x < x1; x++) {
+        s += lumAt(img, x, y);
         n += 1;
       }
     }
-    return s / n;
+    return n ? s / n : 0;
   };
-  const upper = mean(cy0, mid);
-  const lower = mean(mid, cy1);
-  // Center-column lit mid
-  const lums = [];
-  for (let y = 0; y < h; y++) {
-    const row = rows[y];
-    const o = Math.floor(w / 2) * bpp;
-    lums.push((row[o] + row[o + 1] + row[o + 2]) / 3);
-  }
-  const lit = lums.map((v, yi) => (v > 30 ? yi : -1)).filter((yi) => yi >= 0);
-  const litMid = lit.length ? (lit[0] + lit[lit.length - 1]) / 2 : h / 2;
+  const bx = 90;
+  const by = 70;
+  const above = band(px - bx, px + bx, py - by * 2, py - 10);
+  const below = band(px - bx, px + bx, py + 10, py + by * 2);
+  const left = band(px - bx * 2, px - 10, py - by, py + by);
+  const right = band(px + 10, px + bx * 2, py - by, py + by);
+
   return {
-    w, h, upper, lower, ratio: lower / Math.max(upper, 1),
-    litMid, frameMid: h / 2, litOffset: litMid - h / 2,
+    w, h, px, py,
+    litMid,
+    litOffset: litMid - py,
+    frameMid: h / 2,
+    above, below, left, right,
+    rings,
+    verticalBias: below - above,
+    horizontalBias: right - left,
   };
 }
 
-function assertAlign(label, sample, shot) {
+function compareToMain(label, mainSample, branchSample, mainShot, branchShot) {
   const errs = [];
-  if (!sample?.ok) errs.push(`${label}: sample failed`);
-  // Camera follow lerp + worldView floor: allow ~1.5 tiles in world space.
-  if (Math.abs(sample.worldErrX) > 24) errs.push(`${label}: worldErrX=${sample.worldErrX.toFixed(1)}`);
-  if (Math.abs(sample.worldErrY) > 24) errs.push(`${label}: worldErrY=${sample.worldErrY.toFixed(1)}`);
-  // Overlay cam zoom=1: mask is 1:1 with the Phaser canvas.
-  if (Math.abs(sample.rtW - sample.canvasW) > 2 || Math.abs(sample.rtH - sample.canvasH) > 2) {
-    errs.push(`${label}: mask ${sample.rtW}x${sample.rtH} vs canvas ${sample.canvasW}x${sample.canvasH}`);
+  if (!mainSample?.ok) errs.push(`${label}: main sample failed`);
+  if (!branchSample?.ok) errs.push(`${label}: branch sample failed`);
+  if (errs.length) return errs;
+
+  const dx = branchSample.playerScreenX - mainSample.playerScreenX;
+  const dy = branchSample.playerScreenY - mainSample.playerScreenY;
+  if (Math.hypot(dx, dy) > PLAYER_POS_TOL_PX) {
+    errs.push(`${label}: player screen delta (${dx.toFixed(1)},${dy.toFixed(1)}) > ${PLAYER_POS_TOL_PX}px`);
   }
-  if (Math.abs(sample.rtScaleX - 1) > 0.05) {
-    errs.push(`${label}: rtScaleX=${sample.rtScaleX} want 1`);
+
+  // Mask must stay at main's 960×540 (or Performance canvas == mask when zoom=2).
+  if (branchSample.rtW !== 960 || branchSample.rtH !== 540) {
+    errs.push(`${label}: branch mask ${branchSample.rtW}x${branchSample.rtH} want 960x540`);
   }
-  // Only judge litOffset when the game canvas fills the screenshot (no letterbox).
-  const fillsFrame = Math.abs((sample.cssW || 0) - shot.w) < 8
-    && Math.abs((sample.canvasW || 0) - shot.w) < 8;
-  if (fillsFrame && shot.litOffset > shot.h * 0.18) {
-    errs.push(`${label}: litOffset=${shot.litOffset.toFixed(0)} downward (frame ${shot.h})`);
+  if (branchSample.overlayCam) {
+    errs.push(`${label}: overlay camera still present`);
   }
-  if (fillsFrame && shot.upper < 8 && shot.lower > 25) {
-    errs.push(`${label}: upper too dark (${shot.upper.toFixed(1)}) vs lower ${shot.lower.toFixed(1)}`);
+  if (Math.abs((branchSample.maskZoom || 0) - 2) > 0.01) {
+    errs.push(`${label}: maskZoom=${branchSample.maskZoom} want 2`);
   }
+
+  const litDelta = Math.abs(branchShot.litMid - mainShot.litMid);
+  if (litDelta > LIT_MID_TOL_PX) {
+    errs.push(`${label}: litMid delta ${litDelta.toFixed(0)} (branch ${branchShot.litMid.toFixed(0)} vs main ${mainShot.litMid.toFixed(0)})`);
+  }
+
+  // Cardinal ring classification: lit if lum>28.
+  let disagree = 0;
+  let total = 0;
+  let absSum = 0;
+  for (const dir of ['up', 'down', 'left', 'right']) {
+    const a = mainShot.rings[dir];
+    const b = branchShot.rings[dir];
+    for (let i = 0; i < a.length; i++) {
+      total += 1;
+      absSum += Math.abs(a[i] - b[i]);
+      const mainLit = a[i] > 28;
+      const branchLit = b[i] > 28;
+      if (mainLit !== branchLit) disagree += 1;
+    }
+  }
+  const meanAbs = absSum / Math.max(1, total);
+  const classFrac = disagree / Math.max(1, total);
+  if (meanAbs > RING_LUM_TOL) {
+    errs.push(`${label}: ring meanAbsLum=${meanAbs.toFixed(1)} > ${RING_LUM_TOL}`);
+  }
+  if (classFrac > RING_CLASS_TOL) {
+    errs.push(`${label}: ring lit/dark disagree ${(classFrac * 100).toFixed(0)}% > ${RING_CLASS_TOL * 100}%`);
+  }
+
+  // Main illuminates above the player; a dark band directly above with a floating
+  // lit patch farther up is the classic broken-mask signature.
+  if (mainShot.above > 25 && branchShot.above < 12 && branchShot.below > 20) {
+    errs.push(`${label}: above-player dark while main is lit (above ${branchShot.above.toFixed(1)} vs main ${mainShot.above.toFixed(1)})`);
+  }
+  if (mainShot.left > 25 && branchShot.left < 12 && branchShot.right > 20) {
+    errs.push(`${label}: left-of-player dark while main is lit (left ${branchShot.left.toFixed(1)} vs main ${mainShot.left.toFixed(1)})`);
+  }
+
   return errs;
 }
 
-const child = await ensureDev();
+async function captureCase(browser, url, c, tag) {
+  const ctx = await browser.newContext({
+    viewport: { width: c.w, height: c.h },
+    deviceScaleFactor: c.dpr || 1,
+  });
+  const page = await ctx.newPage();
+  const save = structuredClone(SAVE);
+  save.settings.graphics = c.graphics;
+  await page.addInitScript((s) => {
+    localStorage.setItem('scorma.save.v1', JSON.stringify(s));
+  }, save);
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  await enterRaid(page, c.graphics);
+  const sample = await sampleState(page);
+  const shotPath = path.join(OUT, `lighting-align-${tag}-${c.label}.png`);
+  await page.screenshot({ path: shotPath, fullPage: false });
+  const img = readPng(shotPath);
+  const shot = analyzeAroundPlayer(img, sample.playerScreenX, sample.playerScreenY);
+  const result = { sample, shot, shotPath, page, ctx };
+  return result;
+}
+
+async function closeCapture(cap) {
+  try { await cap.ctx.close(); } catch { /* ignore */ }
+}
+
+// --- run ---
+const repoRoot = process.cwd();
+let mainWt = null;
+let mainChild = null;
+let branchChild = null;
 const browser = await chromium.launch({
   args: ['--use-gl=swiftshader', '--ignore-gpu-blocklist'],
 });
@@ -312,111 +518,89 @@ const report = [];
 const allErrs = [];
 
 try {
+  mainWt = ensureMainWorktree();
+  if (!mainWt || path.resolve(mainWt) === path.resolve(repoRoot)) {
+    throw new Error('main worktree must be a separate checkout — refusing to compare branch to itself');
+  }
+  // Verify the main server will not serve this branch's sharp-render code.
+  if (fs.existsSync(path.join(mainWt, 'src/systems/renderQuality.js'))) {
+    throw new Error(`main worktree unexpectedly has renderQuality.js at ${mainWt}`);
+  }
+  mainChild = await ensureVite(MAIN_PORT, mainWt);
+  branchChild = await ensureVite(BRANCH_PORT, repoRoot);
+
   const cases = [
     { label: '1920-auto', w: 1920, h: 1080, dpr: 1, graphics: 'auto' },
     { label: '1366-auto', w: 1366, h: 768, dpr: 1, graphics: 'auto' },
+    { label: '1440-auto', w: 1440, h: 810, dpr: 1, graphics: 'auto' },
     { label: '1920-perf', w: 1920, h: 1080, dpr: 1, graphics: 'performance' },
   ];
 
   for (const c of cases) {
-    const ctx = await browser.newContext({
-      viewport: { width: c.w, height: c.h },
-      deviceScaleFactor: c.dpr,
+    const mainCap = await captureCase(browser, MAIN_URL, c, 'main');
+    const branchCap = await captureCase(browser, BRANCH_URL, c, 'branch');
+    const errs = compareToMain(c.label, mainCap.sample, branchCap.sample, mainCap.shot, branchCap.shot);
+    allErrs.push(...errs);
+    report.push({
+      label: c.label,
+      errs,
+      main: { sample: mainCap.sample, shot: mainCap.shot, shotPath: mainCap.shotPath },
+      branch: { sample: branchCap.sample, shot: branchCap.shot, shotPath: branchCap.shotPath },
     });
+    console.log(c.label, errs.length ? `FAIL ${errs.join('; ')}` : 'ok',
+      `playerΔ=(${(branchCap.sample.playerScreenX - mainCap.sample.playerScreenX).toFixed(1)},${(branchCap.sample.playerScreenY - mainCap.sample.playerScreenY).toFixed(1)})`,
+      `litMidΔ=${(branchCap.shot.litMid - mainCap.shot.litMid).toFixed(0)}`);
+    await closeCapture(mainCap);
+    await closeCapture(branchCap);
+  }
+
+  // Mode switch + re-enter on branch, still compared to a fresh main Auto baseline.
+  {
+    const c = { label: '1920-after-mode-switch', w: 1920, h: 1080, dpr: 1, graphics: 'auto' };
+    const mainCap = await captureCase(browser, MAIN_URL, c, 'main');
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     const save = structuredClone(SAVE);
-    save.settings.graphics = c.graphics;
-    await page.addInitScript((s) => {
-      localStorage.setItem('scorma.save.v1', JSON.stringify(s));
-    }, save);
-    await page.goto(BASE, { waitUntil: 'networkidle' });
+    save.settings.graphics = 'auto';
+    await page.addInitScript((s) => localStorage.setItem('scorma.save.v1', JSON.stringify(s)), save);
+    await page.goto(BRANCH_URL, { waitUntil: 'networkidle' });
     await page.waitForTimeout(800);
-    await enterRaid(page);
-
-    const sample = await sampleLighting(page);
-    const shotPath = path.join(OUT, `lighting-align-${c.label}.png`);
-    await page.screenshot({ path: shotPath });
-    const shot = await analyzeShot(shotPath);
-    const errs = assertAlign(c.label, sample, shot);
-    allErrs.push(...errs);
-    report.push({ ...c, sample, shot, errs, shotPath });
-
-    if (c.label === '1920-auto') {
-      // Resize down then up, then force Auto sharp (clears any FPS step from the shrink).
-      await page.setViewportSize({ width: 1280, height: 720 });
-      await page.waitForTimeout(500);
-      await page.setViewportSize({ width: 1920, height: 1080 });
-      await page.waitForTimeout(400);
-      await setGraphics(page, 'auto');
-      await page.evaluate(() => {
-        const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
-        if (raid?.me) {
-          raid.me.aim = -Math.PI / 2;
-          raid.cameras?.main?.centerOn?.(raid.me.x, raid.me.y);
-        }
-      });
-      await page.waitForTimeout(500);
-      const sampleR = await sampleLighting(page);
-      const shotRPath = path.join(OUT, 'lighting-align-1920-after-resize.png');
-      await page.screenshot({ path: shotRPath });
-      const shotR = await analyzeShot(shotRPath);
-      const eR = assertAlign('1920-after-resize', sampleR, shotR);
-      allErrs.push(...eR);
-      report.push({ label: '1920-after-resize', sample: sampleR, shot: shotR, errs: eR, shotPath: shotRPath });
-
-      // Performance then back to Auto — canvas must return to sharp width
-      await setGraphics(page, 'performance');
-      const sampleP = await sampleLighting(page);
-      if (sampleP.canvasW !== 960) {
-        allErrs.push(`perf switch: canvasW=${sampleP.canvasW} want 960`);
-      }
-      await setGraphics(page, 'auto');
-      await page.evaluate(() => {
-        const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
-        if (raid?.me) {
-          raid.me.aim = -Math.PI / 2;
-          raid.cameras?.main?.centerOn?.(raid.me.x, raid.me.y);
-        }
-      });
-      await page.waitForTimeout(400);
-      const sampleA = await sampleLighting(page);
-      if (sampleA.canvasW < 1800) {
-        allErrs.push(`auto restore: canvasW=${sampleA.canvasW} want ~1920`);
-      }
-      if (sampleA.qualityStep !== 0) {
-        allErrs.push(`auto restore: qualityStep=${sampleA.qualityStep} want 0`);
-      }
-      const shotAPath = path.join(OUT, 'lighting-align-1920-after-auto-restore.png');
-      await page.screenshot({ path: shotAPath });
-      const shotA = await analyzeShot(shotAPath);
-      const eA = assertAlign('1920-after-auto-restore', sampleA, shotA);
-      allErrs.push(...eA);
-      report.push({
-        label: '1920-perf-then-auto',
-        samplePerf: sampleP,
-        sampleAuto: sampleA,
-        shot: shotA,
-        errs: eA,
-        shotPath: shotAPath,
-      });
-
-      // Leave + re-enter
-      await leaveRaid(page);
-      await enterRaid(page);
-      const sampleE = await sampleLighting(page);
-      const shotEPath = path.join(OUT, 'lighting-align-1920-reenter.png');
-      await page.screenshot({ path: shotEPath });
-      const shotE = await analyzeShot(shotEPath);
-      const eE = assertAlign('1920-reenter', sampleE, shotE);
-      allErrs.push(...eE);
-      report.push({ label: '1920-reenter', sample: sampleE, shot: shotE, errs: eE, shotPath: shotEPath });
+    await enterRaid(page, 'auto');
+    await setGraphics(page, 'performance');
+    await setGraphics(page, 'auto');
+    const sample = await sampleState(page);
+    if ((sample.canvasW || 0) < 1800) {
+      allErrs.push(`mode-switch: canvasW=${sample.canvasW} want ~1920 after Auto restore`);
     }
+    if (sample.qualityStep != null && sample.qualityStep !== 0) {
+      allErrs.push(`mode-switch: qualityStep=${sample.qualityStep} want 0`);
+    }
+    const shotPath = path.join(OUT, 'lighting-align-branch-1920-after-mode-switch.png');
+    await page.screenshot({ path: shotPath });
+    const shot = analyzeAroundPlayer(readPng(shotPath), sample.playerScreenX, sample.playerScreenY);
+    const errs = compareToMain('1920-after-mode-switch', mainCap.sample, sample, mainCap.shot, shot);
+    allErrs.push(...errs);
+    report.push({ label: '1920-after-mode-switch', errs, main: { sample: mainCap.sample, shot: mainCap.shot, shotPath: mainCap.shotPath }, branch: { sample, shot, shotPath } });
+    console.log('1920-after-mode-switch', errs.length ? `FAIL ${errs.join('; ')}` : 'ok');
+
+    await leaveRaid(page);
+    await enterRaid(page);
+    const sampleR = await sampleState(page);
+    const shotRPath = path.join(OUT, 'lighting-align-branch-1920-reenter.png');
+    await page.screenshot({ path: shotRPath });
+    const shotR = analyzeAroundPlayer(readPng(shotRPath), sampleR.playerScreenX, sampleR.playerScreenY);
+    const eR = compareToMain('1920-reenter', mainCap.sample, sampleR, mainCap.shot, shotR);
+    allErrs.push(...eR);
+    report.push({ label: '1920-reenter', errs: eR, branch: { sample: sampleR, shot: shotR, shotPath: shotRPath } });
+    console.log('1920-reenter', eR.length ? `FAIL ${eR.join('; ')}` : 'ok');
 
     await ctx.close();
+    await closeCapture(mainCap);
   }
 } finally {
   await browser.close();
-  if (child) child.kill('SIGTERM');
+  if (branchChild) branchChild.kill('SIGTERM');
+  if (mainChild) mainChild.kill('SIGTERM');
 }
 
 const reportPath = path.join(OUT, 'lighting-align-report.json');
