@@ -56,6 +56,7 @@ import {
   applyMendingHotToTarget, MENDING_PULSE_RADIUS,
 } from '../../systems/armorHooks.js';
 import { applyArchonArenaSnap, createArchonArenaState } from './RaidBossArena.js';
+import { music } from '../../systems/music.js';
 
 /** Extracted from RaidScene — methods keep `this` as the Phaser scene. */
 export const RaidNetSync = {
@@ -333,6 +334,7 @@ export const RaidNetSync = {
       case 'bossPhase': {
         const b = (m.id && this.enemies.get(m.id)) || this.boss;
         if (b) b.bossPhase = m.phase;
+        music.setBossPhase(m.phase || 1);
         if (m.arena || m.conduits || m.safeRingRadius != null) {
           const { applyArchonArenaSnap, createArchonArenaState } = this._archonSnapApi
             || {};

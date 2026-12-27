@@ -12,6 +12,7 @@ import { Effects } from '../systems/effects.js';
 import { Rng, hashString } from '../systems/rng.js';
 import { save } from '../systems/save.js';
 import { sfx } from '../systems/sfx.js';
+import { music } from '../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../systems/inventory.js';
 import { computeStats } from '../systems/stats.js';
 import { ITEMS, gunStats } from '../data/items.js';
@@ -228,6 +229,10 @@ export default class RaidScene extends Phaser.Scene {
     if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
+    if (!this.training && save.data.settings?.sound) {
+      music.setEnabled(true);
+      music.startBiome(this.biome.id);
+    }
   }
 
   /** Destroy tile anim / atmosphere / glow / juice so raids never leak timers or particles. */
@@ -458,6 +463,13 @@ export default class RaidScene extends Phaser.Scene {
       if (!hasStandingMate) this.onLocalDeath('squad wiped');
     }
     this.handleInteraction(dt, input);
+    if (!this.training) {
+      const extracting = (this.extractPoints || []).some((e) => e.active);
+      if (extracting !== this._wasExtracting) {
+        this._wasExtracting = extracting;
+        music.setExtracting(extracting);
+      }
+    }
     this.updateEntities(dt);
     if (this.isAuthority) this.authorityTick(dt);
     this.updateZones(dt);

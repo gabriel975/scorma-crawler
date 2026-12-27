@@ -14,6 +14,7 @@ import { Rng, hashString } from '../../systems/rng.js';
 import { save } from '../../systems/save.js';
 import { recordRaidQuestEvents } from '../../systems/questTracker.js';
 import { sfx } from '../../systems/sfx.js';
+import { music } from '../../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../../systems/inventory.js';
 import { computeStats } from '../../systems/stats.js';
 import { rollContainer, rollEnemyDrop, rollBossDrop, offeringSellValue, offeringQualityBand, rollOfferingReward } from '../../systems/loot.js';
@@ -228,11 +229,13 @@ export const RaidLifecycle = {
     if (me.extracted || me.dead) return;
     me.extracted = true;
     sfx.play('extract');
+    music.setExtracting(false);
     this.hud.message('EXTRACTED', 'big');
     this.hud.prompt(null);
     this.wheel.hide();
     this.raidInv.hide();
-    this.fx.particles(me.x, me.y, { count: 20, color: 0xffd35a, speed: 60, life: 600, gravity: -80 });
+    this.fx.particles(me.x, me.y, { count: 28, color: 0xffd35a, speed: 80, life: 720, gravity: -90, size: 2 });
+    this.fx.ring(me.x, me.y, 48, 0xffd35a, 500, 0.55);
     this.tweens.add({ targets: [me.sprite, me.avatar.held], alpha: 0, duration: 800 });
     this.cameras.main.fadeOut(1000, 5, 4, 10);
     this.time.delayedCall(1100, () => this.finishRaid('extracted', type));
@@ -413,6 +416,7 @@ export const RaidLifecycle = {
   },
 
   shutdownRaid() {
+    music.stop();
     setBlueprintChanceMul(1);
     setHealDropMul(1);
     if (this._onRaidKeyDown) {

@@ -96,7 +96,10 @@ function defaults() {
     /** Recipe ids permanently unlocked via Blueprint Learn (deduped on migrate). */
     unlockedBlueprints: [],
     stats: { raids: 0, extractions: 0, deaths: 0, kills: 0, bossKills: 0, creditsEarned: 0 },
-    settings: { sound: true, shake: true, lowFx: false, graphics: 'auto' },
+    settings: {
+      sound: true, shake: true, lowFx: false, graphics: 'auto',
+      volumeMaster: 1, volumeSfx: 1, volumeMusic: 1,
+    },
     /** Equipped cosmetics (visual only — never affect hitboxes). */
     cosmetics: { ...DEFAULT_COSMETICS },
     /** Owned cosmetic ids (starter + purchases). */
@@ -453,6 +456,10 @@ export function migrateSave(data) {
   if (!data.settings || typeof data.settings !== 'object') data.settings = { ...defaults().settings };
   else data.settings = { ...defaults().settings, ...data.settings };
   data.settings.lowFx = !!data.settings.lowFx;
+  for (const key of ['volumeMaster', 'volumeSfx', 'volumeMusic']) {
+    const n = Number(data.settings[key]);
+    data.settings[key] = Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+  }
   {
     const g = typeof data.settings.graphics === 'string' ? data.settings.graphics.trim().toLowerCase() : '';
     data.settings.graphics = (g === 'performance' || g === 'perf' || g === 'low') ? 'performance' : 'auto';

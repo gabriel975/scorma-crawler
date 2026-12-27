@@ -3,9 +3,13 @@
 Top-down pixel-art extraction crawler for the browser. Bring a loadout into procedural **room-and-hallway** dungeons, loot, force jammed doors, complete the map quest, and extract — or die and keep only what’s in your Safe Pocket.
 
 **Play:** [https://gabriel975.github.io/scorma-crawler/](https://gabriel975.github.io/scorma-crawler/)  
-**Version:** `3.5.4`
+**Version:** `3.6.0`
 
 Stack: Phaser 3 + Vite. Multiplayer is peer-to-peer WebRTC via PeerJS (room codes, host-authoritative, up to 4 players). Progress saves in `localStorage`.
+
+### v3.6.0
+
+**Cosmetics, deep dives & combat juice:** lobby **Cosmetics** screen with Style Tokens from quest claims; **Deep Dive** nightmare chains (extract or descend at exits, scaling haul multipliers); procedural biome music, directional SFX, per-bus volume sliders; hit sparks, crit/armor/kill feedback, and capped hit-stop.
 
 ### v3.5.4
 
