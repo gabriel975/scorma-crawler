@@ -49,9 +49,10 @@ function drawGun(ctx, ox, oy, kind) {
   const s = ART_SCALE;
   const [hi, mid, accent] = GUN_COLORS[kind] || GUN_COLORS.pistol;
   // Grip anchor matches held sprite origin (0.2, 0.5).
+  // No baked softShadow — it rotates into a blurry vertical streak beside the
+  // player when aiming up/down (foot shadow already lives on Avatar).
   const gx = ox + 3.2 * s;
   const gy = oy + 8 * s;
-  softShadow(ctx, gx - 1 * s, gy + 3 * s, 12 * s, 3.5 * s);
 
   // Grip under the hand point
   fillRound(ctx, gx - 1.1 * s, gy + 0.4 * s, 2.2 * s, 4 * s, 0.45 * s, mid, INK_WIDTH);
@@ -113,7 +114,6 @@ function drawMagicHeld(ctx, ox, oy, kind) {
   const col = MAGIC_COLORS[kind] || '#c98cff';
   const gx = ox + 3.2 * s;
   const gy = oy + 8 * s;
-  softShadow(ctx, gx - 1 * s, gy + 2.5 * s, 11 * s, 3.5 * s);
   // Shaft forward from grip
   fillRound(ctx, gx - 0.5 * s, gy - 0.65 * s, 9 * s, 1.3 * s, 0.4 * s, '#5a4030', INK_WIDTH);
   // Grip wrap

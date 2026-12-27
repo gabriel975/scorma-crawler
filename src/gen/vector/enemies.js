@@ -444,23 +444,22 @@ export function drawDreadKnightBase(ctx, box) {
 export function drawTombLichArmor(ctx, box) {
   const { cx, cy, s, bob } = box;
   const y = cy + bob * s;
-  // Skull center at y-6.2s. Band bottom overlaps the brow so no dark seam.
-  fillGrad(ctx, cx - 5 * s, y - 9.2 * s, cx + 5 * s, y - 4.5 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
+  // Band sits on cranium top (~y-8.9s). Bottom at y-8.55 keeps a clear
+  // forehead above the eyes (~y-6.8s). Thin stroke — heavy INK looked like a visor.
+  fillGrad(ctx, cx - 5 * s, y - 12.8 * s, cx + 5 * s, y - 8 * s, GOTHIC.brassHi, GOTHIC.brass, GOTHIC.brassDark);
   poly(ctx, [
-    [cx - 4.3 * s, y - 5.35 * s],
-    [cx - 3.25 * s, y - 7.7 * s],
-    [cx - 1.85 * s, y - 6.1 * s],
-    [cx - 0.7 * s, y - 8.5 * s],
-    [cx, y - 6.5 * s],
-    [cx + 0.7 * s, y - 8.5 * s],
-    [cx + 1.85 * s, y - 6.1 * s],
-    [cx + 3.25 * s, y - 7.7 * s],
-    [cx + 4.3 * s, y - 5.35 * s],
-    [cx + 3.1 * s, y - 4.85 * s],
-    [cx - 3.1 * s, y - 4.85 * s],
-  ], ctx.fillStyle, INK_WIDTH);
-  // Brow clasp — fills any remaining hairline gap between band and skull.
-  fillRound(ctx, cx - 2.6 * s, y - 5.5 * s, 5.2 * s, 1.3 * s, 0.35 * s, GOTHIC.brassDark, 0);
+    [cx - 4.6 * s, y - 9.2 * s],
+    [cx - 3.4 * s, y - 12.2 * s],
+    [cx - 2.0 * s, y - 10.2 * s],
+    [cx - 0.75 * s, y - 13.2 * s],
+    [cx, y - 10.7 * s],
+    [cx + 0.75 * s, y - 13.2 * s],
+    [cx + 2.0 * s, y - 10.2 * s],
+    [cx + 3.4 * s, y - 12.2 * s],
+    [cx + 4.6 * s, y - 9.2 * s],
+    [cx + 3.3 * s, y - 8.55 * s],
+    [cx - 3.3 * s, y - 8.55 * s],
+  ], ctx.fillStyle, DETAIL_WIDTH);
 }
 
 /** Robes + skeletal head/hands + staff for Tomb Lich. */
@@ -493,6 +492,7 @@ export function drawTombLichBase(ctx, box) {
     [cx + 4.5 * s, y - 3.5 * s],
   ], '#3a2048', INK_WIDTH);
   skullHead(ctx, cx, y - 6.2 * s, s * 1.15, { iris: '#6a3a8a', skin: GOTHIC.bone, dark: GOTHIC.boneDark });
+
 
   // Arms as one continuous sleeve→wrist→hand shape (no air gap at the cuff).
   for (const side of [-1, 1]) {

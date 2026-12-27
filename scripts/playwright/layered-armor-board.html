@@ -180,6 +180,23 @@
     }
 
     {
+      // Solo Tomb Lich close-up for crown / sleeve QA.
+      const size = 32;
+      const px = size * ART_SCALE * S;
+      const c = document.createElement('canvas');
+      c.width = px;
+      c.height = px;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0c0a10';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.save();
+      ctx.scale(S, S);
+      ENEMY_DRAWERS.e_tomb_lich(ctx, { w: size, h: size, frame: 0 });
+      ctx.restore();
+      shots['tomb-lich-solo'] = c.toDataURL('image/png');
+    }
+
+    {
       const size = 20;
       const px = size * ART_SCALE * S;
       const c = document.createElement('canvas');
