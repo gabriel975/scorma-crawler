@@ -185,8 +185,10 @@ async function main() {
   if (!left.ok || !right.ok) {
     errors.push(`aim capture failed left=${JSON.stringify(left)} right=${JSON.stringify(right)}`);
   } else {
-    if (left.tex !== 'player_side') errors.push(`left tex=${left.tex}, expected player_side`);
-    if (right.tex !== 'player_side') errors.push(`right tex=${right.tex}, expected player_side`);
+    // Layered looks use plook_*_side; armorless falls back to player_side.
+    const sideOk = (tex) => typeof tex === 'string' && (tex === 'player_side' || /(?:^|_)side$/.test(tex) || /plook_\d+_side$/.test(tex));
+    if (!sideOk(left.tex)) errors.push(`left tex=${left.tex}, expected player_side or plook_*_side`);
+    if (!sideOk(right.tex)) errors.push(`right tex=${right.tex}, expected player_side or plook_*_side`);
     if (left.flipX) errors.push('aim LEFT must NOT set flipX (art faces left)');
     if (!right.flipX) errors.push('aim RIGHT must set flipX (art faces left, flip for right)');
   }

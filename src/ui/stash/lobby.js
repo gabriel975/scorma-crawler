@@ -216,7 +216,13 @@ export function applyLobby(proto) {
     });
     if (p.host) fig.appendChild(h('div.lobby-crown', { title: 'Party leader' }, '♛'));
     const sprite = h('img.lobby-sprite', {
-      src: playerPortrait(),
+      src: playerPortrait(p.isLocal || p.id === net?.myId
+        ? null
+        : {
+          cos: p.cos,
+          ih: p.ih, iv: p.iv, ib: p.ib,
+          dh: p.dh, dv: p.dv, db: p.db,
+        }),
       alt: '',
       width: highlight ? 96 : 72,
       height: highlight ? 96 : 72,

@@ -92,7 +92,7 @@ import {
   equippedArmorDurabilityWarnings, formatArmorDurabilityWarning,
 } from '../armorUi.js';
 
-import { TYPE_ORDER, TRADER_STOCK_VER, ARMOR_CLASS_FILTERS, NAV_TABS, playerPortrait } from './constants.js';
+import { TYPE_ORDER, TRADER_STOCK_VER, ARMOR_CLASS_FILTERS, NAV_TABS, playerPortrait, invalidatePlayerPortraits } from './constants.js';
 
 /** @param {object} proto */
 export function applyCore(proto) {
@@ -186,6 +186,9 @@ export function applyCore(proto) {
       toast(`Stash overflow (${after.label}) — sell or expand capacity`);
     }
     this.persist();
+    // Lobby figures + co-op roster: refresh layered look after gear changes.
+    invalidatePlayerPortraits();
+    try { liveNet?.syncAppearance?.(); } catch (_) { /* offline */ }
   },
 
   stashMaxSlots() {

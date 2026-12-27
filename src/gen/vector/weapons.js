@@ -41,93 +41,107 @@ const MAGIC_COLORS = {
   arcane: '#6a4a88', nature: '#3a6a38', lightning: GOTHIC.brassHi, earth: GOTHIC.leather,
 };
 
+/**
+ * Draw held gun into a 16×16 art box with the grip near Avatar origin (0.2, 0.5)
+ * ≈ (3.2, 8) so rotation keeps the hand on the grip while the barrel aims +X.
+ */
 function drawGun(ctx, ox, oy, kind) {
   const s = ART_SCALE;
   const [hi, mid, accent] = GUN_COLORS[kind] || GUN_COLORS.pistol;
-  softShadow(ctx, ox + 2 * s, oy + 10 * s, 12 * s, 4 * s);
-  const cx = ox + 8 * s;
-  const cy = oy + 8 * s;
+  // Grip anchor matches held sprite origin (0.2, 0.5).
+  // No baked softShadow — it rotates into a blurry vertical streak beside the
+  // player when aiming up/down (foot shadow already lives on Avatar).
+  const gx = ox + 3.2 * s;
+  const gy = oy + 8 * s;
 
-  // Grip
-  fillRound(ctx, cx - 1.2 * s, cy + 1.5 * s, 2.4 * s, 4 * s, 0.5 * s, mid, INK_WIDTH);
-  // Body
-  fillGrad(ctx, cx - 5 * s, cy - 2 * s, cx + 6 * s, cy + 2 * s, hi, mid, '#2a2a34');
-  const bodyW = kind === 'minigun' || kind === 'heavy' ? 10 * s : kind === 'smg' || kind === 'pistol' || kind === 'dual_pistol' ? 6.5 * s : 8.5 * s;
-  fillRound(ctx, cx - bodyW * 0.45, cy - 1.6 * s, bodyW, 3.2 * s, 0.7 * s, ctx.fillStyle, INK_WIDTH);
+  // Grip under the hand point
+  fillRound(ctx, gx - 1.1 * s, gy + 0.4 * s, 2.2 * s, 4 * s, 0.45 * s, mid, INK_WIDTH);
 
-  // Barrel
-  const barrelLen = kind === 'marksman' || kind === 'railgun' || kind === 'rifle' ? 5.5 * s
-    : kind === 'shotgun' || kind === 'auto_shotgun' ? 4 * s
-      : kind === 'pistol' || kind === 'dual_pistol' ? 2.8 * s : 4.5 * s;
-  fillRound(ctx, cx + bodyW * 0.35, cy - 0.7 * s, barrelLen, 1.4 * s, 0.4 * s, hi, INK_WIDTH);
+  // Keep held silhouettes compact so up-aim doesn't tower above the helmet.
+  const bodyW = kind === 'minigun' || kind === 'heavy' ? 8.5 * s
+    : kind === 'smg' || kind === 'pistol' || kind === 'dual_pistol' ? 5.2 * s
+      : 7.0 * s;
+  // Receiver extends forward (+X) from the grip
+  fillGrad(ctx, gx - 1.5 * s, gy - 2 * s, gx + bodyW, gy + 2 * s, hi, mid, '#2a2a34');
+  fillRound(ctx, gx - 0.6 * s, gy - 1.5 * s, bodyW, 3.0 * s, 0.65 * s, ctx.fillStyle, INK_WIDTH);
+
+  const barrelLen = kind === 'marksman' || kind === 'railgun' || kind === 'rifle' ? 4.2 * s
+    : kind === 'shotgun' || kind === 'auto_shotgun' ? 3.2 * s
+      : kind === 'pistol' || kind === 'dual_pistol' ? 2.2 * s : 3.4 * s;
+  const barrelX = gx + bodyW * 0.85;
+  fillRound(ctx, barrelX, gy - 0.65 * s, barrelLen, 1.3 * s, 0.35 * s, hi, INK_WIDTH);
 
   if (kind === 'shotgun' || kind === 'auto_shotgun') {
-    fillRound(ctx, cx + bodyW * 0.35, cy + 0.5 * s, barrelLen * 0.9, 1.0 * s, 0.3 * s, mid, DETAIL_WIDTH);
+    fillRound(ctx, barrelX, gy + 0.55 * s, barrelLen * 0.9, 1.0 * s, 0.3 * s, mid, DETAIL_WIDTH);
   }
   if (kind === 'flamer') {
-    emissiveCore(ctx, cx + bodyW * 0.35 + barrelLen, cy, 2 * s, '#ff8c5a', 0.9);
+    emissiveCore(ctx, barrelX + barrelLen, gy, 2 * s, '#ff8c5a', 0.9);
   }
   if (kind === 'railgun') {
-    emissiveCore(ctx, cx + bodyW * 0.2, cy - 0.2 * s, 1.6 * s, '#7fe3ff', 1);
+    emissiveCore(ctx, gx + bodyW * 0.45, gy - 0.2 * s, 1.6 * s, '#7fe3ff', 1);
   }
   if (kind === 'minigun') {
     for (let i = 0; i < 3; i++) {
-      fillRound(ctx, cx + bodyW * 0.35, cy - 1.2 * s + i * 1.0 * s, barrelLen, 0.7 * s, 0.2 * s, hi, DETAIL_WIDTH);
+      fillRound(ctx, barrelX, gy - 1.15 * s + i * 1.0 * s, barrelLen, 0.7 * s, 0.2 * s, hi, DETAIL_WIDTH);
     }
   }
   if (kind === 'launcher') {
-    fillRound(ctx, cx + bodyW * 0.2, cy - 2.2 * s, 3.5 * s, 2.2 * s, 0.5 * s, mid, INK_WIDTH);
+    fillRound(ctx, gx + bodyW * 0.35, gy - 2.2 * s, 3.5 * s, 2.2 * s, 0.5 * s, mid, INK_WIDTH);
   }
   if (kind === 'harpoon') {
     poly(ctx, [
-      [cx + bodyW * 0.35 + barrelLen, cy],
-      [cx + bodyW * 0.35 + barrelLen + 2 * s, cy - 0.8 * s],
-      [cx + bodyW * 0.35 + barrelLen + 2 * s, cy + 0.8 * s],
+      [barrelX + barrelLen, gy],
+      [barrelX + barrelLen + 2 * s, gy - 0.8 * s],
+      [barrelX + barrelLen + 2 * s, gy + 0.8 * s],
     ], accent, INK_WIDTH);
   }
   if (kind === 'melee') {
-    // Crowbar silhouette instead
-    fillGrad(ctx, cx - 1 * s, cy - 6 * s, cx + 1 * s, cy + 5 * s, '#e8eef8', '#8a9098', '#3a4048');
-    fillRound(ctx, cx - 0.9 * s, cy - 5.5 * s, 1.8 * s, 10 * s, 0.4 * s, ctx.fillStyle, INK_WIDTH);
-    fillRound(ctx, cx - 0.9 * s, cy - 5.5 * s, 4 * s, 1.6 * s, 0.4 * s, '#b0b8c8', INK_WIDTH);
+    // Crowbar: handle at grip, hook forward
+    fillGrad(ctx, gx - 1 * s, gy - 1 * s, gx + 10 * s, gy + 1 * s, '#e8eef8', '#8a9098', '#3a4048');
+    fillRound(ctx, gx - 0.7 * s, gy - 0.85 * s, 10 * s, 1.7 * s, 0.4 * s, ctx.fillStyle, INK_WIDTH);
+    fillRound(ctx, gx + 7.5 * s, gy - 3.2 * s, 1.6 * s, 3.4 * s, 0.4 * s, '#b0b8c8', INK_WIDTH);
   }
-  // Engraved gothic accent + baked grain
-  detailLine(ctx, cx - 2 * s, cy - 0.2 * s, cx + 2 * s, cy - 0.2 * s, rgba(accent, 0.7), DETAIL_WIDTH);
-  hatchGrain(ctx, cx - bodyW * 0.45, cy - 1.8 * s, bodyW + barrelLen * 0.5, 4 * s, 0.1, 2.8);
-  rimHighlight(ctx, cx - 1 * s, cy - 0.5 * s, 3 * s, 1.5 * s, 0.22);
+  detailLine(ctx, gx + 0.5 * s, gy - 0.15 * s, gx + bodyW * 0.7, gy - 0.15 * s, rgba(accent, 0.7), DETAIL_WIDTH);
+  hatchGrain(ctx, gx - 0.6 * s, gy - 1.7 * s, bodyW + barrelLen * 0.45, 3.6 * s, 0.1, 2.8);
+  rimHighlight(ctx, gx, gy - 0.5 * s, 3 * s, 1.4 * s, 0.22);
 }
 
+/**
+ * Magic wand/staff — grip at origin (0.2, 0.5), shaft + orb forward along +X.
+ */
 function drawMagicHeld(ctx, ox, oy, kind) {
   const s = ART_SCALE;
   const col = MAGIC_COLORS[kind] || '#c98cff';
-  softShadow(ctx, ox + 3 * s, oy + 10 * s, 10 * s, 4 * s);
-  const cx = ox + 8 * s;
-  const cy = oy + 8 * s;
-  // Staff
-  fillRound(ctx, cx - 0.7 * s, cy - 2 * s, 1.4 * s, 8 * s, 0.4 * s, '#5a4030', INK_WIDTH);
-  emissiveCore(ctx, cx, cy - 3.5 * s, 3.2 * s, col, 1);
-  const g = ctx.createRadialGradient(cx - s, cy - 4 * s, 0, cx, cy - 3.5 * s, 2.4 * s);
+  const gx = ox + 3.2 * s;
+  const gy = oy + 8 * s;
+  // Shaft forward from grip
+  fillRound(ctx, gx - 0.5 * s, gy - 0.65 * s, 9 * s, 1.3 * s, 0.4 * s, '#5a4030', INK_WIDTH);
+  // Grip wrap
+  fillRound(ctx, gx - 1.0 * s, gy - 1.1 * s, 2.4 * s, 2.2 * s, 0.45 * s, '#3a2818', INK_WIDTH);
+  const orbX = gx + 9.2 * s;
+  emissiveCore(ctx, orbX, gy, 3.0 * s, col, 1);
+  const g = ctx.createRadialGradient(orbX - s, gy - 0.6 * s, 0, orbX, gy, 2.2 * s);
   g.addColorStop(0, '#ffffff');
   g.addColorStop(0.4, col);
   g.addColorStop(1, rgba(col, 0.3));
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(cx, cy - 3.5 * s, 2.2 * s, 0, Math.PI * 2);
+  ctx.arc(orbX, gy, 2.0 * s, 0, Math.PI * 2);
   ctx.fill();
   strokeInk(ctx, INK_WIDTH);
-  // Orbit ticks
   prepStroke(ctx, DETAIL_WIDTH, rgba(col, 0.9));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * 3.2 * s, cy - 3.5 * s + Math.sin(a) * 3.2 * s, 0.45 * s, 0, Math.PI * 2);
+    ctx.arc(orbX + Math.cos(a) * 2.9 * s, gy + Math.sin(a) * 2.9 * s, 0.4 * s, 0, Math.PI * 2);
     ctx.stroke();
   }
 }
 
 function heldDrawer(kind) {
   return (ctx, opts = {}) => {
-    const { ox, oy } = metaBox(opts, 16, 16);
+    // Always draw into a full 16×16 box — ignore stub HELD row dimensions.
+    const { ox, oy } = metaBox({ ...opts, w: 16, h: 16 }, 16, 16);
     if (MAGIC_COLORS[kind]) drawMagicHeld(ctx, ox, oy, kind);
     else drawGun(ctx, ox, oy, kind);
   };

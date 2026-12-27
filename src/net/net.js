@@ -12,6 +12,11 @@ import {
   isClaimIdBusyError,
   isJoinRetryableError,
 } from './transfer.js';
+import {
+  appearanceFromSave,
+  appearancePayload,
+  applyAppearanceToRosterEntry,
+} from '../gen/appearance.js';
 
 export { remapRosterForHostClaim, applyRosterRejoin, dedupeRosterByJoinSeq } from './roster.js';
 export {
@@ -223,9 +228,9 @@ export class Net {
           this.myId = id;
           this.connected = true;
           this.nextJoinSeq = 1;
-          this.roster = [{
+          this.roster = [applyAppearanceToRosterEntry({
             id, name, team: 1, index: 0, joinSeq: 0, ready: false, host: true, level: this.level,
-          }];
+          }, appearanceFromSave())];
           peer.on('connection', (conn) => this.acceptConnection(conn));
           peer.on('error', (e) => this.emit('error', e));
           peer.on('disconnected', () => {
@@ -330,6 +335,14 @@ export class Net {
         const rejoined = applyRosterRejoin(this.roster, from, msg);
         if (rejoined.matched) {
           this.roster = rejoined.roster;
+          const member = this.roster.find((r) => r.id === from);
+          if (member) {
+            applyAppearanceToRosterEntry(member, {
+              cos: msg.cos,
+              ih: msg.ih, iv: msg.iv, ib: msg.ib,
+              dh: msg.dh, dv: msg.dv, db: msg.db,
+            });
+          }
           this.conns.set(from, this.conns.get(from));
           this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, rejoin: !!msg.rejoin, locked: !!this.locked });
           this.broadcastRoster();
@@ -344,7 +357,7 @@ export class Net {
         let index = 0;
         while (used.has(index)) index++;
         const joinSeq = this.nextJoinSeq++;
-        this.roster.push({
+        this.roster.push(applyAppearanceToRosterEntry({
           id: from,
           name: String(msg.name || 'Crawler').slice(0, 14),
           team: 1,
@@ -353,10 +366,27 @@ export class Net {
           ready: false,
           host: false,
           level: Math.max(1, msg.level | 0 || 1),
-        });
+        }, {
+          cos: msg.cos,
+          ih: msg.ih, iv: msg.iv, ib: msg.ib,
+          dh: msg.dh, dv: msg.dv, db: msg.db,
+        }));
         this.sendTo(from, { t: 'welcome', you: from, roster: this.roster, code: this.code, locked: false });
         this.broadcastRoster();
         this.emit('roster', this.roster);
+        break;
+      }
+      case 'appearance': {
+        const r = this.roster.find((x) => x.id === from);
+        if (r) {
+          applyAppearanceToRosterEntry(r, {
+            cos: msg.cos,
+            ih: msg.ih, iv: msg.iv, ib: msg.ib,
+            dh: msg.dh, dv: msg.dv, db: msg.db,
+          });
+          this.broadcastRoster();
+          this.emit('roster', this.roster);
+        }
         break;
       }
       case 'team': {
@@ -469,6 +499,7 @@ export class Net {
             rejoin: !!opts.rejoin,
             prevId: opts.prevId || null,
             joinSeq: opts.joinSeq ?? null,
+            ...appearancePayload(appearanceFromSave()),
           });
         });
         conn.on('data', (raw) => {
@@ -920,6 +951,27 @@ export class Net {
       this.emit('roster', this.roster);
     }
     return lv;
+  }
+
+  /**
+   * Push current save cosmetics + armor piece ids to the lobby roster
+   * so every figure shows that member's own look.
+   */
+  syncAppearance(app = appearanceFromSave()) {
+    const payload = appearancePayload(app);
+    if (!this.connected) return payload;
+    if (this.isHost) {
+      const me = this.me();
+      if (me) applyAppearanceToRosterEntry(me, payload);
+      this.broadcastRoster();
+      this.emit('roster', this.roster);
+    } else {
+      this.send({ t: 'appearance', ...payload });
+      const me = this.me();
+      if (me) applyAppearanceToRosterEntry(me, payload);
+      this.emit('roster', this.roster);
+    }
+    return payload;
   }
 }
 

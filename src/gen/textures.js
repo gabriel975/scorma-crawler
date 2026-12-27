@@ -18,6 +18,7 @@ import {
   drawPlayerPortrait,
   VECTOR_DRAWERS,
 } from './vectorArt.js';
+import { prewarmLookTextures } from './playerLook.js';
 
 function normalize(rows, w, h) {
   return normalizeRows(rows, w, h);
@@ -443,12 +444,19 @@ function bakeShadowAndGlowTextures(scene) {
 }
 
 export function bakeAllTextures(scene) {
-  // Player: down/up/side with 2-frame walk
+  // Player: armorless base sheets (fallback + hitbox parity); layered looks cached on demand.
   for (const dir of ['down', 'up', 'side']) {
     const base = normalize(S.PLAYER[dir]);
     bakeSheet(scene, `player_${dir}`, [base, walkFrame(base)], 16, 16);
   }
   bakeSprite(scene, 'player_downed', S.PLAYER_DOWNED);
+
+  // Pre-warm armorless + all 17 full intact sets so first raid frames stay smooth.
+  try {
+    prewarmLookTextures(scene);
+  } catch (e) {
+    console.warn('[textures] look prewarm failed', e);
+  }
 
   const walkers = { zombie: S.ZOMBIE, skeleton_archer: S.SKELETON, cult_gunner: S.CULT_GUNNER, cult_caster: S.CULT_CASTER, hound: S.HOUND, crawler: S.CRAWLER };
   for (const [k, rows] of Object.entries(walkers)) {
@@ -594,8 +602,12 @@ export function bakeAllTextures(scene) {
     const key = /** @type {string} */ (bake[0]);
     const w = /** @type {number} */ (bake[1]);
     const h = /** @type {number} */ (bake[2]);
-    if (scene.textures.exists(key)) continue;
     if (!VECTOR_DRAWERS[key]) continue;
+    // Always re-bake cosmetics — hat/aura drawers change during art passes, and
+    // `exists → skip` left stale band-at-center textures that floated above the head.
+    if (scene.textures.exists(key)) {
+      try { scene.textures.remove(key); } catch (_) { /* ignore */ }
+    }
     const tex = scene.textures.createCanvas(key, w * ART_SCALE, h * ART_SCALE);
     drawTextureKey(tex.getContext(), key, { w, h });
     tex.refresh();
@@ -639,8 +651,24 @@ export function bakeAllTextures(scene) {
   bakeSheet(scene, 'portal', S.PORTAL_FRAMES, 24, 24);
   bakeSheet(scene, 'cont_glint', S.CONT_GLINT, 16, 16);
 
-  // Held weapons
-  for (const [k, rows] of Object.entries(S.HELD)) bakeSprite(scene, `held_${k}`, rows);
+  // Held weapons — always bake on a fixed 16×16 art canvas.
+  // Pixel HELD rows are often 8×4 / 12×5 stubs; vector drawers (drawGun /
+  // drawMagicHeld) assume a 16×16 space. Baking to the stub size clipped the
+  // gun to a thin accent bar that floated far from the hand.
+  for (const k of Object.keys(S.HELD)) {
+    const key = `held_${k}`;
+    if (scene.textures.exists(key)) {
+      try { scene.textures.remove(key); } catch (_) { /* ignore */ }
+    }
+    const tex = scene.textures.createCanvas(key, 16 * ART_SCALE, 16 * ART_SCALE);
+    if (!drawTextureKey(tex.getContext(), key, { w: 16, h: 16 })) {
+      const msg = `[textures] missing VECTOR_DRAWER for "${key}"`;
+      console.error(msg);
+      if (DEBUG) throw new Error(msg);
+    }
+    tex.refresh();
+    registerArtTexture(key);
+  }
   for (const [k, rows] of Object.entries(S.ICONS)) bakeSprite(scene, `icon_${k}`, rows);
 
   // Icons as a sheet for in-world pickups

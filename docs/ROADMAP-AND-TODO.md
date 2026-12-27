@@ -83,6 +83,10 @@ Soundscapes, directional audio, impactful combat VFX, extraction tension — pol
 | #70 | XP rebalance (`85 * level^1.18`) + container loot XP |
 | #71 | Crafting Blueprints & Material recipes |
 
+## Parked follow-ups
+
+- **Cosmetics selection screen** — UI to browse/equip outfits, hats, auras, and weapon skins (data + overlays already exist; layered armor hides the helmet while a hat is equipped). Do not build until scheduled; not part of v3.4.0.
+
 ## Next recommended focus
 
 **Phase 5 — Map Rework:** visual differentiation of rooms/maps on current generators; keep the hand-drawn template overhaul parked until art is ready. Use `plan-phase` skill for the design plan before coding.
