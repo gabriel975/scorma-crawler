@@ -193,11 +193,7 @@ export function applyLobby(proto) {
     for (const p of left) row.appendChild(this.renderLobbyFigure(p, net, false));
     row.appendChild(this.renderLobbyFigure(local, net, true));
     for (const p of right) row.appendChild(this.renderLobbyFigure(p, net, false));
-    if (!others.length) {
-      // Empty flank pedestals for visual balance when alone (no bare "—" dashes).
-      row.insertBefore(h('div.lobby-figure.empty', h('div.lobby-figure-slot', { title: 'Party slot' })), row.firstChild);
-      row.appendChild(h('div.lobby-figure.empty', h('div.lobby-figure-slot', { title: 'Party slot' })));
-    }
+    // Figures float on the lobby backdrop — no empty flank pedestals / stage frame.
     stage.appendChild(row);
     return stage;
   },
