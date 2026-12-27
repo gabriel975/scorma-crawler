@@ -303,6 +303,10 @@ class Sfx {
       case 'revive':
         [392, 523, 659, 784].forEach((f, i) => this.tone({ type: 'sine', freq: f, end: f, dur: 0.2, vol: 0.16 * v, delay: i * 0.1 }));
         break;
+      case 'descend':
+        this.tone({ type: 'triangle', freq: 180, end: 90, dur: 0.35, vol: 0.16 * v });
+        this.noise({ dur: 0.25, vol: 0.12 * v, freq: 400, end: 1200, type: 'bandpass', q: 1.2 });
+        break;
       default:
         break;
     }

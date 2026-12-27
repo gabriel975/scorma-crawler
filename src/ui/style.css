@@ -1161,6 +1161,16 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .cosmetics-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; justify-content: center; }
 .cosmetics-hint { margin-top: 10px; text-align: center; }
 
+.deep-dive-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 2px solid var(--line);
+  background: rgba(11, 10, 14, 0.65);
+}
+.deep-dive-toggle.locked { opacity: 0.65; }
+
 @media (prefers-reduced-motion: reduce) {
   .panel, .modal, .overlay-panel, .toast-spring, .hp-bar.heartbeat .hp-bar-fill {
     transition: none !important;

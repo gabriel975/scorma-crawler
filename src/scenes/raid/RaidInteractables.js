@@ -805,10 +805,10 @@ export const RaidInteractables = {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
         if (this.isHatchLike(e)) {
           prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
-          action = () => this.extractLocal('escape hatch');
+          action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('escape hatch') : this.extractLocal('escape hatch'));
         } else if (e.phase === 'open') {
           prompt = `<b>Waypoint open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
-          action = () => this.extractLocal('Waypoint');
+          action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('Waypoint') : this.extractLocal('Waypoint'));
         } else {
           prompt = `<b>Waypoint charging</b> · ${left.toFixed(1)}s`;
         }

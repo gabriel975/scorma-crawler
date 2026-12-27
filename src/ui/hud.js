@@ -54,6 +54,12 @@ export class Hud {
     this.miniCtx = this.mini.getContext('2d');
     this.mapCanvas = document.createElement('canvas');
     this.modsEl = h('div.hud-mods', { style: { display: 'none' } }, '');
+    this.deepEl = h('div.hud-deep', {
+      style: {
+        display: 'none', color: '#ffd35a', fontSize: '11px', marginTop: '4px',
+        textShadow: '1px 1px 0 #000',
+      },
+    }, '');
     this.wingEl = h('div.hud-wing', {
       style: {
         display: 'none', color: '#c8c4b8', fontSize: '11px', letterSpacing: '0.5px',
@@ -61,7 +67,7 @@ export class Hud {
       },
     }, '');
     this.objEl = h('div.small', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
-    root.appendChild(h('div.hud-tl', this.mini, this.modsEl, this.wingEl, this.objEl));
+    root.appendChild(h('div.hud-tl', this.mini, this.modsEl, this.deepEl, this.wingEl, this.objEl));
     this.squad = h('div.squad');
     root.appendChild(this.squad);
 
@@ -189,6 +195,15 @@ export class Hud {
       return;
     }
     this.lastSlow = raid.time_;
+
+    if (raid.deepDive?.active) {
+      this.deepEl.style.display = 'block';
+      const haul = raid.deepHaulCredits?.() ?? 0;
+      const mul = raid.deepDive.chainRewardMul || 1;
+      this.deepEl.textContent = `Deep Dive · Depth ${raid.deepDive.depth} · Haul ~${haul} cr · ${mul.toFixed(2)}×`;
+    } else if (this.deepEl) {
+      this.deepEl.style.display = 'none';
+    }
 
     const slots = p.weaponSlots();
     const active = p.activeSlot;

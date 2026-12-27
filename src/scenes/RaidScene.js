@@ -48,6 +48,8 @@ import { RaidSpectator } from './raid/RaidSpectator.js';
 import { RaidLifecycle } from './raid/RaidLifecycle.js';
 import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
+import { RaidDeepDive } from './raid/RaidDeepDive.js';
+import { buildDeepDiveRaidSetup } from '../data/deepDive.js';
 
 /**
  * Raid orchestrator — scene lifecycle, input, and per-frame update.
@@ -85,7 +87,18 @@ export default class RaidScene extends Phaser.Scene {
     this.hpScale = 1 + (n - 1) * RULES.scaling.enemyHpPerExtraPlayer;
     this.dmgScale = RULES.scaling.enemyDmgScale;
     // Phase 7: raid tier + mutators (never in Training Ground).
-    this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
+    if (!this.training && cfg.deepDive?.active) {
+      const built = buildDeepDiveRaidSetup({
+        biomeId: resolvedId,
+        depth: cfg.deepDive.depth || 1,
+        seed: cfg.seed,
+        raidTiers: save.data.raidTiers,
+      });
+      this.mods = built.mods;
+    } else {
+      this.mods = resolveRaidMods(this.training ? { tier: 'standard' } : { tier: cfg.tier, mutators: cfg.mutators, seed: cfg.seed });
+    }
+    this.initDeepDiveFromCfg();
     this.hpScale *= this.mods.hp;
     this.dmgScale *= this.mods.dmg;
     this.eliteKills = 0;
@@ -191,6 +204,7 @@ export default class RaidScene extends Phaser.Scene {
     this.initBiomeTraps();
     this.buildVision();
     this.buildPlayers();
+    this.applyDeepCarryToPlayer();
     this.buildEnemies();
     this.buildExtraction();
     this.buildGlowLayer();
@@ -210,6 +224,7 @@ export default class RaidScene extends Phaser.Scene {
     this.hud.message(`${this.biome.name}`, 'big');
     if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
     else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
+    if (this.deepDive?.active) this.hud.log(`Deep Dive — Depth ${this.deepDive.depth}`);
     if (this.mods?.active) this.hud.log(`Modifiers: ${formatRaidModsLabel(this.mods)}`);
     if (this.quest?.title) this.hud.log(this.quest.title);
     sfx.play('descend');
@@ -1358,4 +1373,5 @@ Object.assign(
   RaidTraps,
   RaidSpectator,
   RaidLifecycle,
+  RaidDeepDive,
 );

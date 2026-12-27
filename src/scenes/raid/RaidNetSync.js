@@ -130,6 +130,10 @@ export const RaidNetSync = {
     on('dmg', (m) => {
       this.me.takeDamage(m.amount, { element: m.element, kx: m.kx, ky: m.ky, source: m.source || 'enemy', root: m.root });
     });
+    on('deepDescend', (m) => {
+      if (this.isAuthority) return;
+      this.applyDeepDescendNet?.(m);
+    });
     on('kill', (m) => this.creditKill(m.type, m.xp, true));
     on('lootXp', (m) => this.creditLootXp(m.xp));
     on('open', (m, from) => {

@@ -72,6 +72,7 @@ function defaults() {
     nameSet: false,
     raidTiers: {},   // Phase 7: highest raid tier index cleared per biome
     bestScores: {},  // Phase 7: best raid score per `${biome}:${tier}`
+    bestDeepDepth: {}, // deepest deep-dive floor banked per biome
     credits: RULES.economy.startingCredits,
     xp: 0,
     level: 1,
@@ -414,6 +415,9 @@ export function migrateSave(data) {
   }
   if (!data.bestScores || typeof data.bestScores !== 'object' || Array.isArray(data.bestScores)) {
     data.bestScores = {};
+  }
+  if (!data.bestDeepDepth || typeof data.bestDeepDepth !== 'object' || Array.isArray(data.bestDeepDepth)) {
+    data.bestDeepDepth = {};
   }
 
   // Stash Expansion upgrades — legacy saves default to 0 (base 100 slots).

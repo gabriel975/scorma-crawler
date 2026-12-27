@@ -83,6 +83,7 @@ import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
   formatRaidModsLabel,
 } from '../../data/raidModifiers.js';
+import { isDeepDiveUnlocked, deepChainRewardMul } from '../../data/deepDive.js';
 import {
   ARMOR_SLOTS, ARMOR_CLASSES, ARMOR_SETS, classDisplayName, socketsForRarity, normalizeArmorInstance,
 } from '../../data/armor.js';
@@ -355,6 +356,35 @@ export function applyLobby(proto) {
         }
         box.appendChild(mg);
       }
+      const ddUnlocked = this.biome !== 'training' && isDeepDiveUnlocked(this.d.raidTiers, this.biome);
+      const bestDeep = this.d.bestDeepDepth?.[this.biome];
+      const ddRow = h('div.deep-dive-toggle.mt', { cls: ddUnlocked ? '' : 'locked' });
+      const ddCheck = h('input', {
+        type: 'checkbox',
+        checked: !!this.deepDiveMode,
+        disabled: !ddUnlocked,
+        onChange: (e) => {
+          if (!ddUnlocked) return;
+          this.deepDiveMode = !!e.target.checked;
+          if (this.deepDiveMode) {
+            this.raidTier = 'nightmare';
+            this.raidMutators = [];
+          }
+          sfx.play('ui');
+          this.broadcastRaidOpts();
+          draw();
+        },
+      });
+      ddRow.append(
+        ddCheck,
+        h('span', ' Deep Dive'),
+        h('div.tiny.muted', ddUnlocked
+          ? `Nightmare chain — extract or descend at exits (max depth 5, up to ${deepChainRewardMul(5).toFixed(1)}× haul).`
+          : 'Clear Nightmare on this map to unlock Deep Dive.'),
+        bestDeep ? h('div.tiny.gold', `Best depth: ${bestDeep}`) : null,
+      );
+      box.appendChild(ddRow);
+
       const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });
       box.appendChild(h('div.small.mt.raid-mods-summary',
         h('b', formatRaidModsLabel(preview)),
@@ -577,6 +607,7 @@ export function applyLobby(proto) {
           trainingMonsters: this.trainingMonsters,
           tier: this.raidTier,
           mutators: this.raidMutators,
+          deepDive: this.deepDiveMode,
         });
         return;
       }
@@ -927,6 +958,7 @@ export function applyLobby(proto) {
         trainingMonsters: !!m.trainingMonsters,
         trainingFriendlyFire: !!m.trainingFriendlyFire,
         trainingSnapshot: training ? JSON.stringify(save.data.loadout) : null,
+        deepDive: training ? null : (m.deepDive || null),
       });
     }));
     this._netUnsubs.push(net.on('hostLost', () => {
@@ -1027,13 +1059,19 @@ export function applyLobby(proto) {
     if (!training) roster = roster.map((r) => ({ ...r, team: 1 }));
     const genOverrides = getGenOverrides();
     const presetRooms = getPresetRoomList();
+    const deepDive = !training && this.deepDiveMode
+      ? { active: true, depth: 1, chainRewardMul: 1, baseSeed: seed, accKills: 0, accCredits: 0 }
+      : null;
+    const tier = deepDive ? 'nightmare' : setup.tier;
+    const mutators = deepDive ? [] : setup.mutators;
     net.broadcast({
       t: 'start',
       seed,
       biome: this.biome,
       hasBoss,
-      tier: setup.tier,
-      mutators: setup.mutators,
+      tier,
+      mutators,
+      deepDive,
       roster,
       genOverrides,
       presetRooms,
@@ -1044,8 +1082,9 @@ export function applyLobby(proto) {
       biome: BIOMES[this.biome],
       seed,
       hasBoss,
-      tier: setup.tier,
-      mutators: setup.mutators,
+      tier,
+      mutators,
+      deepDive,
       net,
       roster,
       myId: net.myId,

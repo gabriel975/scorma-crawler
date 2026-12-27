@@ -77,6 +77,7 @@ class StashScreen {
     this.raidMutators = areMutatorsUnlocked(this.d.raidTiers, this.biome, this.raidTier) && Array.isArray(this.d.selectedMutators)
       ? this.d.selectedMutators.slice(0, tierById(this.raidTier).mutatorsMax)
       : [];
+    this.deepDiveMode = false;
     this.joinCode = '';
     this.joinOpen = false;
     this.profileOpen = false;

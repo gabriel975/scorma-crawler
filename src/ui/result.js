@@ -35,6 +35,9 @@ export function showResult(r) {
     h('div', h('b', `${win ? '+' : ''}${r.credits}`), h('span', win ? 'credits kept' : 'credits lost')),
     h('div', h('b', `+${r.xp}`), h('span', 'xp')),
   ));
+  if (r.deepDepth) {
+    panel.appendChild(h('div.center.gold.small', `Deep Dive depth ${r.deepDepth}${r.deepHaul != null ? ` · Haul ~${r.deepHaul} credits` : ''}`));
+  }
   if (r.unlockedTierName) {
     panel.appendChild(h('div.center.gold.result-unlock', `UNLOCKED ${r.unlockedTierName.toUpperCase()} TIER!`));
   }

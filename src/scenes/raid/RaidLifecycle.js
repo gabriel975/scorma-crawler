@@ -306,6 +306,9 @@ export const RaidLifecycle = {
       if (!usedFree) d.loadout = inv.serialize();
       const preScore = computeScore({ kills: me.kills, eliteKills: this.eliteKills, bossKilled: !!this.bossKilled, extracted: true, credits: me.credits, time: this.time_ });
       rewardMul = this.mods.active ? finalRewardMul(this.mods, preScore) : 1;
+      if (this.deepDive?.active) {
+        rewardMul = Math.min(2, rewardMul * (this.deepDive.chainRewardMul || 1));
+      }
       awardedCredits = Math.round(me.credits * rewardMul);
       d.credits += awardedCredits;
       d.stats.creditsEarned += awardedCredits;
@@ -363,6 +366,13 @@ export const RaidLifecycle = {
         d.bestScores[bk] = score;
         newBestScore = true;
       }
+      if (this.deepDive?.active) {
+        if (!d.bestDeepDepth || typeof d.bestDeepDepth !== 'object') d.bestDeepDepth = {};
+        const bid = this.biome.id;
+        const depth = this.deepDive.depth || 1;
+        const prevD = d.bestDeepDepth[bid] || 0;
+        if (depth > prevD) d.bestDeepDepth[bid] = depth;
+      }
       save.commit();
     }
     const result = {
@@ -386,6 +396,8 @@ export const RaidLifecycle = {
       cause: win ? null : detail,
       loreFound: this.loreFound || 0,
       multiplayer: !!this.net,
+      deepDepth: this.deepDive?.active ? this.deepDive.depth : null,
+      deepHaul: this.deepDive?.active ? this.deepHaulCredits?.() : null,
     };
     this.shutdownRaid();
     if (this.net?.connected) {

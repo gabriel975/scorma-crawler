@@ -45,11 +45,16 @@ export const app = {
   soloRaid(biomeId, opts = {}) {
     const training = biomeId === 'training' || !!opts.training;
     const seed = randomSeed();
+    const deepDive = !training && opts.deepDive
+      ? { active: true, depth: 1, chainRewardMul: 1, baseSeed: seed, accKills: 0, accCredits: 0 }
+      : null;
     const setup = normalizeRaidSetup({
-      tier: opts.tier,
-      mutators: opts.mutators,
+      tier: deepDive ? 'nightmare' : opts.tier,
+      mutators: deepDive ? [] : opts.mutators,
       seed,
       training,
+      raidTiers: save.data.raidTiers,
+      biomeId,
     });
     const mods = resolveRaidMods(setup);
     const hasBoss = training ? false : Math.random() < bossChanceWithTier(baseBossChance(biomeId), mods);
@@ -59,6 +64,7 @@ export const app = {
       hasBoss,
       tier: setup.tier,
       mutators: setup.mutators,
+      deepDive,
       net: null,
       roster: [{ id: 'me', name: save.data.name, team: 1, index: 0 }],
       myId: 'me',
