@@ -30,7 +30,7 @@ function previewPortraitSrc(previewCos) {
     cos: previewCos,
   });
   const cacheKey = `cos_prev_${opts.outfit}_${opts.hat}_${opts.aura}_${opts.weaponSkin}`;
-  return spriteUrl(PLAYER.down, 10, { key: cacheKey, cosmetics: opts });
+  return spriteUrl(PLAYER.down, 12, { key: cacheKey, cosmetics: opts });
 }
 
 /**
@@ -170,8 +170,8 @@ export function showCosmeticsScreen(opts = {}) {
       h('img.cosmetics-preview-img', {
         src: previewPortraitSrc(preview),
         alt: '',
-        width: 160,
-        height: 160,
+        width: 176,
+        height: 176,
         draggable: false,
       }),
     ));

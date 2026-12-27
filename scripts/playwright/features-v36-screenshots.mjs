@@ -117,7 +117,12 @@ async function main() {
   await raidPage.waitForTimeout(1200);
   const raidInfo = await raidPage.evaluate(() => {
     const r = window.__scorma?.game?.scene?.getScene?.('Raid');
-    return { depth: r?.deepDive?.depth, hasHud: !!document.querySelector('.hud') };
+    return {
+      depth: r?.deepDive?.depth,
+      hasHud: !!document.querySelector('.hud'),
+      deepHud: document.querySelector('.hud-deep-top')?.textContent || '',
+      versionBadge: document.querySelector('.version-badge')?.textContent || '',
+    };
   });
   const raidShot = path.join(OUT, 'deep-dive-raid.png');
   await raidPage.screenshot({ path: raidShot, fullPage: false });

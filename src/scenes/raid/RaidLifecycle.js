@@ -433,9 +433,9 @@ export const RaidLifecycle = {
     this.wheel?.hide();
     this.raidInv?.hide();
     this.pauseEl?.remove();
-    if (this.solo) this.physics.world.resume();
+    if (this.solo && this.physics?.world) this.physics.world.resume();
     this.time.timeScale = 1;
-    this.physics.world.timeScale = 1;
+    if (this.physics?.world) this.physics.world.timeScale = 1;
   },
 
   restoreTrainingLoadout() {
