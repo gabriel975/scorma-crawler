@@ -1,6 +1,6 @@
 {
   "name": "scorma-crawler",
-  "version": "3.4.1",
+  "version": "3.4.3",
   "description": "Scorma Crawler: a top-down dark-gothic extraction crawler for the browser, built with Phaser 3.",
   "private": true,
   "type": "module",
