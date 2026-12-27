@@ -201,15 +201,19 @@ export function readMateArmor(mate) {
     const hud = readArmorHud(mate);
     const worn = hud.pieces.filter((p) => !p.empty);
     if (!worn.length) condition = 'no armor';
-    else if (worn.every((p) => p.broken)) condition = 'Broken';
+    else if (worn.every((p) => p.broken)) condition = 'armor broken';
     else if (worn.some((p) => p.broken)) condition = 'damaged';
     else condition = 'ok';
   } else {
-    const durs = [mate.dh, mate.dv, mate.db].map((n) => (n == null ? null : Number(n)));
-    const known = durs.filter((n) => n != null);
-    if (!known.length) condition = def > 0 ? 'armored' : 'no armor';
-    else if (known.every((n) => n <= 0)) condition = 'Broken';
-    else if (known.some((n) => n <= 0)) condition = 'damaged';
+    const slots = [
+      { id: mate.ih, dur: mate.dh },
+      { id: mate.iv, dur: mate.dv },
+      { id: mate.ib, dur: mate.db },
+    ];
+    const worn = slots.filter((s) => s.id);
+    if (!worn.length) condition = 'no armor';
+    else if (worn.every((s) => (Number(s.dur) || 0) <= 0)) condition = 'armor broken';
+    else if (worn.some((s) => (Number(s.dur) || 0) <= 0)) condition = 'damaged';
     else condition = 'ok';
   }
   return {

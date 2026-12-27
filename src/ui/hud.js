@@ -487,10 +487,10 @@ export class Hud {
       this.bigMap = null;
       return;
     }
-    const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
-    const legend = h('div', { style: { position: 'absolute', left: '50%', top: 'calc(50% + 250px)', transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap' } },
+    const c = h('canvas', { width: 480, height: 480 });
+    const legend = h('div.raid-big-map-legend', {},
       h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
-    const el = h('div', { style: { position: 'absolute', inset: 0 } }, c, legend);
+    const el = h('div.raid-big-map', {}, c, legend);
     this.root.appendChild(el);
     this.bigMap = { el, ctx: c.getContext('2d') };
     this.lastMini = -1;
