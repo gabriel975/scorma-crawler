@@ -134,6 +134,8 @@ export function buildWorldSnapshot(scene) {
     shortcuts: scene.getShortcutSnap?.() || [],
     biomeTraps: scene.getTrapSnap?.() || [],
     hazardState: scene.getHazardSnap?.() || null,
+    deepDive: scene.deepDive?.active ? { ...scene.deepDive } : null,
+    deepDiveCarry: scene.cfg?.deepDiveCarry ? { ...scene.cfg.deepDiveCarry } : null,
   };
 }
 
@@ -160,6 +162,14 @@ export function applyWorldSnapshot(scene, snap) {
   }
   if (typeof snap.eliteKills === 'number') scene.eliteKills = snap.eliteKills;
   if (snap.bossKilled) scene.bossKilled = true;
+
+  if (snap.deepDive?.active) {
+    scene.deepDive = { ...snap.deepDive };
+    if (scene.cfg) {
+      scene.cfg.deepDive = { ...snap.deepDive };
+      if (snap.deepDiveCarry) scene.cfg.deepDiveCarry = { ...snap.deepDiveCarry };
+    }
+  }
 
   if (snap.quest && scene.quest) {
     applyQuestSnapshot(scene.quest, snap.quest);

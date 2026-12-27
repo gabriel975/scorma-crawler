@@ -65,6 +65,16 @@ class Sfx {
     this.play(name, { ...opts, vol: (opts.vol ?? 1) * falloff, pan });
   }
 
+  /** Directional SFX at a world point; listener is usually the local player. */
+  playWorld(name, worldX, worldY, scene, opts = {}) {
+    const me = scene?.me;
+    if (me && typeof me.x === 'number' && typeof me.y === 'number' && !me.dead) {
+      this.playAt(name, worldX, worldY, me.x, me.y, opts);
+      return;
+    }
+    this.play(name, opts);
+  }
+
   makeNoise() {
     const len = this.ctx.sampleRate * 1.0;
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);

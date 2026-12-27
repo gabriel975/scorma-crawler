@@ -132,4 +132,24 @@ assert.strictEqual(spentScene.extractPoints[0].sprite.tint, null, 'spent tint cl
   assert.strictEqual(hazApplied?.active, true);
 }
 
+{
+  const deepScene = {
+    ...fakeScene,
+    cfg: { deepDiveCarry: { me: { inv: [], credits: 42 } } },
+    deepDive: { active: true, depth: 2, chainRewardMul: 1.25, baseSeed: 9, accKills: 3, accCredits: 100 },
+  };
+  const dsnap = buildWorldSnapshot(deepScene);
+  assert.strictEqual(dsnap.deepDive?.depth, 2);
+  assert.ok(dsnap.deepDiveCarry?.me);
+  const applyTarget = {
+    ...fakeScene,
+    cfg: { deepDiveCarry: {} },
+    deepDive: null,
+  };
+  applyWorldSnapshot(applyTarget, dsnap);
+  assert.strictEqual(applyTarget.deepDive?.depth, 2);
+  assert.strictEqual(applyTarget.cfg.deepDive?.depth, 2);
+  assert.strictEqual(applyTarget.cfg.deepDiveCarry?.me?.credits, 42);
+}
+
 console.log('test-world-snap ok');

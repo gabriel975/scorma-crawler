@@ -119,11 +119,17 @@ export function styleTokensForQuest(questId, def) {
   return 8;
 }
 
-function grantStyleTokensOnce(saveData, questId, amount) {
+function styleTokenPaidKey(questId, saveData, def) {
+  if (def?.track) return questId;
+  return `${questId}:d${saveData.dailyDay ?? 0}`;
+}
+
+function grantStyleTokensOnce(saveData, questId, amount, def) {
   if (!(amount > 0) || !questId) return 0;
   if (!Array.isArray(saveData.questStyleTokenPaid)) saveData.questStyleTokenPaid = [];
-  if (saveData.questStyleTokenPaid.includes(questId)) return 0;
-  saveData.questStyleTokenPaid.push(questId);
+  const paidKey = styleTokenPaidKey(questId, saveData, def);
+  if (saveData.questStyleTokenPaid.includes(paidKey)) return 0;
+  saveData.questStyleTokenPaid.push(paidKey);
   saveData.styleTokens = Math.max(0, Math.floor(saveData.styleTokens || 0)) + amount;
   return amount;
 }
@@ -157,7 +163,7 @@ export function claimQuestReward(saveData, questId) {
     /** @type {any} */
     const r = sq.rewards || {};
     grantXp(saveData, r.xp || 0);
-    const st = grantStyleTokensOnce(saveData, questId, styleTokensForQuest(questId, sq));
+    const st = grantStyleTokensOnce(saveData, questId, styleTokensForQuest(questId, sq), sq);
     if (r.credits) saveData.credits = (saveData.credits || 0) + r.credits;
     if (Array.isArray(r.items)) {
       if (!Array.isArray(saveData.stash)) saveData.stash = [];
@@ -181,7 +187,7 @@ export function claimQuestReward(saveData, questId) {
     const r = def.rewards || {};
     grantXp(saveData, r.xp || 0);
     if (r.credits) saveData.credits = (saveData.credits || 0) + r.credits;
-    const styleTokens = grantStyleTokensOnce(saveData, questId, styleTokensForQuest(questId, def));
+    const styleTokens = grantStyleTokensOnce(saveData, questId, styleTokensForQuest(questId, def), def);
     return { ok: true, rewards: r, title: def.title, styleTokens };
   }
 

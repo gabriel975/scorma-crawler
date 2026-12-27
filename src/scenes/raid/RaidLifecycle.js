@@ -228,7 +228,7 @@ export const RaidLifecycle = {
     const me = this.me;
     if (me.extracted || me.dead) return;
     me.extracted = true;
-    sfx.play('extract');
+    sfx.playWorld('extract', me.x, me.y, this, { vol: 0.85 });
     music.setExtracting(false);
     this.hud.message('EXTRACTED', 'big');
     this.hud.prompt(null);

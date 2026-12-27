@@ -6,7 +6,9 @@
  */
 import { ART_SCALE } from '../config.js';
 import { registerArtTexture } from './artScale.js';
-import { drawPlayer, drawPlayerDowned, clothesForOutfit, drawCosmeticHat } from './pixel/player.js';
+import {
+  drawPlayer, drawPlayerDowned, clothesForOutfit, drawCosmeticHat, drawAura, drawCosmeticTexture,
+} from './pixel/player.js';
 import { drawArmorBoots, drawArmorVest, drawArmorHelmet, drawArmorLayersDowned } from './pixel/armorLayers.js';
 import { pieceById, isArmorBroken } from '../data/armor.js';
 import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosmetics.js';
@@ -150,9 +152,22 @@ export function drawLookPortrait(ctx, size, look) {
   const scale = size / (16 * ART_SCALE);
   ctx.save();
   ctx.scale(scale, scale);
+  const s = ART_SCALE;
+  const tw = 16 * s;
+  const th = 16 * s;
+  ctx.fillStyle = '#0f0d12';
+  ctx.fillRect(0, 0, tw, th);
+  const auraId = look?.aura;
+  if (auraId && auraId !== 'aura_none') {
+    const kind = String(auraId).includes('rift') ? 'rift' : 'ember';
+    drawAura(ctx, kind, 0, 0, tw, th);
+  }
   drawLookFrame(ctx, look, 'down', 0);
+  const skinId = look?.weaponSkin;
+  if (skinId && skinId !== 'weaponSkin_none') {
+    drawCosmeticTexture(ctx, `cosmetic_${skinId}`, 5 * s, 10 * s, 7 * s, 4 * s);
+  }
   if (look?.hat && look.hat !== 'hat_none') {
-    const s = ART_SCALE;
     const isCrown = look.hat.includes('archon');
     const boxW = 16 * s;
     const boxH = isCrown ? 10 * s : 6 * s;

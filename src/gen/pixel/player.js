@@ -227,7 +227,7 @@ export function drawCosmeticTexture(ctx, key, ox = 0, oy = 0, w = 16 * ART_SCALE
  * @param {number} w
  * @param {number} h
  */
-function drawAura(ctx, kind, ox, oy, w, h) {
+export function drawAura(ctx, kind, ox, oy, w, h) {
   const cols = kind === 'ember'
     ? ['#ff8c5a', '#ffd35a', '#e03b3b']
     : ['#8f3fb0', '#7fe3d8', '#c98cff'];

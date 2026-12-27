@@ -507,10 +507,10 @@ export const RaidInteractables = {
     if (m.active) {
       if (this.isHatchLike(e)) this.hatchOpenUntil = this.time_ + m.timer;
       if (e.phase === 'open') {
-        sfx.play('generator');
+        sfx.playWorld('generator', e.x, e.y, this, { vol: 0.7 });
         e.sprite.setTint(this.isHatchLike(e) ? 0x7fd0ff : 0x58c45e);
       } else {
-        sfx.play('siren');
+        sfx.playWorld('siren', e.x, e.y, this, { vol: 0.65 });
         e.sprite.setTint(0xffd35a);
       }
     } else {
