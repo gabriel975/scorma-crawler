@@ -16,6 +16,8 @@ import {
   initRenderQuality,
   normalizeGraphicsMode,
   readDisplayMetrics,
+  refreshRenderQuality,
+  getRenderQuality,
 } from './systems/renderQuality.js';
 
 mountVersionBadge();
@@ -59,7 +61,13 @@ initRenderQuality(game, {
   getMode: () => normalizeGraphicsMode(save.data?.settings?.graphics),
 });
 if (DEBUG || EDITOR) {
-  window.__scorma = { game, app, save };
+  window.__scorma = {
+    game,
+    app,
+    save,
+    refreshRenderQuality,
+    getRenderQuality,
+  };
   import('./data/biomes.js').then((m) => { app.__biomes = m.BIOMES; });
   import('./ui/stash.js').then((m) => {
     window.__scorma.getStashScreen = m.getStashScreen;

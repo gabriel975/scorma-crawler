@@ -35,17 +35,18 @@ export class RaidAtmosphere {
     this.pool = [];
 
     const tint = hazeColor(biome);
-    // Single lightweight screen-space tint — keep alpha modest so fog/lighting still read.
-    // Match darkRT: center + inverse scale under the live camera zoom / backing store.
+    // Screen-space tint on the zoom=1 overlay camera (same as darkRT).
     const rs = scene._renderScale
       || (scene.scale?.width ? scene.scale.width / GAME_WIDTH : RENDER_SCALE);
-    const screenW = GAME_WIDTH * rs;
-    const screenH = GAME_HEIGHT * rs;
-    this.haze = scene.add.rectangle(screenW / 2, screenH / 2, screenW, screenH, tint.color, tint.alpha)
+    const w = scene.scale?.width || (GAME_WIDTH * rs);
+    const h = scene.scale?.height || (GAME_HEIGHT * rs);
+    this.haze = scene.add.rectangle(w / 2, h / 2, w, h, tint.color, tint.alpha)
       .setOrigin(0.5, 0.5)
-      .setScale(1 / rs)
+      .setScale(1)
       .setScrollFactor(0)
       .setDepth(DEPTH_FOG_TINT);
+    // scene.atmosphere is assigned after construct — bind haze for overlay layout now.
+    scene.atmosphere = this;
     layoutScreenSpaceOverlay(scene, rs);
 
     const style = particleStyle(biome);

@@ -19,6 +19,15 @@ export const MAX_BACKING_HEIGHT = 1080;
 /** Floor / performance mode size. */
 export const PERF_RENDER_SCALE = RENDER_SCALE; // 2 → 960×540
 
+/**
+ * Base darkness-mask scale (960×540). At runtime the mask matches the live
+ * canvas size on a zoom=1 overlay camera so soft lights stay aligned; Auto
+ * quality steps shrink the canvas (and thus the mask) for school-laptop FPS.
+ */
+export const LIGHT_MASK_SCALE = RENDER_SCALE;
+export const LIGHT_MASK_WIDTH = GAME_WIDTH * LIGHT_MASK_SCALE;
+export const LIGHT_MASK_HEIGHT = GAME_HEIGHT * LIGHT_MASK_SCALE;
+
 /** Discrete quality fractions of the native auto target (1 = sharpest). */
 export const AUTO_QUALITY_STEPS = [1, 0.75, 0.5];
 
@@ -287,41 +296,127 @@ export function syncRaidScreenSpace(game, renderScale) {
 }
 
 /**
- * Position/size darkRT + biome haze under arbitrary camera zoom.
- * scrollFactor(0) objects are zoomed by the camera; inverse-scale keeps them 1:1 with the canvas.
+ * Mark a Game Object as overlay-only (hidden from main, shown on RaidOverlay).
+ * Phaser cameraFilter bits = cameras that IGNORE the object.
+ * @param {any} scene
+ * @param {any} obj
+ */
+export function markOverlayOnly(scene, obj) {
+  if (!obj || !scene?._overlayCam) return;
+  const ov = scene._overlayCam;
+  let filter = 0;
+  for (const c of scene.cameras.cameras) {
+    if (c && c !== ov) filter |= c.id;
+  }
+  obj.cameraFilter = filter;
+}
+
+/**
+ * Hide a world object from the overlay camera (keep on main).
+ * @param {any} scene
+ * @param {any} obj
+ */
+export function markWorldOnly(scene, obj) {
+  if (!obj || !scene?._overlayCam) return;
+  obj.cameraFilter |= scene._overlayCam.id;
+}
+
+/**
+ * Ensure a zoom=1 overlay camera exists that only draws darkRT (+ optional haze).
+ * Main-camera zoom must not transform the fog texture — that caused the light pool
+ * to drift downward at zoom>2.
+ * @param {any} scene RaidScene
+ */
+export function ensureOverlayCamera(scene) {
+  if (!scene?.cameras) return null;
+  const main = scene.cameras.main;
+  const w = scene.scale?.width || main?.width || LIGHT_MASK_WIDTH;
+  const h = scene.scale?.height || main?.height || LIGHT_MASK_HEIGHT;
+  let cam = scene._overlayCam;
+  if (!cam || !cam.scene) {
+    cam = scene.cameras.add(0, 0, w, h);
+    cam.setName('RaidOverlay');
+    cam.setZoom(1);
+    cam.setScroll(0, 0);
+    cam.setRoundPixels(false);
+    scene._overlayCam = cam;
+    if (!scene._overlayHooked) {
+      scene._overlayHooked = true;
+      scene.events.on('addedtoscene', (go) => {
+        if (!go || go === scene.darkRT || go === scene.atmosphere?.haze) return;
+        markWorldOnly(scene, go);
+      });
+    }
+  } else if (Math.abs(cam.width - w) > 0.5 || Math.abs(cam.height - h) > 0.5) {
+    cam.setSize(w, h);
+  }
+  cam.setZoom(1);
+  cam.setScroll(0, 0);
+
+  const keep = new Set([scene.darkRT, scene.atmosphere?.haze].filter(Boolean));
+  const kids = scene.children?.list;
+  if (kids?.length) {
+    for (let i = 0; i < kids.length; i++) {
+      const c = kids[i];
+      if (!c) continue;
+      if (keep.has(c)) markOverlayOnly(scene, c);
+      else markWorldOnly(scene, c);
+    }
+  }
+  for (const o of keep) markOverlayOnly(scene, o);
+  return cam;
+}
+
+/**
+ * Position/size darkRT + biome haze under a zoom=1 overlay camera.
+ * Mask buffer matches the live canvas (1:1 pixels) so cutouts never drift when
+ * zoom≠2; Auto quality steps still cap fill-rate by shrinking the canvas.
  * @param {any} scene RaidScene
  * @param {number} renderScale
  */
 export function layoutScreenSpaceOverlay(scene, renderScale) {
   const rs = renderScale || PERF_RENDER_SCALE;
-  const screenW = GAME_WIDTH * rs;
-  const screenH = GAME_HEIGHT * rs;
-  const inv = 1 / rs;
+  const w = Math.max(2, Math.round(scene.scale?.width || (GAME_WIDTH * rs)));
+  const h = Math.max(2, Math.round(scene.scale?.height || (GAME_HEIGHT * rs)));
+
+  ensureOverlayCamera(scene);
 
   if (scene.darkRT) {
     const rt = scene.darkRT;
-    // Phaser RenderTexture: resize buffer when dimensions change.
+    // 1:1 with canvas on the zoom=1 overlay camera.
     if (typeof rt.resize === 'function'
-      && (Math.abs(rt.width - screenW) > 0.5 || Math.abs(rt.height - screenH) > 0.5)) {
-      rt.resize(screenW, screenH);
+      && (Math.abs(rt.width - w) > 0.5 || Math.abs(rt.height - h) > 0.5)) {
+      rt.resize(w, h);
     }
-    rt.setPosition(screenW / 2, screenH / 2);
-    rt.setOrigin(0.5, 0.5);
-    rt.setScale(inv);
+    const dt = rt.texture;
+    if (dt && typeof dt.setIsSpriteTexture === 'function') dt.setIsSpriteTexture(false);
     rt.setScrollFactor(0);
+    rt.setOrigin(0.5, 0.5);
+    rt.setPosition(w / 2, h / 2);
+    rt.setScale(1);
   }
 
   const haze = scene.atmosphere?.haze;
   if (haze) {
-    // Rectangle display size is authoring size × scale; keep buffer coords in screen space.
-    if (typeof haze.setSize === 'function') haze.setSize(screenW, screenH);
-    haze.setPosition(screenW / 2, screenH / 2);
-    haze.setOrigin(0.5, 0.5);
-    haze.setScale(inv);
+    if (typeof haze.setSize === 'function') haze.setSize(w, h);
     haze.setScrollFactor(0);
+    haze.setOrigin(0.5, 0.5);
+    haze.setPosition(w / 2, h / 2);
+    haze.setScale(1);
   }
 
+  // Paint space uses live camera zoom (world → canvas pixels).
   scene._renderScale = rs;
+  scene._lightMaskScale = rs;
+}
+
+/**
+ * Keep overlay camera + fog layout in sync after resize / quality changes.
+ * @param {any} scene
+ */
+export function syncOverlayToCamera(scene) {
+  if (!scene) return;
+  layoutScreenSpaceOverlay(scene, scene._renderScale || PERF_RENDER_SCALE);
 }
 
 /**
@@ -342,6 +437,8 @@ export class RenderQualityController {
     this.cooldownMs = 0;
     this.upBanMs = 0;
     this.bannedMinStep = 0;
+    /** @type {GraphicsMode | null} */
+    this._lastMode = null;
     /** @type {number | null} */
     this._lastFpsWall = null;
     /** @type {{ w: number, h: number, renderScale: number } | null} */
@@ -352,6 +449,16 @@ export class RenderQualityController {
     };
     this._bound = false;
     this._applying = false;
+  }
+
+  /** Clear FPS hysteresis so an explicit Auto switch can return to sharp. */
+  resetAutoHysteresis() {
+    this.lowMs = 0;
+    this.highMs = 0;
+    this.cooldownMs = 0;
+    this.upBanMs = 0;
+    this.bannedMinStep = 0;
+    this._lastFpsWall = null;
   }
 
   bind() {
@@ -382,8 +489,24 @@ export class RenderQualityController {
   refresh(opts = {}) {
     if (this._applying) return this.current;
     const mode = normalizeGraphicsMode(this.getMode());
-    if (mode === 'performance') this.qualityStep = AUTO_QUALITY_STEPS.length - 1;
-    else if (opts.qualityStep != null) this.qualityStep = opts.qualityStep | 0;
+    const prevMode = this._lastMode;
+    if (mode === 'performance') {
+      this.qualityStep = AUTO_QUALITY_STEPS.length - 1;
+    } else if (opts.qualityStep != null) {
+      this.qualityStep = opts.qualityStep | 0;
+    } else if (prevMode === 'performance' && mode === 'auto') {
+      // Explicit Performance → Auto: restore sharpest and clear stale cooldowns/bans.
+      this.qualityStep = 0;
+      this.resetAutoHysteresis();
+    } else if (
+      (opts.reason === 'settings' || opts.reason === 'settings-auto')
+      && mode === 'auto'
+      && opts.qualityStep == null
+    ) {
+      // Settings save to Auto (even if already Auto): prefer sharp unless FPS steps later.
+      this.qualityStep = 0;
+      this.resetAutoHysteresis();
+    }
 
     const parent = this.game?.canvas?.parentElement || (typeof document !== 'undefined' ? document.getElementById('game') : null);
     const { parentW, parentH, dpr } = readDisplayMetrics(parent);
@@ -394,8 +517,10 @@ export class RenderQualityController {
     // Skip no-op resize jitter
     if (this.current && !opts.force) {
       if (Math.abs(this.current.w - size.w) < RESIZE_EPSILON_PX
-        && Math.abs(this.current.h - size.h) < RESIZE_EPSILON_PX) {
+        && Math.abs(this.current.h - size.h) < RESIZE_EPSILON_PX
+        && prevMode === mode) {
         syncRaidScreenSpace(this.game, size.renderScale);
+        this._lastMode = mode;
         return this.current;
       }
     }
@@ -405,6 +530,7 @@ export class RenderQualityController {
       applyBackingSize(this.game, size, { force: !!opts.force });
       this.current = size;
       this.qualityStep = size.qualityStep ?? this.qualityStep;
+      this._lastMode = mode;
     } finally {
       this._applying = false;
     }

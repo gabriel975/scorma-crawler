@@ -6,7 +6,12 @@ import {
 import { setBlueprintChanceMul, setHealDropMul } from '../../systems/loot.js';
 import { GAME_WIDTH, GAME_HEIGHT, TILE, TIER_COLORS, DEBUG, EDITOR, RENDER_SCALE, ART_SCALE, WORLD_ART_SCALE } from '../../config.js';
 import { applyRectHitbox, applyArtScale, bodyPx } from '../../gen/artScale.js';
-import { getRenderQuality, layoutScreenSpaceOverlay } from '../../systems/renderQuality.js';
+import {
+  getRenderQuality,
+  layoutScreenSpaceOverlay,
+  LIGHT_MASK_WIDTH,
+  LIGHT_MASK_HEIGHT,
+} from '../../systems/renderQuality.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
@@ -341,25 +346,32 @@ export const RaidMapBuilder = {
     ));
     this.explored = this.vision.explored;
     this.coneGfx = this.make.graphics({ add: false });
-    // Screen-space fog: size follows current backing store; zoom = backingW / GAME_WIDTH
-    // so the visible world stays 480×270. Inverse-scale keeps darkRT 1:1 with the canvas.
+    // Screen-space fog: camera zoom = backingW / GAME_WIDTH (world view stays 480×270).
+    // Darkness mask stays at LIGHT_MASK 960×540 and is laid out under the live zoom.
     const rq = getRenderQuality();
     rq?.refresh?.({ reason: 'raid-vision' });
     const rs = (this.scale?.width ? this.scale.width / GAME_WIDTH : null)
       || rq?.current?.renderScale
       || RENDER_SCALE;
-    const screenW = GAME_WIDTH * rs;
-    const screenH = GAME_HEIGHT * rs;
-    this.darkRT = this.add.renderTexture(screenW / 2, screenH / 2, screenW, screenH)
-      .setOrigin(0.5, 0.5)
-      .setScale(1 / rs)
-      .setScrollFactor(0)
-      .setDepth(DEPTH_DARKNESS);
-    this.lightImg = this.make.image({ key: 'light', add: false });
-    this._renderScale = rs;
-    // Fog mask is screen-space (scrollFactor 0). Camera follow finalizes scroll in preRender.
     const cam = this.cameras.main;
     cam.setZoom(rs);
+    // Fog lives on a zoom=1 overlay camera so main zoom never skews the mask.
+    const bw = this.scale?.width || LIGHT_MASK_WIDTH;
+    const bh = this.scale?.height || LIGHT_MASK_HEIGHT;
+    this.darkRT = this.add.renderTexture(bw / 2, bh / 2, bw, bh)
+      .setOrigin(0.5, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH_DARKNESS);
+    // RenderTexture defaults to sprite-texture Y-invert on draw. We draw in screen
+    // space and display the RT itself — disable invert or cutouts flip (light drift).
+    const dt = this.darkRT.texture;
+    if (dt && typeof dt.setIsSpriteTexture === 'function') dt.setIsSpriteTexture(false);
+    else if (typeof this.darkRT.setIsSpriteTexture === 'function') this.darkRT.setIsSpriteTexture(false);
+    this.lightImg = this.make.image({ key: 'light', add: false });
+    this._renderScale = rs;
+    this._lightMaskScale = rs;
+    layoutScreenSpaceOverlay(this, rs);
+    // Follow lerp finalizes scroll in preRender — then paint mask in screen space.
     const prevPreRender = cam.preRender;
     cam.preRender = (resolution) => {
       prevPreRender.call(cam, resolution);

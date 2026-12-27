@@ -38,7 +38,7 @@ import { keystoneScavengerEye } from '../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../systems/worldSnap.js';
 import { PROP_LIGHT } from './raid/constants.js';
 import { updateGlowSprites } from './raid/RaidAtmosphere.js';
-import { getRenderQuality } from '../systems/renderQuality.js';
+import { getRenderQuality, LIGHT_MASK_SCALE } from '../systems/renderQuality.js';
 
 import { RaidMapBuilder } from './raid/RaidMapBuilder.js';
 import { RaidNetSync } from './raid/RaidNetSync.js';
@@ -221,6 +221,11 @@ export default class RaidScene extends Phaser.Scene {
     this.tileAnim = null;
     this.atmosphere?.destroy?.();
     this.atmosphere = null;
+    if (this._overlayCam) {
+      try { this.cameras?.remove?.(this._overlayCam, true); } catch (_) { /* ignore */ }
+      this._overlayCam = null;
+      this._overlayHooked = false;
+    }
     if (this.glowSprites) {
       for (const s of this.glowSprites) s.destroy();
       this.glowSprites = null;
@@ -1101,36 +1106,39 @@ export default class RaidScene extends Phaser.Scene {
     const halo = this._visionHalo ?? (me?.lightRadius || RULES.fog?.halo || 48);
     if (!me || !rt || !this.vision?.cone?.length) return;
     const cam = this.cameras.main;
-    const zoom = cam.zoom || RENDER_SCALE;
-    // worldView is the zoomed viewport top-left (scrollX/Y alone is NOT — it would
-    // shift every cutout by +(GAME_WIDTH/2)*(zoom-1) = +240,+135 under zoom=2).
+    const camZoom = cam.zoom || RENDER_SCALE;
+    // Overlay camera is zoom=1 and darkRT is 1:1 with the canvas, so paint with
+    // the live camera zoom (world → canvas pixels).
+    const maskZoom = this._lightMaskScale || camZoom || LIGHT_MASK_SCALE || RENDER_SCALE;
+    // worldView is the zoomed viewport top-left (scrollX alone is NOT when cam.width
+    // is the backing store). Prefer live worldView; fall back with cam-sized inset.
     const wvx = cam.worldView?.x
-      ?? (cam.scrollX + (cam.width - cam.width / zoom) * 0.5);
+      ?? (cam.scrollX + (cam.width - cam.width / camZoom) * 0.5);
     const wvy = cam.worldView?.y
-      ?? (cam.scrollY + (cam.height - cam.height / zoom) * 0.5);
-    const toScreen = (wx, wy) => [(wx - wvx) * zoom, (wy - wvy) * zoom];
+      ?? (cam.scrollY + (cam.height - cam.height / camZoom) * 0.5);
+    const toMask = (wx, wy) => [(wx - wvx) * maskZoom, (wy - wvy) * maskZoom];
     rt.clear();
     rt.fill(0x05040a, me.dead ? 0.6 : 0.8);
     const g = this.coneGfx;
     g.clear();
     g.fillStyle(0xffffff, 1);
     const cone = this.vision.cone;
-    const [c0x, c0y] = toScreen(cone[0][0], cone[0][1]);
+    const [c0x, c0y] = toMask(cone[0][0], cone[0][1]);
     g.beginPath();
     g.moveTo(c0x, c0y);
     for (let i = 1; i < cone.length; i++) {
-      const [px, py] = toScreen(cone[i][0], cone[i][1]);
+      const [px, py] = toMask(cone[i][0], cone[i][1]);
       g.lineTo(px, py);
     }
     g.closePath();
     g.fillPath();
     const halo_ = this.vision.halo;
     if (halo_.length) {
-      const [h0x, h0y] = toScreen(halo_[0][0], halo_[0][1]);
+      const [h0x, h0y] = toMask(halo_[0][0], halo_[0][1]);
       g.beginPath();
       g.moveTo(h0x, h0y);
       for (let i = 1; i < halo_.length; i++) {
-        const [px, py] = toScreen(halo_[i][0], halo_[i][1]);
+        const [px, py] = toMask(halo_[i][0], halo_[i][1]);
         g.lineTo(px, py);
       }
       g.closePath();
@@ -1138,26 +1146,26 @@ export default class RaidScene extends Phaser.Scene {
     }
     rt.erase(g, 0, 0);
     const li = this.lightImg;
-    // light texture is ART_SCALE×; scale so world radius maps to screen pixels.
+    // light texture is ART_SCALE×; scale so world radius maps to mask pixels.
     const lightBase = 128 * ART_SCALE;
     li.setAlpha(0.9);
-    li.setScale((halo * 2.6 * zoom) / lightBase);
+    li.setScale((halo * 2.6 * maskZoom) / lightBase);
     {
-      const [lx, ly] = toScreen(observer.x, observer.y);
+      const [lx, ly] = toMask(observer.x, observer.y);
       rt.erase(li, lx, ly);
     }
     // Scout Module clears fog globally; still punch a soft light hole at the drone for readability
     if (me.drone?.scoutActive()) {
       li.setAlpha(0.35);
-      li.setScale((280 * 2 * zoom) / lightBase);
-      const [lx, ly] = toScreen(me.drone.x, me.drone.y);
+      li.setScale((280 * 2 * maskZoom) / lightBase);
+      const [lx, ly] = toMask(me.drone.x, me.drone.y);
       rt.erase(li, lx, ly);
     }
     if (this._allyLights?.length) {
       li.setAlpha(0.85);
       for (const al of this._allyLights) {
-        li.setScale((al.r * 2 * zoom) / lightBase);
-        const [lx, ly] = toScreen(al.x, al.y);
+        li.setScale((al.r * 2 * maskZoom) / lightBase);
+        const [lx, ly] = toMask(al.x, al.y);
         rt.erase(li, lx, ly);
       }
     }
@@ -1168,8 +1176,8 @@ export default class RaidScene extends Phaser.Scene {
       const ty = Math.floor(l.y / TILE);
       if (!this.vision.isExplored(tx, ty)) return;
       li.setAlpha(0.8);
-      li.setScale((l.r * 2 * zoom) / lightBase);
-      const [lx, ly] = toScreen(l.x, l.y);
+      li.setScale((l.r * 2 * maskZoom) / lightBase);
+      const [lx, ly] = toMask(l.x, l.y);
       rt.erase(li, lx, ly);
     };
     for (const l of this.staticLights) if (!l.dim) drawLight(l);

@@ -21,6 +21,10 @@ import {
   RES_SWITCH_COOLDOWN_MS,
   RES_DOWNSCALE_COOLDOWN_MS,
   RES_STEP_BAN_MS,
+  LIGHT_MASK_SCALE,
+  LIGHT_MASK_WIDTH,
+  LIGHT_MASK_HEIGHT,
+  RenderQualityController,
 } from '../src/systems/renderQuality.js';
 
 assert.equal(PERF_RENDER_SCALE, RENDER_SCALE);
@@ -163,5 +167,42 @@ assert.deepEqual(AUTO_QUALITY_STEPS, [1, 0.75, 0.5]);
 assert.equal(snapBackingSize(100).w, GAME_WIDTH * PERF_RENDER_SCALE);
 assert.ok(RES_DOWNSCALE_COOLDOWN_MS > RES_SWITCH_COOLDOWN_MS);
 assert.ok(FPS_UP_HOLD_MS > FPS_DOWN_HOLD_MS);
+
+{
+  // Base mask constants match the performance floor (runtime mask tracks canvas).
+  assert.equal(LIGHT_MASK_SCALE, RENDER_SCALE);
+  assert.equal(LIGHT_MASK_WIDTH, GAME_WIDTH * RENDER_SCALE);
+  assert.equal(LIGHT_MASK_HEIGHT, GAME_HEIGHT * RENDER_SCALE);
+}
+
+{
+  // Performance → Auto must restore sharp step 0 and clear hysteresis.
+  let mode = 'performance';
+  const fakeGame = {
+    scale: {
+      width: 960,
+      height: 540,
+      resize(w, h) { this.width = w; this.height = h; },
+      on() {},
+      off() {},
+    },
+    canvas: { parentElement: { clientWidth: 1920, clientHeight: 1080 } },
+    scene: { getScene: () => null, isActive: () => false },
+  };
+  const ctl = new RenderQualityController(fakeGame, { getMode: () => mode });
+  ctl.refresh({ reason: 'init', force: true });
+  assert.equal(ctl.qualityStep, AUTO_QUALITY_STEPS.length - 1);
+  assert.equal(ctl.current?.w, 960);
+  // Simulate FPS ban leftover while on Performance
+  ctl.cooldownMs = 9999;
+  ctl.upBanMs = 9999;
+  ctl.bannedMinStep = 0;
+  mode = 'auto';
+  const sharp = ctl.refresh({ reason: 'settings', force: true });
+  assert.equal(ctl.qualityStep, 0, 'Auto after Performance resets to sharp step');
+  assert.equal(sharp.w, 1920);
+  assert.equal(ctl.cooldownMs, 0);
+  assert.equal(ctl.upBanMs, 0);
+}
 
 console.log('test-render-quality: ok');

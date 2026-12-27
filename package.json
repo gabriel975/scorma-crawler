@@ -42,6 +42,7 @@
     "test:hitbox-parity": "node scripts/test-hitbox-parity.mjs",
     "test:layered-armor": "node scripts/test-layered-armor.mjs",
     "test:vector-anim-e2e": "node scripts/playwright/vector-anim-e2e.mjs",
+    "test:lighting-align-e2e": "node scripts/playwright/lighting-align-e2e.mjs",
     "test:player-facing": "node scripts/test-player-facing.mjs",
     "test:player-facing-e2e": "node scripts/playwright/player-facing-e2e.mjs"
   },
