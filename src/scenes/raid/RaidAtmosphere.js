@@ -15,6 +15,7 @@ import {
   MAX_GLOW_SPRITES,
 } from './constants.js';
 import { ParticleBudget, allocateGlowSlots } from './visualBudgets.js';
+import { isLiveGameObject } from '../../systems/animJuice.js';
 
 export { ParticleBudget, allocateGlowSlots } from './visualBudgets.js';
 
@@ -84,7 +85,7 @@ export class RaidAtmosphere {
     let img = null;
     while (this.pool.length) {
       const cand = this.pool.pop();
-      if (cand && cand.scene && cand.scene.sys && !cand.destroyed) {
+      if (isLiveGameObject(cand)) {
         img = cand;
         break;
       }
