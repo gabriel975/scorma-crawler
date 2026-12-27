@@ -1,0 +1,236 @@
+/**
+ * Deep-dive solo + co-op carry, cosmetic buy/equip UI.
+ * Run after build: npm run build && npx vite preview --port 4173
+ */
+import '../stub-location.mjs';
+import { spawn } from 'child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SAVE_KEY } from '../../src/config.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const PORT = Number(process.env.SCORMA_PORT || 4173);
+const BASE = `http://127.0.0.1:${PORT}/scorma-crawler/`;
+
+async function waitServer(url, ms = 90000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    try {
+      const r = await fetch(url, { redirect: 'manual' });
+      if (r.ok || r.status === 304) return;
+    } catch (_) { /* retry */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`server not up: ${url}`);
+}
+
+async function ensurePreview() {
+  try {
+    await waitServer(BASE, 2000);
+    return null;
+  } catch {
+    const child = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+      cwd: ROOT, stdio: 'ignore', detached: true,
+    });
+    await waitServer(BASE);
+    return child;
+  }
+}
+
+function baseSave(extra = {}) {
+  return {
+    version: 6,
+    name: 'DeepTester',
+    nameSet: true,
+    credits: 200,
+    xp: 0,
+    level: 8,
+    raidTiers: { foundry: 2, conservatory: 2, catacombs: 2, observatory: 2 },
+    styleTokens: 80,
+    cosmeticOwned: ['outfit_foundry', 'hat_scout'],
+    cosmetics: { outfit: 'outfit_foundry', hat: 'hat_none', aura: 'aura_none', weaponSkin: 'weaponSkin_none' },
+    stash: [],
+    loadout: { bag: [], primary: null, secondary: null, melee: null, helmet: null, vest: null, boots: null },
+    settings: { sound: false, shake: false, lowFx: true },
+    selectedMap: 'foundry',
+    ...extra,
+  };
+}
+
+async function waitRaidDepth(page, depth, timeout = 50000) {
+  await page.waitForFunction((d) => {
+    const r = window.__scorma?.game?.scene?.getScene?.('Raid');
+    return r?.me && r?.deepDive?.active && r.deepDive.depth === d;
+  }, depth, { timeout });
+}
+
+async function soloDeepDiveFlow(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave(),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true });
+  });
+  await waitRaidDepth(page, 1);
+
+  const beforeDescend = await page.evaluate(async () => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.me.credits = 42;
+    raid.me.kills = 3;
+    return { credits: raid.me.credits, kills: raid.me.kills, depth: raid.deepDive.depth };
+  });
+  if (beforeDescend.credits !== 42) throw new Error('solo: could not set raid credits');
+
+  await page.evaluate(() => {
+    window.__scorma.game.scene.getScene('Raid').beginDeepDescent();
+  });
+  await waitRaidDepth(page, 2);
+
+  const afterDescend = await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    return {
+      credits: raid.me.credits,
+      kills: raid.me.kills,
+      depth: raid.deepDive.depth,
+      accKills: raid.deepDive.accKills,
+    };
+  });
+  if (afterDescend.depth !== 2 || afterDescend.credits !== 42) {
+    throw new Error(`solo descend carry fail: ${JSON.stringify(afterDescend)}`);
+  }
+
+  await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.me.credits = 99;
+    raid.me.extracted = true;
+    raid.finishRaid('extracted', 'e2e-hatch');
+  });
+  await page.waitForFunction(() => !window.__scorma?.game?.scene?.isActive?.('Raid'), { timeout: 30000 });
+  const extracted = await page.evaluate(() => {
+    const d = window.__scorma.save.data;
+    return { credits: d.credits, raids: d.stats?.raids };
+  });
+  if (!extracted.credits || extracted.credits < 200) {
+    throw new Error(`solo extract credits fail: ${JSON.stringify(extracted)}`);
+  }
+  return { beforeDescend, afterDescend, extracted };
+}
+
+async function cosmeticBuyEquip(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  const save = baseSave({ styleTokens: 60, cosmeticOwned: ['hat_scout'] });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), { key: SAVE_KEY, save });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.stash());
+  await page.waitForTimeout(400);
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^lobby$/i.test(b.textContent?.trim() || ''))?.click());
+  await page.waitForTimeout(400);
+  await page.click('button:has-text("Cosmetics")');
+  await page.waitForSelector('.cosmetics-body');
+  await page.click('button.cosmetics-tab:has-text("Outfit")');
+  await page.click('.cosmetics-cell:has-text("Voidweave")');
+  const portraitFoundry = await page.locator('.cosmetics-preview-img').getAttribute('src');
+  await page.click('button:has-text("Buy")');
+  await page.waitForTimeout(300);
+  await page.click('button:has-text("Equip")');
+  await page.waitForTimeout(300);
+  const equipped = await page.evaluate(() => window.__scorma.save.data.cosmetics.outfit);
+  const owned = await page.evaluate(() => window.__scorma.save.data.cosmeticOwned.includes('outfit_void'));
+  await page.click('.cosmetics-cell:has-text("Slag-Stained Coat")');
+  const portraitVoid = await page.locator('.cosmetics-preview-img').getAttribute('src');
+  if (!owned || equipped !== 'outfit_void') {
+    throw new Error(`cosmetic buy/equip failed owned=${owned} outfit=${equipped}`);
+  }
+  if (portraitFoundry === portraitVoid) {
+    throw new Error('outfit preview did not change between foundry and void selection');
+  }
+  return { equipped, owned, portraitChanged: portraitFoundry !== portraitVoid };
+}
+
+/** Guest client: deepDescend net message must keep local carry (co-op path). */
+async function coopGuestDescendCarry(page) {
+  await page.goto(`${BASE}?debug=1`, { waitUntil: 'networkidle', timeout: 120000 });
+  await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), {
+    key: SAVE_KEY, save: baseSave({ name: 'Guest' }),
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true }));
+  await waitRaidDepth(page, 1);
+
+  await page.evaluate(() => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    raid.solo = false;
+    raid.isAuthority = false;
+    raid.me.credits = 22;
+    raid.me.kills = 1;
+    raid.net = { connected: true, myId: raid.myId, isHost: false };
+    raid.applyDeepDescendNet({
+      seed: 424242,
+      hasBoss: false,
+      tier: 'nightmare',
+      mutators: raid.mods?.mutators || [],
+      deepDive: {
+        active: true,
+        depth: 2,
+        chainRewardMul: 1.1,
+        baseSeed: raid.deepDive.baseSeed,
+        accKills: 2,
+        accCredits: 5,
+      },
+      carry: {
+        'other-peer': {
+          inv: { bag: [], eq: {}, slots: 10, weight: 12 },
+          credits: 11,
+          kills: 0,
+          xp: 0,
+          hp: 100,
+        },
+      },
+    });
+  });
+  await waitRaidDepth(page, 2, 60000);
+  const state = await page.evaluate(() => {
+    const r = window.__scorma.game.scene.getScene('Raid');
+    return { credits: r.me.credits, kills: r.me.kills, depth: r.deepDive.depth };
+  });
+  if (state.credits !== 22 || state.depth !== 2) {
+    throw new Error(`coop guest carry fail: ${JSON.stringify(state)}`);
+  }
+  return state;
+}
+
+async function main() {
+  const vite = await ensurePreview();
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const report = { solo: null, cosmetics: null, coop: null, errors: [] };
+  try {
+    const soloPage = await browser.newPage();
+    report.solo = await soloDeepDiveFlow(soloPage);
+    await soloPage.close();
+    const cosPage = await browser.newPage();
+    report.cosmetics = await cosmeticBuyEquip(cosPage);
+    await cosPage.close();
+    const coopPage = await browser.newPage();
+    report.coop = await coopGuestDescendCarry(coopPage);
+    await coopPage.close();
+  } catch (e) {
+    report.errors.push(String(e?.message || e));
+    console.error(e);
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    if (vite) try { process.kill(-vite.pid, 'SIGTERM'); } catch (_) { /* ignore */ }
+  }
+  console.log(JSON.stringify(report, null, 2));
+  if (report.errors.length) {
+    console.error('features-v36-deep-dive-flow: FAIL');
+  } else {
+    console.log('features-v36-deep-dive-flow: PASS');
+  }
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
