@@ -62,8 +62,8 @@ check('offering altar bands match 3000–15000+', () => {
   assert.equal(A.oddsHigh[5], 1); // Special weight on High
   assert.equal(A.oddsTop[5], 3);
 });
-check('unique room spawn chance 10%', () => {
-  assert.equal(RULES_DEFAULTS.specialRooms.chanceEach, 0.1);
+check('unique room spawn chance 50%', () => {
+  assert.equal(RULES_DEFAULTS.specialRooms.chanceEach, 0.5);
 });
 
 // ------------------------------------------------------------ Roster counts

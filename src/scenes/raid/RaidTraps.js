@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * Phase 5 PR3 — biome traps with ≥0.8s telegraphs.
- * Triggered by players OR enemies; damage hits both.
+ * Phase 5 PR3 — biome traps.
+ * Hidden until stepped on, then telegraph, fire once, and remain spent.
+ * Player-placed trap tools are unchanged (RaidCombatLoop).
  */
 import { TILE, WORLD_ART_SCALE } from '../../config.js';
 import { sfx } from '../../systems/sfx.js';
@@ -10,6 +11,24 @@ import {
   serializeTrapState,
   MIN_TRAP_TELEGRAPH,
 } from '../../systems/mapInteractivity.js';
+
+function applyTrapVisual(trap) {
+  if (!trap?.sprite) return;
+  if (trap.spent) {
+    trap.sprite.setVisible(true);
+    trap.sprite.setAlpha(0.7);
+    trap.sprite.setTint(0x3a3030);
+    trap.sprite.setScale(WORLD_ART_SCALE);
+    return;
+  }
+  if (trap.telegraphUntil > 0 || trap.revealed) {
+    trap.sprite.setVisible(true);
+    trap.sprite.setAlpha(0.95);
+    return;
+  }
+  trap.sprite.setVisible(false);
+  trap.sprite.setAlpha(0);
+}
 
 export const RaidTraps = {
   initBiomeTraps() {
@@ -23,12 +42,12 @@ export const RaidTraps = {
       const telegraph = Math.max(MIN_TRAP_TELEGRAPH, trapDef?.telegraph ?? 1);
       const wx = raw.x * TILE + 8;
       const wy = raw.y * TILE + 8;
-      const sprite = this.add.image(wx, wy, 'trap').setDepth(wy - 1).setAlpha(0.55);
+      const sprite = this.add.image(wx, wy, 'trap').setDepth(wy - 1).setAlpha(0).setVisible(false);
       if (kind === 'flame_glyph') sprite.setTint(0xff6a2a);
       else if (kind === 'spore_trip') sprite.setTint(0xb6e35a);
       else if (kind === 'void_pulse') sprite.setTint(0x6a3cff);
       else sprite.setTint(0xffd35a);
-      this.biomeTraps.set(raw.id, {
+      const trap = {
         id: raw.id,
         kind,
         x: raw.x,
@@ -41,31 +60,37 @@ export const RaidTraps = {
         coolingUntil: 0,
         telegraphUntil: 0,
         triggered: false,
-        tripGlint: kind === 'spore_trip',
-      });
+        revealed: false,
+        spent: false,
+        tripGlint: false,
+      };
+      this.biomeTraps.set(raw.id, trap);
+      applyTrapVisual(trap);
     }
   },
 
   /** Host tick. */
   updateBiomeTraps(_dt) {
-    if (this.training || !this.biomeTraps?.size) return;    const t = this.time_;
+    if (this.training || !this.biomeTraps?.size) return;
+    const t = this.time_;
     for (const trap of this.biomeTraps.values()) {
-      if (trap.coolingUntil > t) continue;
+      if (trap.spent) {
+        applyTrapVisual(trap);
+        continue;
+      }
       if (trap.telegraphUntil > 0) {
         if (t >= trap.telegraphUntil) {
           this.resolveBiomeTrap(trap.id);
+        } else {
+          applyTrapVisual(trap);
         }
         continue;
       }
+      applyTrapVisual(trap);
       if (!trap.armed || !this.isAuthority) continue;
       if (this._biomeTrapOccupied(trap)) {
         this.triggerBiomeTrap(trap.id);
       }
-    }
-    // Cosmetic trip-line glint for spore traps
-    for (const trap of this.biomeTraps.values()) {
-      if (!trap.tripGlint || !trap.sprite) continue;
-      trap.sprite.setAlpha(0.4 + 0.25 * Math.sin(t * 6));
     }
   },
 
@@ -86,7 +111,7 @@ export const RaidTraps = {
 
   triggerBiomeTrap(id, fromNet = false) {
     const trap = this.biomeTraps?.get?.(id);
-    if (!trap || trap.telegraphUntil > 0 || trap.coolingUntil > this.time_) return;
+    if (!trap || trap.spent || trap.telegraphUntil > 0) return;
     if (!fromNet && !this.isAuthority) {
       this.req('trapTrigger', { id }, () => this.triggerBiomeTrap(id));
       return;
@@ -94,22 +119,38 @@ export const RaidTraps = {
     const tele = Math.max(MIN_TRAP_TELEGRAPH, trap.def?.telegraph ?? 1);
     trap.telegraphUntil = this.time_ + tele;
     trap.armed = false;
-    // Visual telegraph
+    trap.revealed = true;
+    applyTrapVisual(trap);
     const r = trap.def?.radius ?? 22;
     if (trap.kind === 'void_pulse') this.telegraphRing(trap.wx, trap.wy, 4, r, tele, fromNet);
     else this.telegraphCircle(trap.wx, trap.wy, r, tele, fromNet);
     if (trap.sprite) {
-      trap.sprite.setAlpha(0.95);
       this.tweens?.add?.({ targets: trap.sprite, scale: 1.25 * WORLD_ART_SCALE, duration: tele * 1000, yoyo: true });
     }
     if (this.isAuthority && !fromNet) this.ev('trapTrigger', { id, until: trap.telegraphUntil, kind: trap.kind });
   },
 
+  /**
+   * Apply trap status effects. Kept isolated so Conservatory slow/poison
+   * can be combined with a later spore-trap fix without rewriting resolve.
+   */
+  applyBiomeTrapEffects(trap, target, dmg, element) {
+    const d = trap.def || {};
+    if (!target) return;
+    if (d.slow) target.slow = Math.max(target.slow || 0, d.slow);
+    if (d.poison) target.poison = Math.max(target.poison || 0, d.slowDuration || 3);
+    void dmg;
+    void element;
+  },
+
   resolveBiomeTrap(id, fromNet = false) {
     const trap = this.biomeTraps?.get?.(id);
-    if (!trap) return;
+    if (!trap || trap.spent) return;
     trap.telegraphUntil = 0;
     trap.triggered = true;
+    trap.spent = true;
+    trap.armed = false;
+    trap.revealed = true;
     const d = trap.def || {};
     const r = d.radius ?? 22;
     const dmg = d.dmg ?? 10;
@@ -127,15 +168,15 @@ export const RaidTraps = {
       if (Math.hypot(p.x - trap.wx, p.y - trap.wy) > r + 6) return;
       if (d.pull) {
         const a = Math.atan2(trap.wy - p.y, trap.wx - p.x);
-        p.x += Math.cos(a) * d.pull;
-        p.y += Math.sin(a) * d.pull;
-        p.sprite?.setPosition?.(p.x, p.y);
+        const nx = p.x + Math.cos(a) * d.pull;
+        const ny = p.y + Math.sin(a) * d.pull;
+        p.sprite?.setPosition?.(nx, ny);
+        p.sprite?.body?.reset?.(nx, ny);
       }
       const kx = d.knock ? Math.cos(Math.atan2(p.y - trap.wy, p.x - trap.wx)) * d.knock : 0;
       const ky = d.knock ? Math.sin(Math.atan2(p.y - trap.wy, p.x - trap.wx)) * d.knock : 0;
       p.takeDamage?.(dmg, { element, source: trap.kind, kx, ky });
-      if (d.slow) p.slow = Math.max(p.slow || 0, d.slow);
-      if (d.poison) p.poison = Math.max(p.poison || 0, d.slowDuration || 3);
+      this.applyBiomeTrapEffects(trap, p, dmg, element);
     };
 
     applyToPlayer(this.me);
@@ -145,9 +186,10 @@ export const RaidTraps = {
         if (Math.hypot(e.x - trap.wx, e.y - trap.wy) > r + (e.def?.size || 12) / 2) continue;
         if (d.pull) {
           const a = Math.atan2(trap.wy - e.y, trap.wx - e.x);
-          e.x += Math.cos(a) * d.pull;
-          e.y += Math.sin(a) * d.pull;
-          e.sprite?.setPosition?.(e.x, e.y);
+          const nx = e.x + Math.cos(a) * d.pull;
+          const ny = e.y + Math.sin(a) * d.pull;
+          e.sprite?.setPosition?.(nx, ny);
+          e.sprite?.body?.reset?.(nx, ny);
         }
         this.damageEnemy(e, {
           amount: dmg,
@@ -160,12 +202,11 @@ export const RaidTraps = {
           burn: element === 'fire' ? 2 : 0,
         });
       }
-      this.ev('trapTrigger', { id, resolve: true, kind: trap.kind });
+      this.ev('trapTrigger', { id, resolve: true, kind: trap.kind, spent: true });
     }
 
-    trap.coolingUntil = this.time_ + (d.cooldown || 8);
-    trap.armed = true;
-    if (trap.sprite) trap.sprite.setAlpha(0.55).setScale(WORLD_ART_SCALE);
+    trap.coolingUntil = 0;
+    applyTrapVisual(trap);
   },
 
   applyTrapTrigger(m) {
@@ -173,9 +214,11 @@ export const RaidTraps = {
     if (m.resolve) this.resolveBiomeTrap(m.id, true);
     else {
       const trap = this.biomeTraps?.get?.(m.id);
-      if (!trap) return;
+      if (!trap || trap.spent) return;
       trap.telegraphUntil = m.until || (this.time_ + (trap.def?.telegraph || 1));
       trap.armed = false;
+      trap.revealed = true;
+      applyTrapVisual(trap);
       const r = trap.def?.radius ?? 22;
       if (trap.kind === 'void_pulse') this.telegraphRing(trap.wx, trap.wy, 4, r, trap.def.telegraph, true);
       else this.telegraphCircle(trap.wx, trap.wy, r, trap.def?.telegraph || 1, true);
@@ -186,10 +229,17 @@ export const RaidTraps = {
     for (const s of list || []) {
       const trap = this.biomeTraps?.get?.(s.id);
       if (!trap) continue;
-      trap.armed = s.armed !== false;
+      trap.armed = s.armed !== false && !s.spent;
       trap.coolingUntil = s.coolingUntil || 0;
       trap.telegraphUntil = s.telegraphUntil || 0;
       trap.triggered = !!s.triggered;
+      trap.spent = !!s.spent || (!!s.triggered && s.armed === false && !(s.telegraphUntil > 0));
+      trap.revealed = !!s.revealed || trap.spent || trap.telegraphUntil > 0;
+      if (trap.spent) {
+        trap.armed = false;
+        trap.telegraphUntil = 0;
+      }
+      applyTrapVisual(trap);
     }
   },
 

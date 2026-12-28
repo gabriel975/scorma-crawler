@@ -555,7 +555,9 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .raid-big-map canvas {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: calc(50% - 44px);
+  width: min(480px, 92vw, calc(100dvh - 108px));
+  height: min(480px, 92vw, calc(100dvh - 108px));
   transform: translate(-50%, -50%);
   box-shadow: 0 0 0 3px #3a3546, 0 0 0 5px #000;
   image-rendering: pixelated;
@@ -563,12 +565,15 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 .raid-big-map .raid-big-map-legend {
   position: absolute;
   left: 50%;
-  top: calc(50% + 250px);
+  top: calc(50% - 44px + min(480px, 92vw, calc(100dvh - 108px)) / 2 + 8px);
+  white-space: normal;
+  max-width: 92vw;
+  text-align: center;
+  line-height: 1.35;
   transform: translateX(-50%);
   background: rgba(11, 10, 14, 0.9);
   padding: 4px 10px;
   font-size: 11px;
-  white-space: nowrap;
 }
 .raid-name-tag {
   position: absolute;

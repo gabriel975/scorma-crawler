@@ -20,9 +20,140 @@ import {
   WING_META,
 } from './wings.js';
 import { placeBiomeInteractivity } from './mapInteractivityPlace.js';
+import { buildPropForbidden, clearPropsFromPassages, clearInteractivesFromPassages, propSpotAllowed } from './propClearance.js';
 
 // Mirror cave.js tile ids (avoid circular import with cave.js).
 const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
+
+/** Rebuild the Foreman Office furniture after passage clearance so rotation cannot scatter it. */
+function arrangeForemanOffices(props, ctx) {
+  const { grid, W, H, roomMask, doorTiles, placed, containers } = ctx;
+  const forbidden = buildPropForbidden(grid, W, H, roomMask, doorTiles);
+  const solidAt = (x, y) => x < 0 || y < 0 || x >= W || y >= H || isSolid(grid[y * W + x]);
+  for (const room of placed) {
+    if (room.roomType !== 'foreman_office') continue;
+    for (let i = props.length - 1; i >= 0; i--) {
+      const p = props[i];
+      if (p.x >= room.x && p.x < room.x + room.w && p.y >= room.y && p.y < room.y + room.h) props.splice(i, 1);
+    }
+    const taken = new Set([
+      ...props.map((p) => `${p.x},${p.y}`),
+      ...(containers || []).map((c) => `${c.x},${c.y}`),
+    ]);
+    const floor = [];
+    const deskWalls = [];
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+      for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+        const t = grid[y * W + x];
+        if (t === T.WALL) deskWalls.push({ x, y });
+        else if ((t === T.FLOOR || t === T.PAD || t === T.RUBBLE) && propSpotAllowed(x, y, forbidden, roomMask, W) && !taken.has(`${x},${y}`)) {
+          floor.push({ x, y });
+        }
+      }
+    }
+    if (!floor.length) continue;
+    const block = deskWalls.length
+      ? {
+        x: deskWalls.reduce((s, p) => s + p.x, 0) / deskWalls.length,
+        y: deskWalls.reduce((s, p) => s + p.y, 0) / deskWalls.length,
+      }
+      : { x: room.x + room.w / 2, y: room.y + room.h / 2 };
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let front = dirs[0];
+    let frontScore = -1;
+    for (const [dx, dy] of dirs) {
+      let score = 0;
+      for (const wall of deskWalls) {
+        const nx = Math.round(wall.x + dx);
+        const ny = Math.round(wall.y + dy);
+        if (floor.some((s) => s.x === nx && s.y === ny)) score += 3;
+        if (floor.some((s) => s.x === nx + dx && s.y === ny + dy)) score += 1;
+      }
+      if (score > frontScore) {
+        frontScore = score;
+        front = [dx, dy];
+      }
+    }
+    const [fx, fy] = front;
+    const sx = -fy;
+    const sy = fx;
+    const free = new Map(floor.map((s) => [`${s.x},${s.y}`, s]));
+    const takeAt = (x, y) => {
+      const key = `${x},${y}`;
+      const spot = free.get(key);
+      if (!spot) return null;
+      free.delete(key);
+      const idx = floor.findIndex((s) => s.x === x && s.y === y);
+      if (idx >= 0) floor.splice(idx, 1);
+      return spot;
+    };
+    const takeBest = (rank) => {
+      let best = null;
+      let bestScore = Infinity;
+      for (const spot of free.values()) {
+        const score = rank(spot);
+        if (score < bestScore) {
+          bestScore = score;
+          best = spot;
+        }
+      }
+      return best ? takeAt(best.x, best.y) : null;
+    };
+    const put = (kind, spot, extra = null) => {
+      if (!spot) return null;
+      const prop = extra ? { x: spot.x, y: spot.y, kind, ...extra } : { x: spot.x, y: spot.y, kind };
+      props.push(prop);
+      taken.add(`${spot.x},${spot.y}`);
+      return prop;
+    };
+    const besideBlock = (s) => deskWalls.some((w) => Math.abs(w.x - s.x) + Math.abs(w.y - s.y) === 1);
+    const frontOfBlock = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy;
+    const openAround = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => free.has(`${x + dx},${y + dy}`)).length;
+    const deskRank = (s) => (besideBlock(s) ? 0 : 8) + (frontOfBlock(s) > 0.1 ? 0 : 4) + Math.hypot(s.x - block.x, s.y - block.y) - openAround(s.x, s.y) * 0.2;
+    const deskA = takeBest(deskRank);
+    const deskB = deskA
+      ? (takeAt(deskA.x + sx, deskA.y + sy) || takeAt(deskA.x - sx, deskA.y - sy) || takeBest((s) => Math.hypot(s.x - deskA.x, s.y - deskA.y) * 4 + deskRank(s)))
+      : takeBest(deskRank);
+    put('desk', deskA);
+    put('desk', deskB);
+    const desks = [deskA, deskB].filter(Boolean);
+    const deskCenter = desks.length
+      ? { x: desks.reduce((n, d) => n + d.x, 0) / desks.length, y: desks.reduce((n, d) => n + d.y, 0) / desks.length }
+      : block;
+    const adjacentToDesk = (s) => desks.some((d) => Math.abs(d.x - s.x) + Math.abs(d.y - s.y) === 1);
+    const chairSpot = takeBest((s) => {
+      const front = (s.x - deskCenter.x) * fx + (s.y - deskCenter.y) * fy;
+      return (adjacentToDesk(s) ? 0 : 20) + (front > 0.1 ? 0 : 8) + Math.hypot(s.x - deskCenter.x, s.y - deskCenter.y);
+    });
+    let facing = 's';
+    if (chairSpot && desks.length) {
+      const target = desks.slice().sort((a, b) => Math.hypot(a.x - chairSpot.x, a.y - chairSpot.y) - Math.hypot(b.x - chairSpot.x, b.y - chairSpot.y))[0];
+      const dx = target.x - chairSpot.x;
+      const dy = target.y - chairSpot.y;
+      facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : (dy > 0 ? 's' : 'n');
+    }
+    put('chair', chairSpot, { facing });
+    const besideDesk = (sign) => takeBest((s) => {
+      const side = (s.x - deskCenter.x) * sx * sign + (s.y - deskCenter.y) * sy * sign;
+      return (adjacentToDesk(s) ? 0 : 100) + (side > 0.1 ? 0 : 6) + Math.hypot(s.x - deskCenter.x, s.y - deskCenter.y);
+    });
+    const papersBeside = besideDesk(1);
+    const lampBeside = papersBeside && adjacentToDesk(papersBeside) ? besideDesk(-1) : null;
+    if (papersBeside && adjacentToDesk(papersBeside)) put('papers', papersBeside);
+    else if (deskA) props.push({ x: deskA.x, y: deskA.y, kind: 'papers', onDesk: true });
+    if (lampBeside && adjacentToDesk(lampBeside)) put('office_lamp', lampBeside);
+    else {
+      const host = (deskB && (!papersBeside || deskB.x !== papersBeside.x || deskB.y !== papersBeside.y)) ? deskB : deskA;
+      if (host) props.push({ x: host.x, y: host.y, kind: 'office_lamp', onDesk: true });
+    }
+    const wallish = (s) => solidAt(s.x - 1, s.y) || solidAt(s.x + 1, s.y) || solidAt(s.x, s.y - 1) || solidAt(s.x, s.y + 1);
+    const wallRank = (s) => Math.hypot(s.x - block.x, s.y - block.y);
+    put('bookshelf', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s)));
+    put('bookshelf', takeBest((s) => (wallish(s) ? 0 : 6) - wallRank(s)));
+    put('files', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s)));
+    put('files', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s) + 0.01));
+  }
+}
 const isSolid = (t) => t === T.WALL || t === T.CRACK || t === T.VAULT_DOOR;
 // Jammed doors (CRACK) are passable for reachability planning.
 const blocksReach = (t) => t === T.WALL || t === T.VAULT_DOOR;
@@ -197,6 +328,7 @@ export function transformPreset(preset, rot, flipX) {
       containers: remapList(spots.containers),
       quest: remapList(spots.quest),
       props: remapList(spots.props),
+      lights: remapList(spots.lights),
       spawns: remapList(spots.spawns),
       weaponEligible: !!spots.weaponEligible,
     },
@@ -396,6 +528,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         containers: (spots.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
         quest: (spots.quest || []).map((q) => ({ ...q, x: x + q.x, y: y + q.y })),
         props: (spots.props || []).map((p) => ({ ...p, x: x + p.x, y: y + p.y })),
+        lights: (spots.lights || []).map((p) => ({ ...p, x: x + p.x, y: y + p.y })),
         spawns: (spots.spawns || []).map((s) => ({ x: x + (s.x ?? s[0]), y: y + (s.y ?? s[1]) })),
       },
       containers: (preset.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
@@ -530,8 +663,8 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     placeWithVariants(tpl, { roomType, id, wing }, wingBandPlace(wing))
       || placeWithVariants(tpl, { roomType, id, wing });
   };
-  if (rng.chance(U.armoryChance ?? 0.1)) placeUnique('armory', 'armory', 'armory0');
-  if (rng.chance(U.arcaneChance ?? 0.1)) placeUnique('arcane_shrine', 'arcane_shrine', 'arcane0');
+  if (rng.chance(U.armoryChance ?? 0.5)) placeUnique('armory', 'armory', 'armory0');
+  if (rng.chance(U.arcaneChance ?? 0.5)) placeUnique('arcane_shrine', 'arcane_shrine', 'arcane0');
   const supplyN = U.supplyLockers ?? 0;
   for (let i = 0; i < supplyN; i++) placeUnique('supply_locker', 'supply_locker', 'supply' + i);
   const Br = G.rooms.breach;
@@ -1511,10 +1644,13 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       continue;
     }
     if (p.roomType === 'foreman_office') {
-      // Higher chance (not guaranteed) weapon — rolled later; place non-weapon spots now
+      // Keep the authored office containers even when a quest marker sits nearby.
       for (const s of p.spots.containers || []) {
         if (s.kind === 'weapon') continue;
-        addContainer(s.x, s.y, s.kind === 'ammo' ? 'ammo' : 'main_big');
+        const kind = s.kind === 'ammo' ? 'ammo' : 'main_big';
+        if (addContainer(s.x, s.y, kind, {}, { allowQuest: true })) continue;
+        const fallback = pickWalkInRoom(p);
+        if (fallback) addContainer(fallback.x, fallback.y, kind, {}, { allowQuest: true });
       }
       continue;
     }
@@ -1698,14 +1834,18 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   // Trim to ~8 small / ~8 big if special rooms overshot the budget.
+  const officeRoom = placed.find((p) => p.roomType === 'foreman_office');
+  const inForemanOffice = (c) => !!officeRoom
+    && c.x >= officeRoom.x && c.x < officeRoom.x + officeRoom.w
+    && c.y >= officeRoom.y && c.y < officeRoom.y + officeRoom.h;
   function trimContainers(pred, cap) {
     while (containers.filter((c) => pred(c.kind)).length > cap) {
-      // Prefer removing fill kinds over vault/breach/weapon.
+      // Prefer removing fill kinds over vault/breach/weapon. Keep the office containers.
       const order = ['main_big', 'main_small', 'ammo', 'weapon', 'breach', 'vault'];
       let removed = false;
       for (const kind of order) {
         if (!pred(kind)) continue;
-        const i = containers.findIndex((c) => c.kind === kind);
+        const i = containers.findIndex((c) => c.kind === kind && !inForemanOffice(c));
         if (i < 0) continue;
         const c = containers[i];
         const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
@@ -1744,7 +1884,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       if (!FAKE.has(pr.kind)) props.push(pr);
     }
     for (const pr of p.spots.props || []) {
-      const kind = propSet.length ? rng.pick(propSet) : 'bones';
+      const kind = pr.kind || (propSet.length ? rng.pick(propSet) : 'bones');
       props.push({ x: pr.x, y: pr.y, kind });
     }
     // Special room prop flavor
@@ -1756,9 +1896,23 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
     }
   }
   const propCells = props.map((p) => [p.x, p.y]);
+  const propForbidden = buildPropForbidden(grid, W, H, roomMask, doorTiles);
+  const officeTiles = new Set();
+  for (const p of placed) {
+    if (p.roomType !== 'foreman_office') continue;
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) officeTiles.add(`${x},${y}`);
+    }
+  }
   const propCount = Math.round(biome.size * (G.props?.density ?? 0.5) * 0.55);
   for (let i = 0; i < propCount; i++) {
-    const c = pickFloor((c) => farFrom(containerCells, 2)(c) && farFrom(propCells, 3)(c) && farFrom(spawns, 4)(c), 120);
+    const c = pickFloor((c) => (
+      farFrom(containerCells, 2)(c)
+      && farFrom(propCells, 3)(c)
+      && farFrom(spawns, 4)(c)
+      && !officeTiles.has(`${c[0]},${c[1]}`)
+      && propSpotAllowed(c[0], c[1], propForbidden, roomMask, W)
+    ), 120);
     if (!c || !propSet.length) continue;
     propCells.push(c);
     props.push({ x: c[0], y: c[1], kind: rng.pick(propSet) });
@@ -2125,7 +2279,28 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       x: p.x, y: p.y, w: p.w, h: p.h, wingId: p.wingId || null,
     })),
     props, spawns,
+    roomMask,
+    doorTiles,
   });
+
+  const occupied = new Set([
+    ...containers.map((c) => `${c.x},${c.y}`),
+    ...spawns.map((s) => `${s[0]},${s[1]}`),
+  ]);
+  const clearedProps = clearPropsFromPassages(props, {
+    grid, W, H, roomMask, doorTiles, occupied,
+  });
+  props.length = 0;
+  props.push(...clearedProps);
+  arrangeForemanOffices(props, { grid, W, H, roomMask, doorTiles, placed, containers });
+  const clearedCover = clearInteractivesFromPassages(interact.cover, {
+    grid, W, H, roomMask, doorTiles, occupied: new Set(occupied),
+  });
+  const clearedExplosives = clearInteractivesFromPassages(interact.explosives, {
+    grid, W, H, roomMask, doorTiles, occupied: new Set(occupied),
+  });
+  interact.cover = clearedCover;
+  interact.explosives = clearedExplosives;
 
   return {
     w: W, h: H, grid, spawns, rooms,

@@ -50,6 +50,7 @@ import { RaidSpectator } from './raid/RaidSpectator.js';
 import { RaidLifecycle } from './raid/RaidLifecycle.js';
 import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
+import { RaidWallShape } from './raid/RaidWallShape.js';
 import { RaidDeepDive } from './raid/RaidDeepDive.js';
 import { deepDepthStatMul, MAX_DEEP_MUTATORS, deepDiveExtractionMul } from '../data/deepDive.js';
 
@@ -261,6 +262,8 @@ export default class RaidScene extends Phaser.Scene {
   teardownVisualEngine() {
     this.tileAnim?.destroy?.();
     this.tileAnim = null;
+    this.events?.off?.('postupdate', this.resolveActorsAgainstWalls, this);
+    this.destroyWallChunks?.();
     this.atmosphere?.destroy?.();
     this.atmosphere = null;
     if (this.glowSprites) {
@@ -369,6 +372,8 @@ export default class RaidScene extends Phaser.Scene {
     const y = ty * TILE + 8;
     this.me.sprite.setPosition(x, y);
     this.me.sprite.body.reset(x, y);
+    this.me.sprite._wallPrevX = x;
+    this.me.sprite._wallPrevY = y;
     this.autoPath = null;
     this.autoStuck = 0;
   }
@@ -533,18 +538,11 @@ export default class RaidScene extends Phaser.Scene {
     }
     const wingId = room?.wingId || null;
     const landmark = room?.landmarkName || null;
-    if (wingId && wingId !== this._lastWingId) {
-      this._lastWingId = wingId;
-      const name = room.wingName || ({ outer: 'Outer Wing', inner: 'Inner Wing', sanctum: 'Sanctum' }[wingId] || wingId);
-      this.hud?.message?.(name, 'big');
-    }
     if (landmark && landmark !== this._lastLandmarkName) {
       this._lastLandmarkName = landmark;
       this.hud?.message?.(landmark, '');
     }
-    if (landmark) this.wingHudText = landmark;
-    else if (wingId) this.wingHudText = room?.wingName || wingId;
-    else this.wingHudText = '';
+    this.wingHudText = landmark || '';
   }
 
   /** Keep the tactical crosshair aligned and restore the OS cursor in any UI. */
@@ -1406,6 +1404,7 @@ Object.assign(
   RaidInteractables,
   RaidHazards,
   RaidTraps,
+  RaidWallShape,
   RaidSpectator,
   RaidLifecycle,
   RaidDeepDive,

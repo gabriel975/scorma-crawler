@@ -435,6 +435,8 @@ export function serializeTrapState(traps) {
     coolingUntil: t.coolingUntil || 0,
     telegraphUntil: t.telegraphUntil || 0,
     triggered: !!t.triggered,
+    spent: !!t.spent,
+    revealed: !!t.revealed,
   }));
 }
 

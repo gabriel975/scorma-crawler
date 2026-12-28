@@ -185,7 +185,7 @@ export function drawTile(ctx, index, palette, biomeId, ox, oy, rand = Math.rando
   } else if (index >= TILE_IDX.MIASMA_0 && index <= TILE_IDX.MIASMA_3) {
     liquid(p.miasma || '#3a5a2a', index - TILE_IDX.MIASMA_0, rgba('#b8ff7a', 0.4));
   } else if (index === TILE_IDX.SLAG_0 || index === TILE_IDX.SLAG_1) {
-    liquid('#5a3a1a', index - TILE_IDX.SLAG_0, rgba('#ff8c5a', 0.45));
+    liquid('#e24e0c', index - TILE_IDX.SLAG_0, rgba('#ffe27a', 0.55));
   } else if (index === TILE_IDX.LAVA_0 || index === TILE_IDX.LAVA_1) {
     liquid('#8c1f2e', index - TILE_IDX.LAVA_0, rgba('#ffd35a', 0.55));
     emissiveCore(ctx, ox + T / 2, oy + T / 2, 14, '#ff8c5a', 0.5);

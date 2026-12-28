@@ -153,13 +153,13 @@ export const GEN_DEFAULTS = {
   pick: { defaultTries: 400, opennessDefaultR: 2 },
   specialRoomChances: {
     chanceEach: 1,
-    armoryChance: 0.1,
-    arcaneChance: 0.1,
+    armoryChance: 0.5,
+    arcaneChance: 0.5,
     supplyLockers: 1,
   },
   uniqueRooms: {
-    armoryChance: 0.1,
-    arcaneChance: 0.1,
+    armoryChance: 0.5,
+    arcaneChance: 0.5,
     supplyLockers: 1,
   },
 };

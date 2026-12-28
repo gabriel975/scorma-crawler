@@ -761,7 +761,18 @@ const TEMPLATES_RAW = [
     ],
     spots: emptySpots({
       containers: [{ x: 2, y: 2, kind: 'chest' }, { x: 6, y: 5, kind: 'crate' }],
-      props: [{ x: 1, y: 5 }, { x: 7, y: 1 }],
+      props: [
+        { x: 1, y: 1, kind: 'bookshelf' },
+        { x: 7, y: 1, kind: 'bookshelf' },
+        { x: 3, y: 2, kind: 'desk' },
+        { x: 6, y: 2, kind: 'desk' },
+        { x: 4, y: 2, kind: 'papers' },
+        { x: 5, y: 2, kind: 'office_lamp' },
+        { x: 4, y: 4, kind: 'chair' },
+        { x: 1, y: 5, kind: 'files' },
+        { x: 7, y: 5, kind: 'files' },
+      ],
+      lights: [{ x: 3, y: 0 }, { x: 4, y: 0 }, { x: 5, y: 0 }],
       quest: [{ x: 4, y: 4, tag: 'desk' }],
       weaponEligible: true,
     }),
@@ -1184,6 +1195,9 @@ export function normalizeTemplate(t) {
     ),
     spawns: (spotsIn.spawns || t.spawns || []).map((s) =>
       Array.isArray(s) ? { x: s[0], y: s[1] } : { x: s.x | 0, y: s.y | 0 },
+    ),
+    lights: (spotsIn.lights || []).map((p) =>
+      Array.isArray(p) ? { x: p[0], y: p[1] } : { x: p.x | 0, y: p.y | 0 },
     ),
     weaponEligible: !!(spotsIn.weaponEligible ?? t.weaponEligible),
   };
