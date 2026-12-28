@@ -9,6 +9,7 @@ import { registerArtTexture } from './artScale.js';
 import {
   drawPlayer, drawPlayerDowned, clothesForOutfit, drawCosmeticHat, drawAura, drawCosmeticTexture,
 } from './pixel/player.js';
+import { blitNearestPortrait } from './pixel/paint.js';
 import { drawArmorBoots, drawArmorVest, drawArmorHelmet, drawArmorLayersDowned } from './pixel/armorLayers.js';
 import { pieceById, isArmorBroken } from '../data/armor.js';
 import { sanitizeCosmetics, getCosmetic, DEFAULT_COSMETICS } from '../data/cosmetics.js';
@@ -152,45 +153,37 @@ export function drawLookFrame(ctx, look, pose, frame = 0) {
  * @param {PlayerLook & { aura?: string, weaponSkin?: string }} look
  */
 export function drawLookPortrait(ctx, size, look) {
-  if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, size, size);
   const s = ART_SCALE;
   const srcW = 16 * s;
   const srcH = (PORTRAIT_PAD_TOP_ROWS + PORTRAIT_BODY_ROWS + PORTRAIT_PAD_BOTTOM_ROWS) * s;
-  const scale = size / srcH;
-  const offsetX = (size - srcW * scale) / 2;
-  const offsetY = 0;
-  ctx.save();
-  ctx.translate(offsetX, offsetY);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#0f0d12';
-  ctx.fillRect(0, 0, srcW, srcH);
-  const bodyY = PORTRAIT_PAD_TOP_ROWS * s;
-  const auraId = look?.aura;
-  if (auraId && auraId !== 'aura_none') {
-    const def = getCosmetic(auraId, 'aura');
-    const kind = String(auraId).includes('rift') ? 'rift' : 'ember';
-    const wide = (def.scale ?? 1) > 1.4;
-    const pad = wide ? 4 * s : 2 * s;
-    const ah = (PORTRAIT_BODY_ROWS + 4) * s;
-    const ay = bodyY - 2 * s;
-    drawAura(ctx, kind, -pad, ay, srcW + pad * 2, ah);
-  }
-  ctx.save();
-  ctx.translate(0, bodyY);
-  drawLookFrame(ctx, look, 'down', 0);
-  const skinId = look?.weaponSkin;
-  if (skinId && skinId !== 'weaponSkin_none') {
-    drawCosmeticTexture(ctx, `cosmetic_${skinId}`, 5 * s, 10 * s, 7 * s, 4 * s);
-  }
-  if (look?.hat && look.hat !== 'hat_none') {
-    const isCrown = look.hat.includes('archon');
-    const boxW = 16 * s;
-    const boxH = isCrown ? 10 * s : 6 * s;
-    const seatY = isCrown ? 5 * s : 3 * s;
-    drawCosmeticHat(ctx, look.hat, 0, seatY - boxH, boxW, boxH);
-  }
-  ctx.restore();
-  ctx.restore();
+  blitNearestPortrait(ctx, size, srcW, srcH, (octx) => {
+    const bodyY = PORTRAIT_PAD_TOP_ROWS * s;
+    const auraId = look?.aura;
+    if (auraId && auraId !== 'aura_none') {
+      const def = getCosmetic(auraId, 'aura');
+      const kind = String(auraId).includes('rift') ? 'rift' : 'ember';
+      const wide = (def.scale ?? 1) > 1.4;
+      const pad = wide ? 4 * s : 2 * s;
+      const ah = (PORTRAIT_BODY_ROWS + 4) * s;
+      const ay = bodyY - 2 * s;
+      drawAura(octx, kind, -pad, ay, srcW + pad * 2, ah);
+    }
+    octx.save();
+    octx.translate(0, bodyY);
+    drawLookFrame(octx, look, 'down', 0);
+    const skinId = look?.weaponSkin;
+    if (skinId && skinId !== 'weaponSkin_none') {
+      drawCosmeticTexture(octx, `cosmetic_${skinId}`, 5 * s, 10 * s, 7 * s, 4 * s);
+    }
+    if (look?.hat && look.hat !== 'hat_none') {
+      const isCrown = look.hat.includes('archon');
+      const boxW = 16 * s;
+      const boxH = isCrown ? 10 * s : 6 * s;
+      const seatY = isCrown ? 5 * s : 3 * s;
+      drawCosmeticHat(octx, look.hat, 0, seatY - boxH, boxW, boxH);
+    }
+    octx.restore();
+  });
 }
 
 /**

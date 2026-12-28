@@ -21,6 +21,7 @@ import {
   lookFromNet,
   lookCacheKey,
   drawLookFrame,
+  drawLookPortrait,
 } from '../src/gen/playerLook.js';
 import { appearanceFromSave, portraitOptsFromAppearance } from '../src/gen/appearance.js';
 
@@ -133,6 +134,35 @@ assert.equal(pieceDraws, 17 * 3 * 3 * 2, '51 pieces × 3 dirs × 2 damage states
   assert.equal(opts.helmetSet, 'archmage');
   assert.equal(opts.bootsDmg, true);
   assert.equal(opts.hideHelmet, true);
+}
+
+// DOM portrait: transparent backing, no #0f0d12 plate or dark inter-pixel seams
+{
+  const look = lookFromEquipment(null, {
+    outfit: 'outfit_none', hat: 'hat_none', aura: 'aura_none', weaponSkin: 'weaponSkin_none',
+  });
+  const size = 128;
+  const c = createCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ff00ff';
+  ctx.fillRect(0, 0, size, size);
+  drawLookPortrait(ctx, size, look);
+  const { data } = ctx.getImageData(0, 0, size, size);
+  let magenta = 0;
+  let portraitBg = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const r = data[i]; const g = data[i + 1]; const b = data[i + 2]; const a = data[i + 3];
+      if (a < 8) {
+        magenta += 1;
+        continue;
+      }
+      if (r === 15 && g === 13 && b === 18) portraitBg += 1;
+    }
+  }
+  assert.ok(magenta > size * size * 0.35, 'portrait canvas should stay largely transparent');
+  assert.equal(portraitBg, 0, 'portrait must not paint the old #0f0d12 plate');
 }
 
 // Named drawers exist

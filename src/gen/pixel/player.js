@@ -5,7 +5,7 @@
  */
 import { ART_SCALE } from '../../config.js';
 import * as S from '../sprites.js';
-import { paint, normalizeRows, walkFrameRows, fillPx, px } from './paint.js';
+import { paint, normalizeRows, walkFrameRows, fillPx, px, blitNearestPortrait } from './paint.js';
 
 export { walkFrameRows };
 
@@ -260,25 +260,23 @@ export function drawAura(ctx, kind, ox, oy, w, h) {
  * @param {(ctx: CanvasRenderingContext2D, look: any, pose: string, frame: number) => void} [drawLook]
  */
 export function drawPlayerPortrait(ctx, size, opts = {}, drawLook = null) {
-  if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, size, size);
-  const scale = size / (16 * ART_SCALE);
-  ctx.save();
-  ctx.scale(scale, scale);
-  if (drawLook) {
-    drawLook(ctx, opts, 'down', 0);
-  } else {
-    drawPlayer(ctx, 'down', 0, 0, 0, clothesForOutfit(opts.outfit || 'outfit_none'));
-  }
-  if (opts.hat && opts.hat !== 'hat_none') {
-    const s = ART_SCALE;
-    const isCrown = String(opts.hat).includes('archon');
-    const boxW = 16 * s;
-    const boxH = isCrown ? 10 * s : 6 * s;
-    // Band bottom overlaps into hair (rows 3–4); was 3*s and still read as floating.
-    const seatY = isCrown ? 5 * s : 3 * s;
-    drawCosmeticHat(ctx, opts.hat, 0, seatY - boxH, boxW, boxH);
-  }
-  ctx.restore();
+  const s = ART_SCALE;
+  const srcW = 16 * s;
+  const srcH = srcW;
+  blitNearestPortrait(ctx, size, srcW, srcH, (octx) => {
+    if (drawLook) {
+      drawLook(octx, opts, 'down', 0);
+    } else {
+      drawPlayer(octx, 'down', 0, 0, 0, clothesForOutfit(opts.outfit || 'outfit_none'));
+    }
+    if (opts.hat && opts.hat !== 'hat_none') {
+      const isCrown = String(opts.hat).includes('archon');
+      const boxW = 16 * s;
+      const boxH = isCrown ? 10 * s : 6 * s;
+      const seatY = isCrown ? 5 * s : 3 * s;
+      drawCosmeticHat(octx, opts.hat, 0, seatY - boxH, boxW, boxH);
+    }
+  });
 }
 
 // silence unused in some builds

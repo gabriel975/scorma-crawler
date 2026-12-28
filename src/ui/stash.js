@@ -23,6 +23,7 @@ import { applySkills } from './stash/skills.js';
 import { applyJournal } from './stash/journal.js';
 import { applyQuests } from './stash/quests.js';
 import { applyLobby } from './stash/lobby.js';
+import { applyCosmetics } from './stash/cosmeticsTab.js';
 import { applyItemContextMenu } from './stash/itemContextMenu.js';
 
 let screen = null;
@@ -99,6 +100,7 @@ class StashScreen {
     this.partyStarted = false;
     this.hoveredUid = null;
     this.chatDraft = '';
+    this.cosmeticsSlot = 'outfit';
     // Experimental Open Rooms (PeerJS directory). Private by default when hosting.
     this.roomPublic = defaultRoomPublic();
     this.openRooms = [];
@@ -132,6 +134,7 @@ applySkills(StashScreen.prototype);
 applyJournal(StashScreen.prototype);
 applyQuests(StashScreen.prototype);
 applyLobby(StashScreen.prototype);
+applyCosmetics(StashScreen.prototype);
 applyItemContextMenu(StashScreen.prototype);
 
 export { StashScreen };

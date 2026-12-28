@@ -382,6 +382,7 @@ export function applyCore(proto) {
     const nav = h('div.top-nav', NAV_TABS.map(([id, label]) => {
       const tab = h('button.top-nav-tab', {
         type: 'button',
+        'data-tab': id,
         cls: (!this.preRaid && !this.mapSelectOpen && this.tab === id) ? 'active' : '',
         onClick: () => {
           sfx.play('ui');
@@ -436,6 +437,7 @@ export function applyCore(proto) {
         case 'attributes': this.renderAttributes(body); break;
         case 'journal': this.renderJournal(body); break;
         case 'quests': this.renderQuestsTab(body); break;
+        case 'cosmetics': this.renderCosmeticsTab(body); break;
         default: this.renderLobby(body); break;
       }
     }
@@ -443,7 +445,11 @@ export function applyCore(proto) {
     if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
     if (this.itemMenu) this.root.appendChild(this.renderItemContextMenu());
     // Restore after layout so scrollHeight is valid.
-    requestAnimationFrame(() => this.restoreScroll(savedScroll));
+    requestAnimationFrame(() => {
+      this.restoreScroll(savedScroll);
+      const activeNav = this.root?.querySelector('.top-nav-tab.active');
+      activeNav?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
   },
 
   filterRow(filters, selected, onSelect) {
