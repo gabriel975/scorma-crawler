@@ -99,7 +99,7 @@ export class Projectile {
         this.onWall(nx, ny);
         return;
       }
-      if (!this.pierceWalls && s.solidAt(ttx, tty)) {
+      if (!this.pierceWalls && (s.solidAtWorld ? s.solidAtWorld(nx, ny) : s.solidAt(ttx, tty))) {
         // Destructible cover absorbs the hit (and may break).
         s.hitCoverAt?.(ttx, tty, this.dmg, this.owner);
         this.onWall(nx, ny);
@@ -193,8 +193,11 @@ export class Projectile {
       this.bounces--;
       const tx = Math.floor(x / TILE);
       const ty = Math.floor(y / TILE);
-      const hitX = this.scene.solidAt(tx, Math.floor(this.y / TILE));
-      const hitY = this.scene.solidAt(Math.floor(this.x / TILE), ty);
+      const solid = (px, py) => (this.scene.solidAtWorld
+        ? this.scene.solidAtWorld(px, py)
+        : this.scene.solidAt(Math.floor(px / TILE), Math.floor(py / TILE)));
+      const hitX = solid(tx * TILE + (this.vx >= 0 ? TILE + 1 : -1), this.y);
+      const hitY = solid(this.x, ty * TILE + (this.vy >= 0 ? TILE + 1 : -1));
       if (hitX) this.vx *= -1;
       if (hitY) this.vy *= -1;
       if (!hitX && !hitY) { this.vx *= -1; this.vy *= -1; }

@@ -12,6 +12,10 @@ import {
   serializeHazardState,
 } from '../../systems/mapInteractivity.js';
 import { DEPTH_MIASMA_HAZARD } from './constants.js';
+import { T } from '../../gen/cave.js';
+import { lowFxEnabled } from '../../systems/animJuice.js';
+import { getRenderQuality } from '../../systems/renderQuality.js';
+import { save } from '../../systems/save.js';
 
 /**
  * @param {any} scene
@@ -69,7 +73,25 @@ export const RaidHazards = {
     this.hazardMarkers = (this.level?.hazardMarkers || []).slice();
     this.hazardSafe = new Set((this.level?.hazardSafe || []).map(([x, y]) => `${x},${y}`));
     this.hazardGfx = this.add.graphics().setDepth(DEPTH_MIASMA_HAZARD + 1);
+    this.slagGfx = this.add.graphics().setDepth(1.2);
     this._hazardTickAcc = 0;
+    this._slagTiles = [];
+    if (this.biome?.liquid === 'slag' && this.level?.grid) {
+      const slagAt = (x, y) => x >= 0 && y >= 0 && x < this.level.w && y < this.level.h
+        && this.level.grid[y * this.level.w + x] === T.WATER;
+      for (let y = 0; y < this.level.h; y++) {
+        for (let x = 0; x < this.level.w; x++) {
+          if (!slagAt(x, y)) continue;
+          this._slagTiles.push({
+            x, y,
+            n: !slagAt(x, y - 1),
+            s: !slagAt(x, y + 1),
+            w: !slagAt(x - 1, y),
+            e: !slagAt(x + 1, y),
+          });
+        }
+      }
+    }
     // Keep legacy miasma start aligned with new hazard start times.
     if (def) this.hazardStart = def.startAt;
   },
@@ -317,7 +339,122 @@ export const RaidHazards = {
     return 1;
   },
 
+  slagParticlesEnabled() {
+    if (lowFxEnabled()) return false;
+    const mode = getRenderQuality()?.getMode?.() || save.data?.settings?.graphics;
+    return mode !== 'performance';
+  },
+
+  drawSlagPool() {
+    const g = this.slagGfx;
+    if (!g) return;
+    g.clear();
+    if (!this._slagTiles?.length) return;
+    const t = this.time_ || 0;
+    const view = this.cameras?.main?.worldView;
+    const particles = this.slagParticlesEnabled();
+    // Slow pulse between deep orange and bright yellow, confined to each pool tile.
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.7);
+    const mix = (a, b) => Math.round(a + (b - a) * pulse);
+    if (!this._slagSet || this._slagSetSize !== this._slagTiles.length) {
+      this._slagSet = new Set(this._slagTiles.map((tile) => `${tile.x},${tile.y}`));
+      this._slagSetSize = this._slagTiles.length;
+    }
+    const slagAt = (x, y) => this._slagSet.has(`${x},${y}`);
+    const paintOnSlag = (px, py, w, h) => {
+      const x0 = Math.floor(px / TILE);
+      const y0 = Math.floor(py / TILE);
+      const x1 = Math.floor((px + w - 1) / TILE);
+      const y1 = Math.floor((py + h - 1) / TILE);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!slagAt(tx, ty)) continue;
+          const left = Math.max(px, tx * TILE);
+          const top = Math.max(py, ty * TILE);
+          const right = Math.min(px + w, tx * TILE + TILE);
+          const bottom = Math.min(py + h, ty * TILE + TILE);
+          if (right > left && bottom > top) g.fillRect(left, top, right - left, bottom - top);
+        }
+      }
+    };
+    for (const tile of this._slagTiles) {
+      const tx = tile.x;
+      const ty = tile.y;
+      const wx = tx * TILE;
+      const wy = ty * TILE;
+      if (view && !view.contains(wx + 8, wy + 8)) continue;
+      const wave = 0.5 + 0.5 * Math.sin(t * 1.15 + tx * 0.55 + ty * 0.35);
+      const heat = pulse * 0.72 + wave * 0.28;
+      const base = (mix(0xc4, 0xff) << 16) | (Math.round(0x3a + (0xb0 - 0x3a) * heat) << 8) | Math.round(0x08 + (0x28 - 0x08) * heat);
+      g.fillStyle(base, 0.96);
+      g.fillRect(wx, wy, TILE, TILE);
+      if (tile.n || tile.s || tile.w || tile.e) {
+        const jag = (tx * 5 + ty * 3) % 3;
+        g.fillStyle(0x1a0c06, 0.96);
+        if (tile.n) g.fillRect(wx, wy, TILE, 3 + (jag === 0 ? 1 : 0));
+        if (tile.s) g.fillRect(wx, wy + TILE - (3 + (jag === 1 ? 1 : 0)), TILE, 3 + (jag === 1 ? 1 : 0));
+        if (tile.w) g.fillRect(wx, wy, 3 + (jag === 2 ? 1 : 0), TILE);
+        if (tile.e) g.fillRect(wx + TILE - (3 + (jag === 0 ? 1 : 0)), wy, 3 + (jag === 0 ? 1 : 0), TILE);
+      }
+    }
+    // Flowing hot streaks, irregular crust, and bright cracks. Placement is hashed so it does not tile.
+    const hash = (n) => {
+      let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+      x ^= x >>> 13;
+      return (x >>> 0) / 4294967296;
+    };
+    g.fillStyle((mix(0xff, 0xff) << 16) | (Math.round(0x86 + 0x48 * pulse) << 8) | Math.round(0x18 + 0x3a * pulse), 0.42);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 31 + tile.y * 17) < 0.45) continue;
+      const px = tile.x * TILE + Math.round(hash(i + 3) * 6);
+      const py = tile.y * TILE + 4 + Math.round(Math.sin(t * 1.1 + tile.x * 0.7 + tile.y) * 3);
+      paintOnSlag(px, py, 9 + Math.round(hash(i + 9) * 6), 2);
+    }
+    g.fillStyle(0x241006, 0.94);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      const roll = hash(tile.x * 73 + tile.y * 41 + 11);
+      if (roll < 0.62) continue;
+      const drift = Math.round(Math.sin(t * 0.45 + tile.x + tile.y) * 1.5);
+      const px = tile.x * TILE + 1 + Math.round(hash(tile.x + tile.y * 9) * 5) + drift;
+      const py = tile.y * TILE + 1 + Math.round(hash(tile.y + tile.x * 5) * 5);
+      const w = 6 + Math.round(roll * 8);
+      const h = 4 + Math.round(hash(tile.x * 3 + tile.y) * 5);
+      paintOnSlag(px, py, w, h);
+      paintOnSlag(px + 3, py + h - 1, Math.max(3, w - 4), 3);
+    }
+    g.fillStyle(0xfff4b8, 0.7 + 0.25 * pulse);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 19 + tile.y * 29 + 5) < 0.55) continue;
+      const px = tile.x * TILE + 2 + Math.round(hash(i + 21) * 6);
+      const py = tile.y * TILE + 3 + Math.round(hash(i + 27) * 6);
+      paintOnSlag(px, py, 6 + Math.round(hash(i + 4) * 5), 1);
+      paintOnSlag(px + 2, py + 1, 4 + Math.round(hash(i + 8) * 4), 1);
+    }
+    // Bubbles stay visible in Performance mode; spark flecks are the only particle extra.
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 13 + tile.y * 23) < 0.5) continue;
+      const phase = t * 2.1 + tile.x * 1.4 + tile.y;
+      const rise = (Math.sin(phase) + 1) * 2.2;
+      const bx = tile.x * TILE + 4 + Math.round(hash(tile.x * 7 + tile.y) * 7);
+      const by = tile.y * TILE + 5 + rise;
+      const radius = 1.8 + 0.8 * (0.5 + 0.5 * Math.sin(phase * 1.4));
+      g.fillStyle(0xfff8d0, 0.9);
+      g.fillCircle(bx, by, radius);
+      g.fillStyle(0xff7a14, 0.6);
+      g.fillCircle(bx, by, Math.max(0.7, radius - 1.2));
+      if (particles && hash(tile.x + tile.y + Math.floor(t * 2)) > 0.7) {
+        g.fillStyle(0xfff8d0, 0.8);
+        g.fillCircle(bx + 3, by - 3, 1.1);
+      }
+    }
+  },
+
   drawBiomeHazards() {
+    this.drawSlagPool();
     const g = this.hazardGfx;
     if (!g) return;
     g.clear();

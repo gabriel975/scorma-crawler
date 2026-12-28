@@ -14,6 +14,7 @@ import {
   LIGHT_MASK_HEIGHT,
 } from '../../systems/renderQuality.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
+import { foremanLightLayout } from '../../gen/foremanOffice.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
 import { TileAnimator } from '../../gen/tileAnim.js';
@@ -83,13 +84,21 @@ export const RaidMapBuilder = {
         ground.putTileAt(this.tileIndexFor(x, y, rng), x, y, false);
         fog.putTileAt(TILE_IDX.FOG, x, y, false);
       }
-    ground.setCollision([TILE_IDX.WALL, TILE_IDX.WALL_FACE, TILE_IDX.WALL_L, TILE_IDX.WALL_R, TILE_IDX.CRACKED]);
+    if (lvl.genMode === 'rooms') {
+      ground.setCollision([TILE_IDX.CRACKED]);
+    } else {
+      ground.setCollision([TILE_IDX.WALL, TILE_IDX.WALL_FACE, TILE_IDX.WALL_L, TILE_IDX.WALL_R, TILE_IDX.CRACKED]);
+    }
     this.map = map;
     this.ground = ground;
     this.fogLayer = fog;
     this.decalsLayer = buildDecalsLayer(this, map, tiles, lvl);
     this.shadowLayer = this.add.container(0, 0).setDepth(DEPTH_SHADOWS);
     this.buildWallShadows();
+    this.rebuildWallShape?.();
+    if (this.roomsWallsEnabled?.()) {
+      this.events?.on?.('postupdate', this.resolveActorsAgainstWalls, this);
+    }
     this.tileAnim = new TileAnimator(this, ground);
     this.tileAnim.scanFromGround(lvl.w, lvl.h);
     this.physics.world.setBounds(0, 0, lvl.w * TILE, lvl.h * TILE);
@@ -103,29 +112,93 @@ export const RaidMapBuilder = {
     const lvl = this.level;
     const container = this.shadowLayer;
     if (!container) return;
-    for (let y = 0; y < lvl.h; y++) {
-      for (let x = 0; x < lvl.w; x++) {
-        const idx = this.ground.getTileAt(x, y)?.index;
-        if (idx === TILE_IDX.WALL_FACE) {
-          // Drop shadow onto the floor south of the face.
-          const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
-          container.add(img);
-        }
-        if (idx === TILE_IDX.WALL_L) {
-          // Open on the right — east contact shadow on adjacent floor.
-          const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
-          container.add(img);
-        }
-        if (idx === TILE_IDX.WALL_FACE || idx === TILE_IDX.WALL_L) {
-          const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
-          const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
-          if (belowOpen && rightOpen) {
-            const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
-            container.add(corner);
+    // Training and legacy caves keep the original tile-face shadows.
+    if (lvl.genMode !== 'rooms') {
+      for (let y = 0; y < lvl.h; y++) {
+        for (let x = 0; x < lvl.w; x++) {
+          const idx = this.ground.getTileAt(x, y)?.index;
+          if (idx === TILE_IDX.WALL_FACE) {
+            const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
+            container.add(img);
+          }
+          if (idx === TILE_IDX.WALL_L) {
+            const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
+            container.add(img);
+          }
+          if (idx === TILE_IDX.WALL_FACE || idx === TILE_IDX.WALL_L) {
+            const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
+            const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
+            if (belowOpen && rightOpen) {
+              const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
+              container.add(corner);
+            }
           }
         }
       }
+      return;
     }
+    this._wallShadowSprites = [];
+    this.paintRoomWallShadows(0, 0, lvl.w - 1, lvl.h - 1);
+  },
+
+  paintRoomWallShadows(x0, y0, x1, y1) {
+    const lvl = this.level;
+    const container = this.shadowLayer;
+    if (!container || lvl.genMode !== 'rooms') return;
+    const minX = Math.max(0, x0);
+    const minY = Math.max(0, y0);
+    const maxX = Math.min(lvl.w - 1, x1);
+    const maxY = Math.min(lvl.h - 1, y1);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        if (!isSolid(lvl.grid[y * lvl.w + x])) continue;
+        const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
+        const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
+        if (belowOpen) {
+          const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
+          container.add(img);
+          this._wallShadowSprites.push({ img, x, y });
+        }
+        if (rightOpen) {
+          const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
+          container.add(img);
+          this._wallShadowSprites.push({ img, x, y });
+        }
+        if (belowOpen && rightOpen) {
+          const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
+          container.add(corner);
+          this._wallShadowSprites.push({ img: corner, x, y });
+        }
+      }
+    }
+  },
+
+  refreshRoomWallShadows(tiles) {
+    if (this.level?.genMode !== 'rooms' || !tiles?.length) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [tx, ty] of tiles) {
+      minX = Math.min(minX, tx);
+      minY = Math.min(minY, ty);
+      maxX = Math.max(maxX, tx);
+      maxY = Math.max(maxY, ty);
+    }
+    const pad = 2;
+    minX -= pad;
+    minY -= pad;
+    maxX += pad;
+    maxY += pad;
+    const kept = [];
+    for (const shadow of this._wallShadowSprites || []) {
+      if (shadow.x >= minX && shadow.x <= maxX && shadow.y >= minY && shadow.y <= maxY) {
+        this.shadowLayer?.remove?.(shadow.img);
+        shadow.img.destroy?.();
+      } else kept.push(shadow);
+    }
+    this._wallShadowSprites = kept;
+    this.paintRoomWallShadows(minX, minY, maxX, maxY);
   },
 
   /** Soft prop shadows under tall props (pillars, lamps, generators, vault doors). */
@@ -178,6 +251,12 @@ export const RaidMapBuilder = {
     switch (t) {
       case T.WALL:
       case T.VAULT_DOOR: {
+        if (lvl.genMode === 'rooms' && t === T.WALL) {
+          const r = rng.next();
+          if (r < 0.06) return TILE_IDX.DETAIL_A;
+          if (r < 0.1) return TILE_IDX.DETAIL_B;
+          return rng.int(0, 3);
+        }
         if (!isSolid(below)) return TILE_IDX.WALL_FACE;
         const left = x > 0 ? lvl.grid[y * lvl.w + x - 1] : T.WALL;
         const right = x + 1 < lvl.w ? lvl.grid[y * lvl.w + x + 1] : T.WALL;
@@ -187,8 +266,13 @@ export const RaidMapBuilder = {
       }
       case T.CRACK:
         return TILE_IDX.CRACKED;
-      case T.WATER:
+      case T.WATER: {
+        const liquid = this.biome?.liquid;
+        if (liquid === 'slag') return TILE_IDX.SLAG_0;
+        if (liquid === 'lava') return TILE_IDX.LAVA_0;
+        if (liquid === 'void') return TILE_IDX.VOID_0;
         return TILE_IDX.WATER;
+      }
       case T.RUBBLE:
         return TILE_IDX.RUBBLE;
       case T.VAULT_FLOOR:
@@ -218,14 +302,28 @@ export const RaidMapBuilder = {
     return false;
   },
 
+  solidAtWorld(x, y) {
+    if (typeof this.hitsWallWorld === 'function' && this.wallShape) return this.hitsWallWorld(x, y);
+    return this.solidAt(Math.floor(x / TILE), Math.floor(y / TILE));
+  },
+
   setTile(tx, ty, kind) {
     const lvl = this.level;
     lvl.grid[ty * lvl.w + tx] = kind;
     const idx = this.tileIndexFor(tx, ty, this.rng);
     this.ground.putTileAt(idx, tx, ty, true);
     if (this.tileAnim) {
-      if (kind === T.WATER || WATER_FRAMES.includes(idx)) this.tileAnim.register(tx, ty, WATER_FRAMES);
-      else this.tileAnim.unregister(tx, ty);
+      if (kind === T.WATER) {
+        const liquid = this.biome?.liquid;
+        if (liquid === 'slag') this.tileAnim.register(tx, ty, 'slag');
+        else if (liquid === 'lava') this.tileAnim.register(tx, ty, 'lava');
+        else if (liquid === 'void') this.tileAnim.register(tx, ty, 'void');
+        else this.tileAnim.register(tx, ty, WATER_FRAMES);
+      } else this.tileAnim.unregister(tx, ty);
+    }
+    if (this.roomsWallsEnabled?.()) {
+      if (this.queueWallShapeRebuild) this.queueWallShapeRebuild(tx, ty);
+      else this.rebuildWallShape?.();
     }
     // refresh neighbors' faces
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
@@ -267,7 +365,14 @@ export const RaidMapBuilder = {
         s.body.setCircle(bodyPx(5), bodyPx(3), bodyPx(3));
         s.refreshBody();
         this.blockedTiles.add(p.y * lvl.w + p.x);
-      } else this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
+      } else {
+        const img = this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
+        if (p.kind === 'chair' && p.facing === 'n') img.setFlipY(true);
+        else if (p.kind === 'chair' && p.facing === 'e') img.setAngle(-90);
+        else if (p.kind === 'chair' && p.facing === 'w') img.setAngle(90);
+        if (p.onDesk && p.kind === 'papers') img.setPosition(wx - 3, wy - 2).setDepth(wy + 2);
+        else if (p.onDesk && p.kind === 'office_lamp') img.setPosition(wx + 3, wy - 3).setDepth(wy + 2);
+      }
       if (PROP_LIGHT[p.kind]) {
         const light = { x: wx, y: wy, r: PROP_LIGHT[p.kind], color: p.kind === 'glowshroom' ? 0x7fe3d8 : 0xffd35a, kind: p.kind, dim: false };
         this.staticLights.push(light);
@@ -552,6 +657,50 @@ export const RaidMapBuilder = {
       const wy = q.rewardSpot.y * TILE + 8;
       this.questSprites.oreLift = this.add.image(wx, wy, 'ore_elevator').setDepth(wy + 1);
     }
+    this.buildForemanOfficeLights();
+  },
+
+  buildForemanOfficeLights() {
+    this.foremanLights = [];
+    const office = (this.level?.placedRooms || []).find((r) => r.type === 'foreman_office' || r.roomType === 'foreman_office');
+    if (!office) return;
+    const desks = (this.level.props || []).filter((p) => p.kind === 'desk'
+      && p.x >= office.x && p.x < office.x + office.w && p.y >= office.y && p.y < office.y + office.h);
+    const lights = foremanLightLayout(office, this.level.grid, this.level.w, desks);
+    for (let i = 0; i < lights.length; i++) {
+      const { wx, wy } = lights[i];
+      const sprite = this.add.image(wx, wy, 'office_light_red').setDepth(wy + 6);
+      this.foremanLights.push({ sprite, wx, wy, index: i });
+    }
+    this.refreshForemanOfficeLights();
+  },
+
+  refreshForemanOfficeLights() {
+    const switches = this.quest?.switches || [];
+    let glowDirty = false;
+    for (const light of this.foremanLights || []) {
+      const on = !!switches[light.index]?.on;
+      const color = on ? 0x58c45e : 0x8c1f2e;
+      light.sprite.setTexture(on ? 'office_light_green' : 'office_light_red');
+      const existing = (this.staticLights || []).find((l) => l.kind === 'foreman_switch' && l.index === light.index);
+      if (existing) {
+        if (existing.color !== color) {
+          existing.color = color;
+          glowDirty = true;
+        }
+      } else if (this.staticLights) {
+        this.staticLights.push({
+          x: light.wx, y: light.wy, r: 28, color,
+          kind: 'foreman_switch', index: light.index, dim: false,
+        });
+        glowDirty = true;
+      }
+    }
+    if (glowDirty && this.glowSprites) {
+      for (const s of this.glowSprites) s.destroy?.();
+      this.glowSprites = null;
+      this.buildGlowLayer();
+    }
   },
 
   refreshQuestSprites() {
@@ -561,6 +710,7 @@ export const RaidMapBuilder = {
       const sp = this.questSprites.switches.get(sw.id);
       if (sp) sp.setTexture(sw.on ? 'power_switch_on' : 'power_switch_off');
     }
+    this.refreshForemanOfficeLights?.();
     if (this.questSprites.tree && q.heartTree) {
       this.questSprites.tree.setTexture(q.bloomed ? 'heart_tree_bloom' : 'heart_tree');
     }

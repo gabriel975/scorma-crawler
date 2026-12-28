@@ -116,6 +116,7 @@ export class PlayerDrone {
     const ty = Math.floor(y / TILE);
     if (tx < 0 || ty < 0 || tx >= s.level.w || ty >= s.level.h) return false;
     // Prefer scene.solidAt (correct tile lookup); avoids the old isSolid(level,x,y) arity bug.
+    if (typeof s.circleHitsWall === 'function' && s.wallShape) return !s.circleHitsWall(x, y, 4);
     if (typeof s.solidAt === 'function') return !s.solidAt(tx, ty);
     const t = s.level.grid[ty * s.level.w + tx];
     return !(t === 1 || t === 3 || t === 4); // WALL / CRACK / VAULT_DOOR

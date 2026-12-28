@@ -204,8 +204,8 @@ export const RULES_DEFAULTS = {
     range: 150,
   },
   specialRooms: {
-    // 10% per raid each for Armory and Arcane Shrine
-    chanceEach: 0.1,
+    // 50% per raid each for Armory and Arcane Shrine, rolled independently
+    chanceEach: 0.5,
   },
   // Tombs Offering Altar bands (<3000 … 15000+) with Special weights.
   offeringAltar: {
