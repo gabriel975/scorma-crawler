@@ -11,10 +11,14 @@ const stash = readStashSource();
 const net = fs.readFileSync('src/net/net.js', 'utf8');
 const menu = fs.readFileSync('src/ui/menu.js', 'utf8');
 const css = fs.readFileSync('src/ui/style.css', 'utf8');
+const playerLook = fs.readFileSync('src/gen/playerLook.js', 'utf8');
 const result = fs.readFileSync('src/ui/result.js', 'utf8');
 
 assert.ok(stash.includes("['lobby', 'Lobby']"), 'Lobby nav tab');
 assert.ok(stash.includes("['quests', 'Quests']"), 'Quests nav tab');
+assert.ok(stash.includes("['cosmetics', 'Cosmetics']"), 'Cosmetics nav tab');
+assert.ok(stash.includes('renderCosmeticsTab'), 'cosmetics tab screen');
+assert.ok(!stash.includes('cosmetics-fab'), 'lobby cosmetics FAB removed');
 assert.ok(stash.includes("['attributes', 'Skills']"), 'Skills nav tab');
 assert.ok(!stash.includes("['attributes', 'Skill Tree']"), 'Skill Tree tab label renamed to Skills');
 assert.ok(stash.includes('top-nav'), 'centered top nav');
@@ -46,6 +50,13 @@ assert.ok(/\.lobby-quests \{[^}]*position:\s*absolute/s.test(css), 'quests corne
 assert.ok(/\.lobby-bottom \{[^}]*pointer-events:\s*none/s.test(css), 'bottom bar passes clicks through');
 assert.ok(!css.includes('.side-tabs {'), 'side-tabs CSS removed');
 assert.ok(!stash.includes('lobby-main'), 'lobby-main column layout removed');
+assert.ok(!css.includes('.lobby-shadow'), 'lobby ground shadow removed');
+assert.ok(!css.match(/\.lobby-sprite[^}]*drop-shadow/s), 'lobby sprite drop-shadow removed');
+assert.ok(!playerLook.includes('#0f0d12'), 'portrait plate fill removed from drawLookPortrait');
+assert.ok(playerLook.includes('blitNearestPortrait'), 'portrait uses NN blit (no fractional fillRect scale)');
+assert.ok(css.includes('.stash-body.cosmetics-body'), 'cosmetics tab uses full-width body grid');
+assert.ok(/@media \(max-width: 960px\)[\s\S]*\.top-nav[\s\S]*flex:\s*1\s+1\s+100%/s.test(css), 'phone top nav wraps to full-width row');
+assert.ok(stash.includes("'data-tab': id"), 'nav tabs expose data-tab for mobile tests');
 
 assert.strictEqual(LOBBY_QUESTS.length, 4);
 assert.ok(QUEST_DEFS.foundry.title.includes('Furnace'));

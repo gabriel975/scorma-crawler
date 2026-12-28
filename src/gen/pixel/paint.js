@@ -150,3 +150,47 @@ export function padHeldTo16(rows) {
   }
   return out;
 }
+
+/**
+ * Paint pixel art at native block scale on a buffer, then NN-scale into a square dest.
+ * Avoids fractional ctx.scale during fillRect (dark seams between same-color pixels).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} destSize
+ * @param {number} srcW
+ * @param {number} srcH
+ * @param {(octx: CanvasRenderingContext2D) => void} paintNative
+ */
+export function blitNearestPortrait(ctx, destSize, srcW, srcH, paintNative) {
+  /** @type {HTMLCanvasElement|OffscreenCanvas|null} */
+  let off = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    off = document.createElement('canvas');
+    off.width = srcW;
+    off.height = srcH;
+  } else if (typeof OffscreenCanvas !== 'undefined') {
+    off = new OffscreenCanvas(srcW, srcH);
+  }
+  if (off) {
+    const octx = off.getContext('2d');
+    if (!octx) return;
+    octx.imageSmoothingEnabled = false;
+    octx.clearRect(0, 0, srcW, srcH);
+    paintNative(/** @type {CanvasRenderingContext2D} */ (octx));
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, destSize, destSize);
+    const drawH = destSize;
+    const drawW = (srcW * destSize) / srcH;
+    const offsetX = (destSize - drawW) / 2;
+    ctx.drawImage(/** @type {CanvasImageSource} */ (off), 0, 0, srcW, srcH, offsetX, 0, drawW, drawH);
+    return;
+  }
+  const intScale = Math.max(1, Math.floor(destSize / srcH));
+  const drawW = srcW * intScale;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, destSize, destSize);
+  ctx.save();
+  ctx.translate((destSize - drawW) / 2, 0);
+  ctx.scale(intScale, intScale);
+  paintNative(ctx);
+  ctx.restore();
+}

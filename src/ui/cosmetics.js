@@ -34,26 +34,21 @@ function previewPortraitSrc(previewCos) {
 }
 
 /**
- * @param {{ onClose?: () => void, onChanged?: () => void }} [opts]
+ * Cosmetics UI mounted in a panel (stash tab or overlay).
+ * @param {HTMLElement} panel
+ * @param {{
+ *   onChanged?: () => void,
+ *   onClose?: () => void,
+ *   showClose?: boolean,
+ *   getSlotTab?: () => import('../data/cosmetics.js').CosmeticSlot,
+ *   setSlotTab?: (slot: import('../data/cosmetics.js').CosmeticSlot) => void,
+ * }} [opts]
  */
-export function showCosmeticsScreen(opts = {}) {
+export function mountCosmeticsPanel(panel, opts = {}) {
   const d = save.data;
-  let tab = /** @type {import('../data/cosmetics.js').CosmeticSlot} */ ('outfit');
+  const showClose = opts.showClose !== false;
   /** @type {Record<string, string>} */
   let preview = { ...DEFAULT_COSMETICS, ...d.cosmetics };
-
-  const stashBody = () => document.querySelector('.stash-body');
-
-  const root = overlayRoot('cosmetics-overlay');
-  const panel = h('div.panel.cosmetics-panel');
-  root.appendChild(panel);
-
-  const dismiss = () => {
-    stashBody()?.classList.remove('cosmetics-open');
-    opts.onClose?.();
-  };
-  pushOverlay(root, dismiss);
-  stashBody()?.classList.add('cosmetics-open');
 
   const syncNet = () => {
     const n = liveNet?.connected ? liveNet : null;
@@ -62,28 +57,37 @@ export function showCosmeticsScreen(opts = {}) {
     opts.onChanged?.();
   };
 
-  const close = () => {
-    closeTopOverlay();
-  };
-
   const render = () => {
     clear(panel);
-    panel.appendChild(h('div.cosmetics-header',
+    const headerChildren = [
       h('h2', 'Cosmetics'),
       h('div.cosmetics-tokens', h('span.gold', `✦ ${d.styleTokens} Style Tokens`)),
-      btn('Close', () => { close(); }, 'ghost small'),
-    ));
+    ];
+    if (showClose) {
+      headerChildren.push(btn('Close', () => {
+        closeTopOverlay();
+        opts.onClose?.();
+      }, 'ghost small'));
+    }
+    panel.appendChild(h('div.cosmetics-header', ...headerChildren));
 
     const body = h('div.cosmetics-body');
     const left = h('div.cosmetics-left');
     const right = h('div.cosmetics-right');
+
+    let tab = opts.getSlotTab?.() || /** @type {import('../data/cosmetics.js').CosmeticSlot} */ ('outfit');
 
     const tabs = h('div.cosmetics-tabs');
     for (const slot of COSMETIC_SLOTS) {
       tabs.appendChild(h('button.cosmetics-tab', {
         type: 'button',
         cls: tab === slot ? 'active' : '',
-        onClick: () => { tab = slot; sfx.play('ui'); render(); },
+        onClick: () => {
+          tab = slot;
+          opts.setSlotTab?.(slot);
+          sfx.play('ui');
+          render();
+        },
       }, SLOT_LABELS[slot]));
     }
     left.appendChild(tabs);
@@ -186,5 +190,25 @@ export function showCosmeticsScreen(opts = {}) {
   };
 
   render();
+}
+
+/**
+ * @param {{ onClose?: () => void, onChanged?: () => void }} [opts]
+ */
+export function showCosmeticsScreen(opts = {}) {
+  const stashBody = () => document.querySelector('.stash-body');
+
+  const root = overlayRoot('cosmetics-overlay');
+  const panel = h('div.panel.cosmetics-panel');
+  root.appendChild(panel);
+
+  const dismiss = () => {
+    stashBody()?.classList.remove('cosmetics-open');
+    opts.onClose?.();
+  };
+  pushOverlay(root, dismiss);
+  stashBody()?.classList.add('cosmetics-open');
+
+  mountCosmeticsPanel(panel, { ...opts, showClose: true, onClose: dismiss });
   return root;
 }

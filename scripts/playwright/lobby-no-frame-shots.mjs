@@ -191,6 +191,10 @@ async function main() {
       });
       await assertNoFrame(page, 'solo-desktop');
       saveShot('lobby-solo.png', await page.screenshot({ fullPage: false, type: 'png' }));
+      await page.click('button.top-nav-tab:has-text("Cosmetics")');
+      await page.waitForSelector('.cosmetics-inline', { timeout: 10000 });
+      saveShot('lobby-cosmetics-tab.png', await page.screenshot({ fullPage: false, type: 'png' }));
+      await page.click('button.top-nav-tab:has-text("Lobby")');
       failures.push(...errors.map((e) => `solo: ${e}`));
       await context.close();
     }

@@ -47,6 +47,7 @@
     "test:lighting-align-e2e": "node scripts/playwright/lighting-align-e2e.mjs",
     "test:player-facing": "node scripts/test-player-facing.mjs",
     "test:player-facing-e2e": "node scripts/playwright/player-facing-e2e.mjs",
+    "test:top-nav-tabs-e2e": "node scripts/playwright/top-nav-tabs-e2e.mjs",
     "test:pixel": "node scripts/test-pixel-textures.mjs"
   },
   "dependencies": {

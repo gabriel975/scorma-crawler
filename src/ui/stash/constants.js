@@ -22,6 +22,7 @@ export const NAV_TABS = [
   ['attributes', 'Skills'],
   ['journal', 'Journal'],
   ['quests', 'Quests'],
+  ['cosmetics', 'Cosmetics'],
 ];
 
 /** @type {Map<string, string>} */
