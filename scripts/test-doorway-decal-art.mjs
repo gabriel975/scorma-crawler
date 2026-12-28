@@ -1,5 +1,5 @@
 /**
- * Doorway decal pixels form one continuous rectangle across 1..N tiles (pixel + vector).
+ * Doorway decal art: one closed rectangle, no interior divider pixels (pixel + vector).
  * Run: node scripts/test-doorway-decal-art.mjs
  */
 import './stub-location.mjs';
@@ -12,62 +12,47 @@ import { doorwayKindsForSpan } from '../src/gen/doorwayDecalArt.js';
 import { BIOMES } from '../src/data/biomes.js';
 
 const palette = BIOMES.foundry.palette;
+const PIXEL_INSET = 3 * 2 * 2;
+const PIXEL_INNER_R = 12 * 2 * 2;
 
-function paintPixelSpan(kinds) {
+function paintPixelSpan(kinds, horizontal) {
   const tilePx = TILE * ART_SCALE;
-  const c = createCanvas(kinds.length * tilePx, tilePx);
+  const w = horizontal ? kinds.length * tilePx : tilePx;
+  const h = horizontal ? tilePx : kinds.length * tilePx;
+  const c = createCanvas(w, h);
   const ctx = c.getContext('2d');
   for (let i = 0; i < kinds.length; i++) {
-    paintDecalTile(ctx, i, kinds[i], palette);
+    if (horizontal) {
+      paintDecalTile(ctx, i, kinds[i], palette);
+    } else {
+      ctx.save();
+      ctx.translate(0, i * tilePx);
+      paintDecalTile(ctx, 0, kinds[i], palette);
+      ctx.restore();
+    }
   }
-  const inset = 3 * 2 * 2;
-  const innerR = 12 * 2 * 2;
-  return { canvas: c, tilePx, inset, innerR };
+  return { canvas: c, tilePx, inset: PIXEL_INSET, innerR: PIXEL_INNER_R, horizontal };
 }
 
-function paintVectorSpan(kinds) {
+function paintVectorSpan(kinds, horizontal) {
   const T = TILE * ART_SCALE;
-  const c = createCanvas(kinds.length * T, T);
+  const w = horizontal ? kinds.length * T : T;
+  const h = horizontal ? T : kinds.length * T;
+  const c = createCanvas(w, h);
   const ctx = c.getContext('2d');
   const accent = palette.accent || '#c08a3a';
   for (let i = 0; i < kinds.length; i++) {
-    drawDecalMotif(ctx, kinds[i], i * T, 0, T, accent, palette);
+    const ox = horizontal ? i * T : 0;
+    const oy = horizontal ? 0 : i * T;
+    drawDecalMotif(ctx, kinds[i], ox, oy, T, accent, palette);
   }
-  return { canvas: c, tilePx: T, inset: 12, innerR: T - 12 };
+  return { canvas: c, tilePx: T, inset: 12, innerR: T - 12, horizontal };
 }
 
 function lineAlphaAt(data, w, h, x, y) {
   const ix = Math.min(w - 1, Math.max(0, Math.floor(x)));
   const iy = Math.min(h - 1, Math.max(0, Math.floor(y)));
-  const o = (iy * w + ix) * 4;
-  return data[o + 3];
-}
-
-function assertSingleTile(label, { canvas, inset, innerR }) {
-  const ctx = canvas.getContext('2d');
-  const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const yTop = inset;
-  const yBot = innerR;
-  const xL = inset;
-  const xR = innerR;
-  const minA = label.startsWith('vector') ? 18 : 40;
-  const edgeHit = (pickX, pickY) => {
-    let best = 0;
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        best = Math.max(best, lineAlphaAt(data, width, height, pickX + dx, pickY + dy));
-      }
-    }
-    return best;
-  };
-  for (let x = xL; x <= xR; x++) {
-    assert.ok(edgeHit(x, yTop) > minA, `${label} top @${x}`);
-    assert.ok(edgeHit(x, yBot) > minA, `${label} bottom @${x}`);
-  }
-  for (let y = yTop; y <= yBot; y++) {
-    assert.ok(edgeHit(xL, y) > minA, `${label} left @${y}`);
-    assert.ok(edgeHit(xR, y) > minA, `${label} right @${y}`);
-  }
+  return data[(iy * w + ix) * 4 + 3];
 }
 
 function edgeStrength(data, w, h, x, y) {
@@ -80,66 +65,79 @@ function edgeStrength(data, w, h, x, y) {
   return best;
 }
 
-/** Top and bottom outline rows must stay opaque across every tile seam. */
-function assertContinuousHorizontalSpan(label, { canvas, tilePx, inset, innerR }) {
+/** Every pixel strictly inside the frame must stay clear (no divider strokes). */
+function assertEmptyInterior(label, painted) {
+  const { canvas, inset, innerR, horizontal } = painted;
+  const pad = 5;
   const ctx = canvas.getContext('2d');
   const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const yTop = inset;
-  const yBot = innerR;
-  const minA = label.startsWith('vector') ? 18 : 40;
-  for (let x = inset; x < width - inset; x++) {
-    assert.ok(edgeStrength(data, width, height, x, yTop) > minA, `${label} top gap at x=${x}`);
-    assert.ok(edgeStrength(data, width, height, x, yBot) > minA, `${label} bottom gap at x=${x}`);
-  }
-  for (let s = 1; s < Math.floor(width / tilePx); s++) {
-    const seam = s * tilePx;
-    for (const y of [yTop, yBot]) {
-      assert.ok(edgeStrength(data, width, height, seam - 1, y) > minA, `${label} seam-${seam} left`);
-      assert.ok(edgeStrength(data, width, height, seam, y) > minA, `${label} seam-${seam} right`);
+  const maxA = label.startsWith('vector') ? 14 : 18;
+  const x0 = horizontal ? inset + pad : inset + pad;
+  const x1 = horizontal ? width - inset - pad : innerR - pad;
+  const y0 = inset + pad;
+  const y1 = horizontal ? innerR - pad : height - inset - pad;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (lineAlphaAt(data, width, height, x, y) >= maxA) {
+        assert.fail(`${label} interior marker at (${x},${y}) alpha=${lineAlphaAt(data, width, height, x, y)}`);
+      }
     }
-  }
-  if (width / tilePx >= 3 && label.startsWith('pixel')) {
-    const mid = Math.floor(width / 2);
-    const yMid = Math.floor((yTop + yBot) / 2);
-    assert.ok(edgeStrength(data, width, height, mid, yMid) < 20, `${label} internal vertical at (${mid},${yMid})`);
   }
 }
 
-function assertContinuousVerticalSpan(label, { canvas, tilePx, inset, innerR }) {
+function assertClosedFrame(label, painted) {
+  const { canvas, inset, innerR, horizontal, tilePx } = painted;
   const ctx = canvas.getContext('2d');
   const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const xL = inset;
-  const xR = innerR;
   const minA = label.startsWith('vector') ? 18 : 40;
-  for (let y = inset; y < height - inset; y++) {
-    assert.ok(edgeStrength(data, width, height, xL, y) > minA, `${label} left gap at y=${y}`);
-    assert.ok(edgeStrength(data, width, height, xR, y) > minA, `${label} right gap at y=${y}`);
-  }
-  for (let s = 1; s < Math.floor(height / tilePx); s++) {
-    const seam = s * tilePx;
-    for (const x of [xL, xR]) {
-      assert.ok(edgeStrength(data, width, height, x, seam - 1) > minA, `${label} v-seam-${seam} above`);
-      assert.ok(edgeStrength(data, width, height, x, seam) > minA, `${label} v-seam-${seam} below`);
+  if (horizontal) {
+    const yTop = inset;
+    const yBot = innerR;
+    for (let x = inset; x < width - inset; x++) {
+      assert.ok(edgeStrength(data, width, height, x, yTop) > minA, `${label} top gap x=${x}`);
+      assert.ok(edgeStrength(data, width, height, x, yBot) > minA, `${label} bottom gap x=${x}`);
     }
-  }
-  if (height / tilePx >= 3 && label.startsWith('pixel')) {
-    const mid = Math.floor(height / 2);
-    const xMid = Math.floor((xL + xR) / 2);
-    assert.ok(edgeStrength(data, width, height, xMid, mid) < 20, `${label} internal horizontal at (${xMid},${mid})`);
+    for (let s = 1; s < Math.floor(width / tilePx); s++) {
+      const seam = s * tilePx;
+      for (const y of [yTop, yBot]) {
+        assert.ok(edgeStrength(data, width, height, seam - 1, y) > minA, `${label} h-seam ${seam}`);
+        assert.ok(edgeStrength(data, width, height, seam, y) > minA, `${label} h-seam ${seam}`);
+      }
+    }
+    const xRight = width - inset;
+    for (let y = yTop; y <= yBot; y++) {
+      assert.ok(edgeStrength(data, width, height, inset, y) > minA, `${label} left edge y=${y}`);
+      assert.ok(edgeStrength(data, width, height, xRight, y) > minA, `${label} right edge y=${y}`);
+    }
+  } else {
+    const xL = inset;
+    const xR = innerR;
+    for (let y = inset; y < height - inset; y++) {
+      assert.ok(edgeStrength(data, width, height, xL, y) > minA, `${label} left gap y=${y}`);
+      assert.ok(edgeStrength(data, width, height, xR, y) > minA, `${label} right gap y=${y}`);
+    }
+    for (let s = 1; s < Math.floor(height / tilePx); s++) {
+      const seam = s * tilePx;
+      for (const x of [xL, xR]) {
+        assert.ok(edgeStrength(data, width, height, x, seam - 1) > minA, `${label} v-seam ${seam}`);
+        assert.ok(edgeStrength(data, width, height, x, seam) > minA, `${label} v-seam ${seam}`);
+      }
+    }
+    for (let x = xL; x <= xR; x++) {
+      assert.ok(edgeStrength(data, width, height, x, inset) > minA, `${label} top edge x=${x}`);
+      assert.ok(edgeStrength(data, width, height, x, height - inset) > minA, `${label} bottom edge x=${x}`);
+    }
   }
 }
 
 function runRenderer(name, paintFn) {
-  for (const count of [1, 2, 3, 4]) {
+  for (let count = 1; count <= 6; count++) {
     for (const horizontal of [true, false]) {
       const kinds = doorwayKindsForSpan(count, horizontal);
-      const painted = paintFn(kinds);
-      if (count === 1) {
-        assertSingleTile(`${name} n=1`, painted);
-        continue;
-      }
-      if (horizontal) assertContinuousHorizontalSpan(`${name} n=${count} h`, painted);
-      else assertContinuousVerticalSpan(`${name} n=${count} v`, painted);
+      const painted = paintFn(kinds, horizontal);
+      const tag = `${name} n=${count} ${horizontal ? 'h' : 'v'}`;
+      assertClosedFrame(tag, painted);
+      assertEmptyInterior(tag, painted);
     }
   }
 }

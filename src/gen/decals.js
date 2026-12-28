@@ -121,16 +121,51 @@ function openDoorwayTileKeys(level) {
  * @returns {{ tiles: [number, number][], dir: string }[]}
  */
 /**
- * Merge doorway tile sets that overlap (templates sometimes register two doors on one opening).
- * @param {{ tiles: [number, number][], dir: string }[]} raw
+ * @param {[number, number][]} tiles
+ * @param {boolean} horizontal
+ */
+function spanRowColKeys(tiles, horizontal) {
+  if (horizontal) return [...new Set(tiles.map((t) => t[1]))].sort((a, b) => a - b).join(',');
+  return [...new Set(tiles.map((t) => t[0]))].sort((a, b) => a - b).join(',');
+}
+
+/**
+ * Adjacent door records on the same room wall (non-overlapping spans).
+ * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean }} a
+ * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean }} b
+ */
+function adjacentDoorwaySpans(a, b) {
+  if (a.horizontal !== b.horizontal) return false;
+  if (a.roomId !== b.roomId) return false;
+  const tilesA = [...a.tiles.values()];
+  const tilesB = [...b.tiles.values()];
+  if (spanRowColKeys(tilesA, a.horizontal) !== spanRowColKeys(tilesB, b.horizontal)) return false;
+  if (a.horizontal) {
+    const maxA = Math.max(...tilesA.map((t) => t[0]));
+    const minA = Math.min(...tilesA.map((t) => t[0]));
+    const maxB = Math.max(...tilesB.map((t) => t[0]));
+    const minB = Math.min(...tilesB.map((t) => t[0]));
+    return maxA + 1 >= minB && maxB + 1 >= minA;
+  }
+  const maxA = Math.max(...tilesA.map((t) => t[1]));
+  const minA = Math.min(...tilesA.map((t) => t[1]));
+  const maxB = Math.max(...tilesB.map((t) => t[1]));
+  const minB = Math.min(...tilesB.map((t) => t[1]));
+  return maxA + 1 >= minB && maxB + 1 >= minA;
+}
+
+/**
+ * Merge doorway tile sets that overlap or sit collinear on the same room wall.
+ * @param {{ tiles: [number, number][], dir: string, roomId?: string }[]} raw
  * @returns {{ tiles: [number, number][], horizontal: boolean }[]}
  */
 export function mergeDoorwaySpans(raw) {
-  /** @type {{ tiles: Map<string, [number, number]>, horizontal: boolean }[]} */
+  /** @type {{ tiles: Map<string, [number, number]>, horizontal: boolean, roomId: string }[]} */
   const groups = [];
   const keyOf = ([x, y]) => `${x},${y}`;
   for (const span of raw) {
     const horizontal = span.dir === 'n' || span.dir === 's';
+    const roomId = span.roomId || '';
     let group = null;
     for (const g of groups) {
       if (span.tiles.some((t) => g.tiles.has(keyOf(t)))) {
@@ -139,12 +174,28 @@ export function mergeDoorwaySpans(raw) {
       }
     }
     if (!group) {
-      group = { tiles: new Map(), horizontal };
+      group = { tiles: new Map(), horizontal, roomId };
       groups.push(group);
     }
     for (const t of span.tiles) group.tiles.set(keyOf(t), t);
     group.horizontal = horizontal;
+    if (!group.roomId) group.roomId = roomId;
   }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    outer: for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++) {
+        if (!adjacentDoorwaySpans(groups[i], groups[j])) continue;
+        for (const [k, v] of groups[j].tiles) groups[i].tiles.set(k, v);
+        groups.splice(j, 1);
+        changed = true;
+        break outer;
+      }
+    }
+  }
+
   return groups.map((g) => {
     const tiles = [...g.tiles.values()];
     const horizontal = g.horizontal;
@@ -153,7 +204,8 @@ export function mergeDoorwaySpans(raw) {
   });
 }
 
-export function collectOpenDoorwaySpans(level) {
+/** @param {object} level @returns {{ tiles: [number, number][], dir: string, roomId: string }[]} */
+export function collectOpenDoorwaySpansRaw(level) {
   const grid = level.grid;
   const w = level.w;
   const rooms = level.placedRooms || [];
@@ -168,10 +220,14 @@ export function collectOpenDoorwaySpans(level) {
       if (seen.has(key)) continue;
       if (!tiles.every(([tx, ty]) => grid[ty * w + tx] === T.FLOOR)) continue;
       seen.add(key);
-      raw.push({ tiles, dir });
+      raw.push({ tiles, dir, roomId: room.id || `${room.x},${room.y}` });
     }
   }
-  return mergeDoorwaySpans(raw);
+  return raw;
+}
+
+export function collectOpenDoorwaySpans(level) {
+  return mergeDoorwaySpans(collectOpenDoorwaySpansRaw(level));
 }
 
 /**

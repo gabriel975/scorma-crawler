@@ -245,15 +245,11 @@ export function paintDecalTile(ctx, i, kind, p) {
     orect(ctx, i, 3, 3, 1, 10, c);
     orect(ctx, i, 3, 3, 13, 1, c);
     orect(ctx, i, 3, 12, 13, 1, c);
-    orect(ctx, i, 14, 3, 2, 1, c);
-    orect(ctx, i, 14, 12, 2, 1, c);
   } else if (kind === 'doorway_h1') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 12, 3, 1, 10, c);
     orect(ctx, i, 0, 3, 13, 1, c);
     orect(ctx, i, 0, 12, 13, 1, c);
-    orect(ctx, i, 0, 3, 2, 1, c);
-    orect(ctx, i, 0, 12, 2, 1, c);
   } else if (kind === 'doorway_h_mid') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 0, 3, 16, 1, c);
@@ -263,15 +259,11 @@ export function paintDecalTile(ctx, i, kind, p) {
     orect(ctx, i, 3, 3, 10, 1, c);
     orect(ctx, i, 3, 3, 1, 13, c);
     orect(ctx, i, 12, 3, 1, 13, c);
-    orect(ctx, i, 3, 14, 10, 1, c);
-    orect(ctx, i, 12, 14, 2, 1, c);
   } else if (kind === 'doorway_v1') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 3, 12, 10, 1, c);
-    orect(ctx, i, 3, 0, 1, 13, c);
-    orect(ctx, i, 12, 0, 1, 13, c);
-    orect(ctx, i, 3, 0, 10, 1, c);
-    orect(ctx, i, 12, 0, 2, 1, c);
+    orect(ctx, i, 3, 0, 1, 16, c);
+    orect(ctx, i, 12, 0, 1, 16, c);
   } else if (kind === 'doorway_v_mid') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 3, 0, 1, 16, c);

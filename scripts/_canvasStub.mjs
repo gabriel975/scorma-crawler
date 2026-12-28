@@ -35,6 +35,18 @@ class Ctx {
     this.globalCompositeOperation = 'source-over';
     this._path = [];
     this._hasPath = false;
+    this._ox = 0;
+    this._oy = 0;
+    /** @type {{ ox: number, oy: number }[]} */
+    this._xfStack = [];
+  }
+
+  _tx(x) {
+    return x + this._ox;
+  }
+
+  _ty(y) {
+    return y + this._oy;
   }
 
   createLinearGradient() { return new Grad(); }
@@ -42,29 +54,54 @@ class Ctx {
 
   beginPath() { this._path = []; this._hasPath = true; }
   closePath() { this._path.push(['z']); }
-  moveTo(x, y) { this._path.push(['m', x, y]); }
-  lineTo(x, y) { this._path.push(['l', x, y]); }
-  arc(x, y, r) { this._path.push(['a', x, y, r]); this._stamp(x - r, y - r, r * 2, r * 2); }
-  ellipse(x, y, rx, ry) { this._path.push(['e', x, y, rx, ry]); this._stamp(x - rx, y - ry, rx * 2, ry * 2); }
-  arcTo(x1, y1, x2, y2) {
-    this._path.push(['l', x1, y1]);
-    this._path.push(['l', x2, y2]);
+  moveTo(x, y) { this._path.push(['m', this._tx(x), this._ty(y)]); }
+  lineTo(x, y) { this._path.push(['l', this._tx(x), this._ty(y)]); }
+  arc(x, y, r) {
+    const tx = this._tx(x);
+    const ty = this._ty(y);
+    this._path.push(['a', tx, ty, r]);
+    this._stamp(tx - r, ty - r, r * 2, r * 2);
   }
-  bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) { this._path.push(['b', x, y]); this._stamp(x - 2, y - 2, 4, 4); }
-  quadraticCurveTo(cpx, cpy, x, y) { this._path.push(['q', x, y]); this._stamp(x - 2, y - 2, 4, 4); }
+  ellipse(x, y, rx, ry) {
+    const tx = this._tx(x);
+    const ty = this._ty(y);
+    this._path.push(['e', tx, ty, rx, ry]);
+    this._stamp(tx - rx, ty - ry, rx * 2, ry * 2);
+  }
+  arcTo(x1, y1, x2, y2) {
+    this._path.push(['l', this._tx(x1), this._ty(y1)]);
+    this._path.push(['l', this._tx(x2), this._ty(y2)]);
+  }
+  bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) {
+    const tx = this._tx(x);
+    const ty = this._ty(y);
+    this._path.push(['b', tx, ty]);
+    this._stamp(tx - 2, ty - 2, 4, 4);
+  }
+  quadraticCurveTo(cpx, cpy, x, y) {
+    const tx = this._tx(x);
+    const ty = this._ty(y);
+    this._path.push(['q', tx, ty]);
+    this._stamp(tx - 2, ty - 2, 4, 4);
+  }
   scale() {}
-  translate() {}
+  translate(dx, dy = 0) {
+    this._ox += dx;
+    this._oy += dy;
+  }
   rotate() {}
   setTransform() {}
   transform() {}
-  rect(x, y, w, h) { this._path.push(['r', x, y, w, h]); }
-  strokeRect(x, y, w, h) { this._stamp(x, y, w, h, true); }
-  fillRect(x, y, w, h) { this._stamp(x, y, w, h); }
+  rect(x, y, w, h) { this._path.push(['r', this._tx(x), this._ty(y), w, h]); }
+  strokeRect(x, y, w, h) { this._stamp(this._tx(x), this._ty(y), w, h, true); }
+  fillRect(x, y, w, h) { this._stamp(this._tx(x), this._ty(y), w, h); }
   clearRect(x, y, w, h) {
     const data = this.canvas._data;
     const W = this.canvas.width;
-    for (let yy = Math.max(0, y | 0); yy < Math.min(this.canvas.height, (y + h) | 0); yy++) {
-      for (let xx = Math.max(0, x | 0); xx < Math.min(W, (x + w) | 0); xx++) {
+    const x0 = this._tx(x);
+    const y0 = this._ty(y);
+    for (let yy = Math.max(0, y0 | 0); yy < Math.min(this.canvas.height, (y0 + h) | 0); yy++) {
+      for (let xx = Math.max(0, x0 | 0); xx < Math.min(W, (x0 + w) | 0); xx++) {
         const i = (yy * W + xx) * 4;
         data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0;
       }
@@ -90,25 +127,64 @@ class Ctx {
     }
   }
 
-  stroke() {
-    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
-    let stamped = false;
-    for (const p of this._path) {
-      if (p[0] === 'a') { this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2, true); stamped = true; }
-      if (p[0] === 'e') { this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2, true); stamped = true; }
-      if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b' || p[0] === 'q') {
-        minX = Math.min(minX, p[1]); minY = Math.min(minY, p[2]);
-        maxX = Math.max(maxX, p[1]); maxY = Math.max(maxY, p[2]);
-      }
-      if (p[0] === 'r') { this._stamp(p[1], p[2], p[3], p[4], true); stamped = true; }
-    }
-    if (!stamped && minX !== Infinity) {
-      this._stamp(minX, minY, Math.max(2, maxX - minX), Math.max(2, maxY - minY), true);
+  _strokeSegment(x1, y1, x2, y2) {
+    const lw = Math.max(1, this.lineWidth || 1);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy), 1);
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const x = x1 + dx * t;
+      const y = y1 + dy * t;
+      this._stamp(x - lw / 2, y - lw / 2, lw, lw, true);
     }
   }
 
-  save() {}
-  restore() {}
+  stroke() {
+    let stamped = false;
+    let cx = 0;
+    let cy = 0;
+    let hasMove = false;
+    for (const p of this._path) {
+      if (p[0] === 'a') { this._stamp(p[1] - p[3], p[2] - p[3], p[3] * 2, p[3] * 2, true); stamped = true; }
+      if (p[0] === 'e') { this._stamp(p[1] - p[3], p[2] - p[4], p[3] * 2, p[4] * 2, true); stamped = true; }
+      if (p[0] === 'r') { this._stamp(p[1], p[2], p[3], p[4], true); stamped = true; }
+      if (p[0] === 'm') {
+        cx = p[1]; cy = p[2]; hasMove = true;
+      } else if (p[0] === 'l' && hasMove) {
+        this._strokeSegment(cx, cy, p[1], p[2]);
+        cx = p[1]; cy = p[2];
+        stamped = true;
+      } else if (p[0] === 'b' || p[0] === 'q') {
+        this._strokeSegment(cx, cy, p[1], p[2]);
+        cx = p[1]; cy = p[2];
+        stamped = true;
+      }
+    }
+    if (!stamped) {
+      let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+      for (const p of this._path) {
+        if (p[0] === 'm' || p[0] === 'l' || p[0] === 'b' || p[0] === 'q') {
+          minX = Math.min(minX, p[1]); minY = Math.min(minY, p[2]);
+          maxX = Math.max(maxX, p[1]); maxY = Math.max(maxY, p[2]);
+        }
+      }
+      if (minX !== Infinity) {
+        this._stamp(minX, minY, Math.max(2, maxX - minX), Math.max(2, maxY - minY), true);
+      }
+    }
+  }
+
+  save() {
+    this._xfStack.push({ ox: this._ox, oy: this._oy });
+  }
+  restore() {
+    const s = this._xfStack.pop();
+    if (s) {
+      this._ox = s.ox;
+      this._oy = s.oy;
+    }
+  }
   clip() {}
   drawImage() {}
 
