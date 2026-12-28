@@ -1,6 +1,7 @@
 // @ts-check
 import { TILE_IDX } from './tileIndices.js';
 import { isSolid, T } from './cave.js';
+import { doorwayTileIndexForSlot } from './doorwayDecalArt.js';
 import { DEPTH_DECALS } from '../scenes/raid/constants.js';
 import { WORLD_ART_SCALE } from '../config.js';
 
@@ -68,8 +69,11 @@ function putDecal(layer, x, y, idx, walkable, w) {
 export const DOORWAY_DECAL_INDICES = [
   TILE_IDX.DECAL_DOORWAY_H0,
   TILE_IDX.DECAL_DOORWAY_H1,
+  TILE_IDX.DECAL_DOORWAY_H_MID,
   TILE_IDX.DECAL_DOORWAY_V0,
   TILE_IDX.DECAL_DOORWAY_V1,
+  TILE_IDX.DECAL_DOORWAY_V_MID,
+  TILE_IDX.DECAL_DOORWAY_SINGLE,
 ];
 
 /**
@@ -104,21 +108,10 @@ export function doorwaySpanTiles(wx, wy, dir, room) {
  * @returns {Set<number>}
  */
 function openDoorwayTileKeys(level) {
-  const grid = level.grid;
   const w = level.w;
-  const rooms = level.placedRooms || [];
-  const seen = new Set();
   const keys = new Set();
-  if (!grid || !rooms.length) return keys;
-  for (const room of rooms) {
-    for (const d of room.doors || []) {
-      const tiles = doorwaySpanTiles(d.x, d.y, d.dir || 'n', room);
-      const key = tiles.map(([tx, ty]) => `${tx},${ty}`).sort().join('|');
-      if (seen.has(key)) continue;
-      if (!tiles.every(([tx, ty]) => grid[ty * w + tx] === T.FLOOR)) continue;
-      seen.add(key);
-      for (const [tx, ty] of tiles) keys.add(ty * w + tx);
-    }
+  for (const { tiles } of collectOpenDoorwaySpans(level)) {
+    for (const [tx, ty] of tiles) keys.add(ty * w + tx);
   }
   return keys;
 }
@@ -188,34 +181,15 @@ export function collectOpenDoorwaySpans(level) {
  * @param {number} w
  */
 function stampOpenDoorwayDecals(decals, level, walkable, w) {
+  const stampedTiles = new Set();
   for (const { tiles, horizontal } of collectOpenDoorwaySpans(level)) {
-    if (tiles.length === 1) {
-      const [tx, ty] = tiles[0];
-      putDecal(decals, tx, ty, TILE_IDX.DECAL_MOTIF_A, walkable, w);
-      continue;
-    }
-    const lead = tiles[0];
-    const trail = tiles[tiles.length - 1];
-    const midIdx = horizontal ? TILE_IDX.DECAL_DOORWAY_H1 : TILE_IDX.DECAL_DOORWAY_V1;
-    putDecal(
-      decals,
-      lead[0],
-      lead[1],
-      horizontal ? TILE_IDX.DECAL_DOORWAY_H0 : TILE_IDX.DECAL_DOORWAY_V0,
-      walkable,
-      w,
-    );
-    putDecal(
-      decals,
-      trail[0],
-      trail[1],
-      horizontal ? TILE_IDX.DECAL_DOORWAY_H1 : TILE_IDX.DECAL_DOORWAY_V1,
-      walkable,
-      w,
-    );
-    for (let i = 1; i < tiles.length - 1; i++) {
+    for (let i = 0; i < tiles.length; i++) {
       const [tx, ty] = tiles[i];
-      putDecal(decals, tx, ty, midIdx, walkable, w);
+      const key = ty * w + tx;
+      if (stampedTiles.has(key)) continue;
+      stampedTiles.add(key);
+      const idx = doorwayTileIndexForSlot(i, tiles.length, horizontal);
+      putDecal(decals, tx, ty, idx, walkable, w);
     }
   }
 }

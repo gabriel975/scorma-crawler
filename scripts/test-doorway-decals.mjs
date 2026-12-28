@@ -12,6 +12,7 @@ import {
   collectOpenDoorwaySpans,
   DOORWAY_DECAL_INDICES,
 } from '../src/gen/decals.js';
+import { doorwayTileIndexForSlot } from '../src/gen/doorwayDecalArt.js';
 import { T } from '../src/gen/cave.js';
 
 const BIOME_IDS = ['foundry', 'conservatory', 'catacombs', 'observatory'];
@@ -23,10 +24,11 @@ const FORBIDDEN_ON_DOORWAY = new Set([
   TILE_IDX.DECAL_RUNE,
   TILE_IDX.DECAL_GOLD,
   TILE_IDX.DECAL_ORGANIC,
+  TILE_IDX.DECAL_MOTIF_A,
   TILE_IDX.DECAL_MOTIF_B,
   TILE_IDX.DECAL_RING,
 ]);
-const ALLOWED_ON_DOORWAY = new Set([...DOORWAY_DECAL_INDICES, TILE_IDX.DECAL_MOTIF_A]);
+const ALLOWED_ON_DOORWAY = new Set(DOORWAY_DECAL_INDICES);
 
 class MockDecalLayer {
   constructor(w, h) {
@@ -58,21 +60,14 @@ for (const biomeId of BIOME_IDS) {
     for (const { tiles, horizontal } of collectOpenDoorwaySpans(level)) {
       spansChecked++;
       assert.ok(tiles.length >= 1, `${biomeId} seed ${seed}: empty doorway span`);
-      for (const [tx, ty] of tiles) {
+      for (let i = 0; i < tiles.length; i++) {
+        const [tx, ty] = tiles[i];
         const idx = layer.getIndex(tx, ty);
-        assert.ok(idx != null, `${biomeId} doorway ${tx},${ty} missing decal`);
-        assert.ok(!FORBIDDEN_ON_DOORWAY.has(idx), `${biomeId} doorway ${tx},${ty} still has room border idx ${idx}`);
+        const expect = doorwayTileIndexForSlot(i, tiles.length, horizontal);
+        assert.equal(idx, expect, `${biomeId} doorway slot ${i}/${tiles.length} at ${tx},${ty}`);
+        assert.ok(!FORBIDDEN_ON_DOORWAY.has(idx), `${biomeId} doorway ${tx},${ty} forbidden idx ${idx}`);
         assert.ok(ALLOWED_ON_DOORWAY.has(idx), `${biomeId} doorway ${tx},${ty} unexpected idx ${idx}`);
         assert.equal(level.grid[ty * level.w + tx], T.FLOOR, 'doorway tile must stay floor');
-      }
-      if (tiles.length >= 2) {
-        const indices = tiles.map(([tx, ty]) => layer.getIndex(tx, ty));
-        const expectPair = horizontal
-          ? new Set([TILE_IDX.DECAL_DOORWAY_H0, TILE_IDX.DECAL_DOORWAY_H1])
-          : new Set([TILE_IDX.DECAL_DOORWAY_V0, TILE_IDX.DECAL_DOORWAY_V1]);
-        assert.equal(indices.length, tiles.length);
-        for (const idx of indices)         assert.ok(expectPair.has(idx), `${biomeId} ${horizontal ? 'h' : 'v'} wrong pair tile ${idx}`);
-        if (tiles.length === 2) assert.notEqual(indices[0], indices[1]);
       }
     }
   }

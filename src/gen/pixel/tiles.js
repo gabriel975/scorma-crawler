@@ -241,26 +241,47 @@ export function paintDecalTile(ctx, i, kind, p) {
       opx(ctx, i, x, y, withAlpha(p.floorDetail || accent, '99'));
     }
   } else if (kind === 'doorway_h0') {
-    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 3, 13, 1, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 12, 13, 1, withAlpha(edge, '99'));
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 3, 3, 1, 10, c);
+    orect(ctx, i, 3, 3, 13, 1, c);
+    orect(ctx, i, 3, 12, 13, 1, c);
+    orect(ctx, i, 14, 3, 2, 1, c);
+    orect(ctx, i, 14, 12, 2, 1, c);
   } else if (kind === 'doorway_h1') {
-    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 3, 13, 1, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 12, 13, 1, withAlpha(edge, '99'));
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 12, 3, 1, 10, c);
+    orect(ctx, i, 0, 3, 13, 1, c);
+    orect(ctx, i, 0, 12, 13, 1, c);
+    orect(ctx, i, 0, 3, 2, 1, c);
+    orect(ctx, i, 0, 12, 2, 1, c);
+  } else if (kind === 'doorway_h_mid') {
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 0, 3, 16, 1, c);
+    orect(ctx, i, 0, 12, 16, 1, c);
   } else if (kind === 'doorway_v0') {
-    orect(ctx, i, 3, 3, 10, 1, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 3, 3, 10, 1, c);
+    orect(ctx, i, 3, 3, 1, 13, c);
+    orect(ctx, i, 12, 3, 1, 13, c);
+    orect(ctx, i, 3, 14, 10, 1, c);
+    orect(ctx, i, 12, 14, 2, 1, c);
   } else if (kind === 'doorway_v1') {
-    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 12, 10, 1, withAlpha(edge, '99'));
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 3, 12, 10, 1, c);
+    orect(ctx, i, 3, 0, 1, 13, c);
+    orect(ctx, i, 12, 0, 1, 13, c);
+    orect(ctx, i, 3, 0, 10, 1, c);
+    orect(ctx, i, 12, 0, 2, 1, c);
+  } else if (kind === 'doorway_v_mid') {
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 3, 0, 1, 16, c);
+    orect(ctx, i, 12, 0, 1, 16, c);
   } else if (kind === 'doorway_single') {
-    orect(ctx, i, 3, 3, 10, 1, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 12, 10, 1, withAlpha(edge, '99'));
-    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
-    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
+    const c = withAlpha(edge, '99');
+    orect(ctx, i, 3, 3, 10, 1, c);
+    orect(ctx, i, 3, 12, 10, 1, c);
+    orect(ctx, i, 3, 3, 1, 10, c);
+    orect(ctx, i, 12, 3, 1, 10, c);
   }
 }
 
@@ -378,8 +399,11 @@ export function paintBiomeTileset(ctx, biome, TILE_IDX, TILESET_COUNT, rng) {
     [TILE_IDX.DECAL_ORGANIC, 'organic'],
     [TILE_IDX.DECAL_DOORWAY_H0, 'doorway_h0'],
     [TILE_IDX.DECAL_DOORWAY_H1, 'doorway_h1'],
+    [TILE_IDX.DECAL_DOORWAY_H_MID, 'doorway_h_mid'],
     [TILE_IDX.DECAL_DOORWAY_V0, 'doorway_v0'],
     [TILE_IDX.DECAL_DOORWAY_V1, 'doorway_v1'],
+    [TILE_IDX.DECAL_DOORWAY_V_MID, 'doorway_v_mid'],
+    [TILE_IDX.DECAL_DOORWAY_SINGLE, 'doorway_single'],
   ];
   for (const [slot, kind] of decals) {
     if (slot >= TILESET_COUNT) break;

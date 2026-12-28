@@ -2,10 +2,13 @@
  * Screenshots: unified doorway floor markers (horizontal + vertical) across biomes.
  * Env: SCORMA_URL (default vite preview on 4173)
  */
+import '../stub-location.mjs';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { setTimeout as sleep } from 'timers/promises';
+import { TILE_IDX } from '../../src/gen/tileIndices.js';
+import { DOORWAY_DECAL_INDICES } from '../../src/gen/decals.js';
 
 let chromium;
 try {
@@ -19,6 +22,8 @@ const PREVIEW_PORT = 4173;
 const BASE = process.env.SCORMA_URL || `http://127.0.0.1:${PREVIEW_PORT}/scorma-crawler/?debug=1`;
 const ART = '/opt/cursor/artifacts';
 fs.mkdirSync(ART, { recursive: true });
+
+const DOORWAY_IDX = new Set(DOORWAY_DECAL_INDICES);
 
 async function portOpen() {
   try {
@@ -54,11 +59,23 @@ const SAVE = {
 };
 
 const BIOMES = [
-  { id: 'foundry', seed: 42001 },
-  { id: 'conservatory', seed: 42002 },
-  { id: 'catacombs', seed: 42003 },
-  { id: 'observatory', seed: 42004 },
+  { id: 'foundry', seeds: [42001, 42017, 42033] },
+  { id: 'conservatory', seeds: [42002, 42018] },
+  { id: 'catacombs', seeds: [42003, 42019] },
+  { id: 'observatory', seeds: [42004, 42020] },
 ];
+
+function avgLuma(data, w, h) {
+  let s = 0;
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a < 8) continue;
+    s += data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+    n++;
+  }
+  return n ? s / n : 0;
+}
 
 const preview = await ensurePreview();
 const browser = await chromium.launch({ headless: true });
@@ -71,24 +88,25 @@ await page.evaluate((save) => {
 
 const shots = [];
 
-for (const { id, seed } of BIOMES) {
-  await page.evaluate(({ biomeId, raidSeed }) => {
-    window.__scorma?.app?.soloRaid?.(biomeId, { seed: raidSeed, freeKit: true });
-  }, { biomeId: id, raidSeed: seed });
-
-  for (let i = 0; i < 50; i++) {
+async function waitRaid() {
+  for (let i = 0; i < 60; i++) {
     await sleep(400);
     const ok = await page.evaluate(() => !!window.__scorma?.game?.scene?.getScene?.('Raid')?.me);
-    if (ok) break;
+    if (ok) return true;
   }
+  return false;
+}
 
-  const framed = await page.evaluate(() => {
+async function frameDoorway(horizontal) {
+  return page.evaluate(({ horizontal, doorwayIndices }) => {
+    const spawn = window.__scorma?.game?.scene?.getScene?.('Raid')?.level?.spawns?.[0];
+    const spawnX = spawn?.x ?? 0;
+    const spawnY = spawn?.y ?? 0;
     const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
     const level = raid?.level;
     const layer = raid?.decalsLayer;
     if (!level || !layer || level.genMode !== 'rooms') return null;
-    const { TILE_IDX } = window.__scorma?.gen?.tileIndices || {};
-    const doorwayIdx = new Set([39, 40, 41, 42, 31]);
+    const doorwayIdx = new Set(doorwayIndices);
     const spans = [];
     const seen = new Set();
     const doorwaySpan = (wx, wy, dir, room) => {
@@ -104,89 +122,104 @@ for (const { id, seed } of BIOMES) {
     };
     for (const room of level.placedRooms || []) {
       for (const d of room.doors || []) {
+        const isH = d.dir === 'n' || d.dir === 's';
+        if (isH !== horizontal) continue;
         const tiles = doorwaySpan(d.x, d.y, d.dir || 'n', room);
         const key = tiles.map(([a, b]) => `${a},${b}`).sort().join('|');
         if (seen.has(key)) continue;
         if (!tiles.every(([tx, ty]) => level.grid[ty * level.w + tx] === 0)) continue;
         seen.add(key);
         const tagged = tiles.every(([tx, ty]) => {
-          const t = layer.getTileAt(tx, ty);
-          return t && doorwayIdx.has(t.index);
+          const idx = layer.getTileAt(tx, ty)?.index;
+          return idx != null && doorwayIdx.has(idx);
         });
         if (!tagged) continue;
         const cx = tiles.reduce((s, [x]) => s + x, 0) / tiles.length;
         const cy = tiles.reduce((s, [, y]) => s + y, 0) / tiles.length;
-        const horizontal = (d.dir === 'n' || d.dir === 's');
-        spans.push({ cx, cy, horizontal, dir: d.dir || 'n' });
+        const dist = Math.hypot(cx - spawnX, cy - spawnY);
+        spans.push({ cx, cy, tiles, dist });
       }
     }
-  if (!spans.length) return null;
-    let hPick = spans.find((s) => s.horizontal);
-    let vPick = spans.find((s) => !s.horizontal);
-    if (!hPick) hPick = spans[0];
-    if (!vPick) vPick = spans.find((s) => !s.horizontal) || spans[0];
-    return { hPick, vPick, TILE: raid.TILE || 32 };
-  });
-
-  if (!framed) {
-    console.warn(`no doorway frames for ${id}`);
-    continue;
-  }
-
-  const snapAt = async (pick, label) => {
-    if (!pick) return;
-    const px = pick.cx * framed.TILE + framed.TILE / 2;
-    const py = pick.cy * framed.TILE + framed.TILE / 2;
-    await page.evaluate(({ px, py }) => {
-      const raid = window.__scorma.game.scene.getScene('Raid');
-      raid.cameras.main.centerOn(px, py);
-      if (raid.me) {
-        raid.me.x = px;
-        raid.me.y = py;
-        raid.me.body?.reset?.(px, py);
-      }
-    }, { px, py });
-    await sleep(500);
-    const file = path.join(ART, `doorway-${id}-${label}.png`);
-    await page.screenshot({ path: file });
-    shots.push(file);
-    console.log('wrote', file);
-  };
-
-  await snapAt(framed.hPick, 'horizontal');
-  await snapAt(framed.vPick, 'vertical');
+    if (!spans.length) return null;
+    const pick = spans.sort((a, b) => a.dist - b.dist || b.tiles.length - a.tiles.length)[0];
+    return { pick, tile: raid.TILE || 32 };
+  }, { horizontal, doorwayIndices: [...DOORWAY_IDX] });
 }
 
-// Deep dive (foundry)
+async function revealAndSnap(px, py, zoom = 2.5) {
+  await page.evaluate(({ px, py, zoom }) => {
+    const raid = window.__scorma.game.scene.getScene('Raid');
+    const me = raid.me;
+    if (!me) return;
+    me.x = px;
+    me.y = py;
+    me.body?.reset?.(px, py);
+    me.visionRange = 4000;
+    me.lightRadius = 4000;
+    if (raid.vision?.explored) raid.vision.explored.fill(1);
+    const lvl = raid.level;
+    if (raid.fogLayer && lvl) {
+      for (let y = 0; y < lvl.h; y++) {
+        for (let x = 0; x < lvl.w; x++) {
+          if (raid.fogLayer.hasTileAt(x, y)) raid.fogLayer.removeTileAt(x, y, false, false);
+        }
+      }
+    }
+    raid.updateVision?.();
+    if (!raid._shotDoorwayPatched) {
+      raid._shotOrigDark = raid.drawDarknessMask?.bind(raid);
+      raid.drawDarknessMask = () => {};
+      raid._shotDoorwayPatched = true;
+    }
+    const cam = raid.cameras.main;
+    cam.stopFollow?.();
+    cam.setZoom(zoom);
+    cam.centerOn(px, py);
+    cam.setScroll(px - cam.width / (2 * cam.zoom), py - cam.height / (2 * cam.zoom));
+  }, { px, py, zoom });
+  await sleep(600);
+}
+
+async function snapDoorway(biomeId, label, horizontal, seeds) {
+  for (const seed of seeds) {
+    await page.evaluate(({ biomeId, seed }) => {
+      window.__scorma?.app?.soloRaid?.(biomeId, { seed, freeKit: true });
+    }, { biomeId, seed });
+    if (!await waitRaid()) continue;
+    const framed = await frameDoorway(horizontal);
+    if (!framed?.pick) continue;
+    const px = framed.pick.cx * framed.tile + framed.tile / 2;
+    const py = framed.pick.cy * framed.tile + framed.tile / 2;
+    await revealAndSnap(px, py);
+    const file = path.join(ART, `doorway-${biomeId}-${label}.png`);
+    await page.screenshot({ path: file });
+    shots.push(file);
+    console.log('wrote', file, `seed=${seed} tiles=${framed.pick.tiles.length}`);
+    return file;
+  }
+  return null;
+}
+
+for (const { id, seeds } of BIOMES) {
+  await snapDoorway(id, 'horizontal', true, seeds);
+  await snapDoorway(id, 'vertical', false, seeds);
+}
+
 await page.evaluate(() => {
   window.__scorma.app.soloRaid('foundry', { deepDive: true, freeKit: true, seed: 88001 });
 });
-for (let i = 0; i < 50; i++) {
-  await sleep(400);
-  const ok = await page.evaluate(() => !!window.__scorma?.game?.scene?.getScene?.('Raid')?.deepDive?.active);
-  if (ok) break;
-}
-const deepFile = path.join(ART, 'doorway-foundry-deep-dive.png');
-await page.evaluate(() => {
-  const raid = window.__scorma.game.scene.getScene('Raid');
-  const level = raid.level;
-  for (const room of level.placedRooms || []) {
-    for (const d of room.doors || []) {
-      const tx = d.x; const ty = d.y;
-      if (level.grid[ty * level.w + tx] === 0) {
-        const px = tx * 32 + 16; const py = ty * 32 + 16;
-        raid.cameras.main.centerOn(px, py);
-        raid.me.x = px; raid.me.y = py;
-        return true;
-      }
-    }
+if (await waitRaid()) {
+  const framed = await frameDoorway(true);
+  if (framed?.pick) {
+    const px = framed.pick.cx * framed.tile + framed.tile / 2;
+    const py = framed.pick.cy * framed.tile + framed.tile / 2;
+    await revealAndSnap(px, py);
+    const deepFile = path.join(ART, 'doorway-foundry-deep-dive.png');
+    await page.screenshot({ path: deepFile });
+    shots.push(deepFile);
+    console.log('wrote', deepFile);
   }
-  return false;
-});
-await sleep(500);
-await page.screenshot({ path: deepFile });
-shots.push(deepFile);
-console.log('wrote', deepFile);
+}
 
 await browser.close();
 if (preview) preview.kill('SIGTERM');
