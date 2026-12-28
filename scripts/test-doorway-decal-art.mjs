@@ -14,6 +14,10 @@ import { BIOMES } from '../src/data/biomes.js';
 const palette = BIOMES.foundry.palette;
 const PIXEL_INSET = 3 * 2 * 2;
 const PIXEL_INNER_R = 12 * 2 * 2;
+/** One logical orect row in canvas pixels (1× S × DETAIL_SCALE). */
+const PIXEL_BAR = 4;
+const PIXEL_FRAME_MAX = PIXEL_INNER_R + PIXEL_BAR - 1;
+const VECTOR_INSET = 12;
 
 function paintPixelSpan(kinds, horizontal) {
   const tilePx = TILE * ART_SCALE;
@@ -63,6 +67,42 @@ function edgeStrength(data, w, h, x, y) {
     }
   }
   return best;
+}
+
+function outerFrameRect(label, painted) {
+  const { canvas, tilePx, inset, horizontal } = painted;
+  const { width, height } = canvas;
+  if (label.startsWith('vector')) {
+    const xL = VECTOR_INSET - 1;
+    const yT = VECTOR_INSET - 1;
+    const xR = horizontal ? width - VECTOR_INSET : tilePx - VECTOR_INSET;
+    const yB = horizontal ? tilePx - VECTOR_INSET : height - VECTOR_INSET;
+    return { xL, xR, yT, yB };
+  }
+  const trail = tilePx - PIXEL_FRAME_MAX;
+  const xL = inset;
+  const yT = inset;
+  const xR = horizontal ? width - trail : PIXEL_FRAME_MAX;
+  const yB = horizontal ? PIXEL_FRAME_MAX : height - trail;
+  return { xL, xR, yT, yB };
+}
+
+/** No decal ink outside the closed rectangle (border included). */
+function assertWithinOuterBounds(label, painted) {
+  const { canvas } = painted;
+  const ctx = canvas.getContext('2d');
+  const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const minInk = label.startsWith('vector') ? 12 : 16;
+  const { xL, xR, yT, yB } = outerFrameRect(label, painted);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const inside = x >= xL && x <= xR && y >= yT && y <= yB;
+      if (inside) continue;
+      if (lineAlphaAt(data, width, height, x, y) >= minInk) {
+        assert.fail(`${label} ink outside bounds at (${x},${y}) box=[${xL}-${xR},${yT}-${yB}]`);
+      }
+    }
+  }
 }
 
 /** Every pixel strictly inside the frame must stay clear (no divider strokes). */
@@ -138,6 +178,7 @@ function runRenderer(name, paintFn) {
       const tag = `${name} n=${count} ${horizontal ? 'h' : 'v'}`;
       assertClosedFrame(tag, painted);
       assertEmptyInterior(tag, painted);
+      assertWithinOuterBounds(tag, painted);
     }
   }
 }

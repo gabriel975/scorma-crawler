@@ -262,8 +262,8 @@ export function paintDecalTile(ctx, i, kind, p) {
   } else if (kind === 'doorway_v1') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 3, 12, 10, 1, c);
-    orect(ctx, i, 3, 0, 1, 16, c);
-    orect(ctx, i, 12, 0, 1, 16, c);
+    orect(ctx, i, 3, 0, 1, 13, c);
+    orect(ctx, i, 12, 0, 1, 13, c);
   } else if (kind === 'doorway_v_mid') {
     const c = withAlpha(edge, '99');
     orect(ctx, i, 3, 0, 1, 16, c);
