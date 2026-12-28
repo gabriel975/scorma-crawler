@@ -84,6 +84,7 @@ export const DOORWAY_DECAL_INDICES = [
  * @returns {[number, number][]}
  */
 export function doorwaySpanTiles(wx, wy, dir, room) {
+  /** @type {[number, number][]} */
   const tiles = [[wx | 0, wy | 0]];
   const along = (dir === 'n' || dir === 's')
     ? [[1, 0], [-1, 0]]
@@ -131,8 +132,8 @@ function spanRowColKeys(tiles, horizontal) {
 
 /**
  * Adjacent door records on the same room wall (non-overlapping spans).
- * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean }} a
- * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean }} b
+ * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean, roomId: string }} a
+ * @param {{ tiles: Map<string, [number, number]>, horizontal: boolean, roomId: string }} b
  */
 function adjacentDoorwaySpans(a, b) {
   if (a.horizontal !== b.horizontal) return false;
