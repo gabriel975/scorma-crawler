@@ -309,6 +309,9 @@ export const RaidCombatLoop = {
       save.data.stats.bossKills++;
       this.bossKilled = true;
       this.bossKillType = e.type;
+      const eid = `${this.seed}-${(this.bossDefeatEventSeq = (this.bossDefeatEventSeq || 0) + 1)}-${e.type}`;
+      this.ev('bossDefeat', { bossType: e.type, eid });
+      if (this.isAuthority) this.awardBossTrophy?.({ bossType: e.type, eid });
       this.archonArena = null;
       this.boss = null;
     } else {

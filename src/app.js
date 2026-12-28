@@ -12,6 +12,8 @@ import {
   normalizeRaidSetup, resolveRaidMods, baseBossChance, bossChanceWithTier,
 } from './data/raidModifiers.js';
 import { buildDeepDiveRaidSetup } from './data/deepDive.js';
+import { stopHideout, resetGameViewport } from './ui/hideout/hideoutBridge.js';
+import { refreshRenderQuality } from './systems/renderQuality.js';
 
 export const app = {
   game: null,
@@ -23,6 +25,7 @@ export const app = {
 
   menu() {
     detachStash();
+    stopHideout();
     closeAllUi();
     this.stopRaid();
     showMenu();
@@ -88,6 +91,8 @@ export const app = {
 
   startRaid(cfg) {
     detachStash();
+    stopHideout();
+    resetGameViewport();
     closeAllUi();
     this.stopRaid();
     const training = !!cfg.training || cfg.biome?.id === 'training';
@@ -100,6 +105,8 @@ export const app = {
     }
     this.current = cfg;
     this.game.scene.start('Raid', cfg);
+    resetGameViewport();
+    refreshRenderQuality({ reason: 'raid-start', force: true });
   },
 
   stopRaid() {

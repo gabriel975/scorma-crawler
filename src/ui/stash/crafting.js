@@ -90,6 +90,11 @@ import {
 } from '../armorUi.js';
 
 import { TYPE_ORDER, TRADER_STOCK_VER, ARMOR_CLASS_FILTERS, NAV_TABS, playerPortrait } from './constants.js';
+import {
+  recipeCraftUnlocked, recipeWorkbenchLevel, workbenchLockLabel, maxCraftBatch,
+  executeBatchCraft,
+} from '../../systems/crafting.js';
+import { getWorkbenchLevel } from '../../systems/hideout.js';
 
 /** @param {object} proto */
 export function applyCrafting(proto) {
@@ -99,7 +104,8 @@ export function applyCrafting(proto) {
     const side = h('div.stash-side', { 'data-scroll': 'craft-side' });
     body.append(main, side);
     main.appendChild(h('h2', 'Workbench'));
-    main.appendChild(h('div.small.muted', 'Craft from materials in your stash. Learn Blueprints from raids to unlock more recipes.'));
+    main.appendChild(h('div.small.muted', `Craft from materials in your stash. Workbench level ${getWorkbenchLevel(this.d)}.`));
+    if (!this.craftBatchQty) this.craftBatchQty = 1;
     const bpUnlocked = countUnlockedBlueprints(this.d.unlockedBlueprints);
     main.appendChild(h('div.bp-progress', `Blueprints: ${bpUnlocked} / ${BLUEPRINT_TOTAL}`));
 
@@ -123,16 +129,15 @@ export function applyCrafting(proto) {
     let shownRecipes = 0;
     for (const cat of catsToShow) {
       let recipes = byCat[cat] || [];
-      recipes = recipes.filter((r) => {
-        return recipeIsUnlocked(r, this.d.unlockedBlueprints);
-      });
+      recipes = recipes.filter((r) => recipeCraftUnlocked(r, this.d) || recipeWorkbenchLevel(r) > getWorkbenchLevel(this.d));
       if (!recipes.length) continue;
       shownRecipes += recipes.length;
       main.appendChild(h('h3.mt', cat));
       const list = h('div.list');
       for (const r of recipes) {
         const out = ITEMS[r.out.id];
-        const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
+        const wbLock = workbenchLockLabel(r);
+        const unlocked = recipeCraftUnlocked(r, this.d);
         const gated = recipeRequiresBlueprint(r);
         const canMats = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
         const can = unlocked && canMats;
@@ -141,11 +146,14 @@ export function applyCrafting(proto) {
           !unlocked ? 'bp-locked' : '',
           unlocked && !canMats ? 'disabled' : '',
         ].filter(Boolean).join(' ');
-        const meta = !unlocked
+        const meta = wbLock && !unlocked
+          ? h('div.tiny.muted', wbLock)
+          : !recipeIsUnlocked(r, this.d.unlockedBlueprints)
           ? h('div.tiny.muted', blueprintDropHint(r))
           : h('div.tiny.muted', Object.entries(r.in).map(([id, q]) => `${ITEMS[id]?.name || id} ${this.countInStash(id)}/${q}`).join(' · '));
         const badges = h('span.p');
-        if (!unlocked && gated) badges.appendChild(h('span.bp-req', 'Blueprint Required'));
+        if (wbLock && !unlocked) badges.appendChild(h('span.bp-req', wbLock));
+        else if (!unlocked && gated) badges.appendChild(h('span.bp-req', 'Blueprint Required'));
         else if (can) badges.appendChild(document.createTextNode('✓'));
         list.appendChild(h('div.list-item', {
           cls,
@@ -183,73 +191,57 @@ export function applyCrafting(proto) {
     const r = RECIPES.find((x) => x.id === this.selectedRecipe);
     if (r) {
       const out = ITEMS[r.out.id];
-      const unlocked = recipeIsUnlocked(r, this.d.unlockedBlueprints);
-      const canMats = Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q);
-      const can = unlocked && canMats;
+      const wbLock = workbenchLockLabel(r);
+      const unlocked = recipeCraftUnlocked(r, this.d);
+      const qty = Math.max(1, this.craftBatchQty | 0 || 1);
+      const maxB = maxCraftBatch(r, this.d, this.stashMaxSlots());
       const det = h('div.detail.mt');
-      det.appendChild(h('div.name', { style: { color: tierColor(out) } }, `${out.name} x${r.out.qty}`));
+      det.appendChild(h('div.name', { style: { color: tierColor(out) } }, `${out.name} ×${(r.out.qty || 1) * qty}`));
       det.appendChild(h('div.type', typeName(out)));
-      if (!unlocked) {
+      if (wbLock && !unlocked) {
+        det.appendChild(h('div.bp-req-badge', wbLock));
+      } else if (!recipeIsUnlocked(r, this.d.unlockedBlueprints)) {
         det.appendChild(h('div.bp-req-badge', 'Blueprint Required'));
         det.appendChild(h('div.desc', blueprintDropHint(r)));
       } else {
         det.appendChild(h('div.desc', out.desc || ''));
       }
       for (const [id, q] of Object.entries(r.in)) {
+        const need = q * qty;
         const have = this.countInStash(id);
-        const row = statRow(ITEMS[id].name, `${have} / ${q}`, have >= q ? 'green' : 'red');
-        const subRecipe = RECIPES.find((x) => x.out.id === id);
-        if (subRecipe) {
-          const go = btn('Craft →', () => {
-            sfx.play('ui');
-            const subCat = craftCategoryForRecipe(subRecipe, ITEMS[subRecipe.out.id]);
-            if (this.craftCatFilter !== 'all' && this.craftCatFilter !== subCat) {
-              this.craftCatFilter = subCat;
-            }
-            this.selectedRecipe = subRecipe.id;
-            this.render();
-          }, 'small ghost');
-          go.style.marginLeft = '6px';
-          go.style.padding = '1px 6px';
-          go.style.fontSize = '11px';
-          row.appendChild(go);
-        }
+        const row = statRow(ITEMS[id].name, `${have} / ${need}`, have >= need ? 'green' : 'red');
         det.appendChild(row);
       }
-      const craftBtn = btn('Craft', () => {
-        if (!recipeIsUnlocked(r, this.d.unlockedBlueprints)) {
+      const pickQty = (n) => {
+        this.craftBatchQty = Math.max(1, Math.min(maxB || 1, n | 0 || 1));
+        this.render();
+      };
+      const qtyRow = h('div.craft-batch-row.mt');
+      for (const label of ['1', '5', '10', 'Max']) {
+        const n = label === 'Max' ? maxB : parseInt(label, 10);
+        qtyRow.appendChild(btn(label, () => pickQty(n), `small${qty === n ? ' active' : ''}`));
+      }
+      det.appendChild(qtyRow);
+      const can = unlocked && maxB > 0 && qty <= maxB;
+      const craftBtn = btn(`Craft ×${qty}`, () => {
+        if (!recipeCraftUnlocked(r, this.d)) {
           sfx.play('deny');
-          toast('Blueprint Required');
+          toast(wbLock || 'Blueprint Required');
           return;
         }
-        if (!Object.entries(r.in).every(([id, q]) => this.countInStash(id) >= q)) {
+        const res = executeBatchCraft(r, this.d, qty, this.stashMaxSlots());
+        if (!res.ok) {
           sfx.play('deny');
+          if (res.reason === 'stash_full') this.toastStashFull();
+          else toast('Cannot craft');
           return;
         }
-        const crafted = makeItem(r.out.id, r.out.qty);
-        // Crafting consumes mats first then deposits — ensure deposit can succeed
-        // after mats are removed (which frees slots). Probe with post-consume stash.
-        const probe = this.d.stash.map((i) => (i ? { ...i } : i));
-        for (const [id, q] of Object.entries(r.in)) {
-          let left = q;
-          for (let i = probe.length - 1; i >= 0 && left > 0; i--) {
-            const it = probe[i];
-            if (!it || it.id !== id) continue;
-            const take = Math.min(it.qty || 1, left);
-            it.qty = (it.qty || 1) - take;
-            left -= take;
-            if (it.qty <= 0) probe.splice(i, 1);
-          }
-        }
-        if (!canDepositToStash(probe, crafted, this.stashMaxSlots())) {
-          this.toastStashFull();
+        if (!save.commit()) {
+          toast('Save failed — rolled back');
           return;
         }
-        for (const [id, q] of Object.entries(r.in)) this.removeFromStash(id, q);
-        depositToStash(this.d.stash, crafted, { force: false, maxSlots: this.stashMaxSlots() });
         sfx.play('craft');
-        toast(`Crafted ${out.name}`);
-        save.commit();
+        toast(`Crafted ${out.name} ×${(r.out.qty || 1) * qty}`);
         this.render();
       }, can ? 'primary' : '');
       if (!can) craftBtn.disabled = true;

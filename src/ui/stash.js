@@ -23,7 +23,9 @@ import { applySkills } from './stash/skills.js';
 import { applyJournal } from './stash/journal.js';
 import { applyQuests } from './stash/quests.js';
 import { applyLobby } from './stash/lobby.js';
+import { applyHideout } from './stash/hideout.js';
 import { applyCosmetics } from './stash/cosmeticsTab.js';
+import { stopHideout } from './hideout/hideoutBridge.js';
 import { applyItemContextMenu } from './stash/itemContextMenu.js';
 
 let screen = null;
@@ -44,6 +46,7 @@ export function getStashScreen() {
 }
 
 export function detachStash() {
+  stopHideout();
   if (!screen) return;
   window.removeEventListener('keydown', screen._onKey);
   screen._clearNetHandlers?.();
@@ -100,6 +103,9 @@ class StashScreen {
     this.partyStarted = false;
     this.hoveredUid = null;
     this.chatDraft = '';
+    this.hideoutPanelOpen = false;
+    this.hideoutSubTab = 'upgrades';
+    this.decorateMode = false;
     this.cosmeticsSlot = 'outfit';
     // Experimental Open Rooms (PeerJS directory). Private by default when hosting.
     this.roomPublic = defaultRoomPublic();
@@ -134,6 +140,7 @@ applySkills(StashScreen.prototype);
 applyJournal(StashScreen.prototype);
 applyQuests(StashScreen.prototype);
 applyLobby(StashScreen.prototype);
+applyHideout(StashScreen.prototype);
 applyCosmetics(StashScreen.prototype);
 applyItemContextMenu(StashScreen.prototype);
 

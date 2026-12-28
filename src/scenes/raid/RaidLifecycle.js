@@ -13,6 +13,7 @@ import { Effects } from '../../systems/effects.js';
 import { Rng, hashString } from '../../systems/rng.js';
 import { save } from '../../systems/save.js';
 import { recordRaidQuestEvents } from '../../systems/questTracker.js';
+import { recordHideoutBossDefeat } from '../../systems/hideout.js';
 import { sfx } from '../../systems/sfx.js';
 import { music } from '../../systems/music.js';
 import { Inventory, EQUIP_SLOTS, crowbarItem, SAFE_SLOTS, equipFreeLoadoutLoaners, isFreeLoadoutPending } from '../../systems/inventory.js';
@@ -459,6 +460,18 @@ export const RaidLifecycle = {
       this.me.onEquipChanged?.();
       if (this.raidInv?.open) this.raidInv.render();
     } catch (_) { /* ignore */ }
+  },
+
+  /** Hideout trophy progress — alive or downed local player only. */
+  awardBossTrophy(m) {
+    const me = this.me;
+    if (!me || me.dead || me.extracted || this.training) return;
+    recordHideoutBossDefeat(m.bossType, {
+      eventId: m.eid,
+      training: this.training,
+      dead: me.dead,
+      extracted: me.extracted,
+    });
   },
 
   endTraining() {
