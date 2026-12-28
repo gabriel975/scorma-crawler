@@ -957,9 +957,10 @@ export const RaidCombatLoop = {
     g.lineStyle(1.5, 0xff7058, 0.85);
     g.strokeCircle(x, y, or);
     if (ir > 2) g.strokeCircle(x, y, ir);
+    g.setAlpha(0.85);
     this.tweens.add({
       targets: g,
-      alpha: { from: 0.95, to: 0.25 },
+      alpha: 0.2,
       duration: Math.max(80, (dur || 0.5) * 1000),
       onComplete: () => g.destroy(),
     });

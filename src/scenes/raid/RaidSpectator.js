@@ -133,8 +133,10 @@ export const RaidSpectator = {
       h('div.muted.small', 'WASD move · click snap to ally'),
       btn('Leave', () => this.leaveSpectateToParty(), 'small danger'),
     );
+    el.style.bottom = 'auto';
     ui().appendChild(el);
     this.spectateHud = el;
+    this.hud?.scheduleRaidLayout?.();
   },
 
   showDeathSummaryPanel(result) {
@@ -148,8 +150,10 @@ export const RaidSpectator = {
         : h('div.small', 'Safe pocket kept'),
       btn('Dismiss', () => { this.deathPanel?.remove(); this.deathPanel = null; }, 'small'),
     );
+    panel.style.bottom = 'auto';
     ui().appendChild(panel);
     this.deathPanel = panel;
+    this.hud?.scheduleRaidLayout?.();
   },
 
   anyoneStillInRaid() {

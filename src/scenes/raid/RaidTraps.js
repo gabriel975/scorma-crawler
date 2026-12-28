@@ -11,6 +11,7 @@ import {
   serializeTrapState,
   MIN_TRAP_TELEGRAPH,
 } from '../../systems/mapInteractivity.js';
+import { applySporeTrapEffects } from '../../systems/playerStatus.js';
 
 function applyTrapVisual(trap) {
   if (!trap?.sprite) return;
@@ -172,11 +173,16 @@ export const RaidTraps = {
         const ny = p.y + Math.sin(a) * d.pull;
         p.sprite?.setPosition?.(nx, ny);
         p.sprite?.body?.reset?.(nx, ny);
+        p.avatar?.setVisual?.(nx, ny, p.aim, false);
       }
       const kx = d.knock ? Math.cos(Math.atan2(p.y - trap.wy, p.x - trap.wx)) * d.knock : 0;
       const ky = d.knock ? Math.sin(Math.atan2(p.y - trap.wy, p.x - trap.wx)) * d.knock : 0;
       p.takeDamage?.(dmg, { element, source: trap.kind, kx, ky });
-      this.applyBiomeTrapEffects(trap, p, dmg, element);
+      if (trap.kind === 'spore_trip' && (d.slow || d.poison)) {
+        applySporeTrapEffects(p, d, trap.kind);
+      } else {
+        this.applyBiomeTrapEffects(trap, p, dmg, element);
+      }
     };
 
     applyToPlayer(this.me);
@@ -220,7 +226,7 @@ export const RaidTraps = {
       trap.revealed = true;
       applyTrapVisual(trap);
       const r = trap.def?.radius ?? 22;
-      if (trap.kind === 'void_pulse') this.telegraphRing(trap.wx, trap.wy, 4, r, trap.def.telegraph, true);
+      if (trap.kind === 'void_pulse') this.telegraphRing(trap.wx, trap.wy, 4, r, trap.def?.telegraph ?? 1, true);
       else this.telegraphCircle(trap.wx, trap.wy, r, trap.def?.telegraph || 1, true);
     }
   },

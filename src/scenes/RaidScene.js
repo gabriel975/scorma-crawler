@@ -236,7 +236,7 @@ export default class RaidScene extends Phaser.Scene {
     });
 
     document.activeElement?.blur?.();
-    this.hud.message(`${this.biome.name}`, 'big');
+    this.hud.showBiomeBanner(this.biome.name);
     if (this.training) this.hud.log('Training Ground — nothing spent is lost.');
     else this.hud.log(this.hasBoss ? 'Something enormous is down here.' : 'Vaults are sealed. Keys only.');
     if (this.deepDive?.active) this.hud.log(`Deep Dive — Depth ${this.deepDive.depth}`);

@@ -12,6 +12,7 @@ import {
   serializeHazardState,
 } from '../../systems/mapInteractivity.js';
 import { DEPTH_MIASMA_HAZARD } from './constants.js';
+import { refreshSporeBloomSlow } from '../../systems/playerStatus.js';
 import { T } from '../../gen/cave.js';
 import { lowFxEnabled } from '../../systems/animJuice.js';
 import { getRenderQuality } from '../../systems/renderQuality.js';
@@ -185,7 +186,7 @@ export const RaidHazards = {
         const me = this.me;
         if (me && !me.dead && this._inSporeCloud(me.x, me.y, st.rings)) {
           me.takeDamage(def.dmgPerSec, { element: 'nature', source: 'spore_bloom', silent: true });
-          me.slow = Math.max(me.slow || 0, def.moveSlow);
+          refreshSporeBloomSlow(me, def.moveSlow);
           me.inSporeBloom = true;
         } else if (me) me.inSporeBloom = false;
         for (const e of this.enemies.values()) {

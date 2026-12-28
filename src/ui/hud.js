@@ -13,6 +13,7 @@ import { deepDiveExtractionMul, deepChainRewardMul } from '../data/deepDive.js';
 import {
   entityDefNumber, formatDefDr, readArmorHud, readMateArmor, ARMOR_SLOTS,
 } from './armorUi.js';
+import { isPhoneHudViewport, layoutRaidHud } from './raidHudLayout.js';
 
 export class Hud {
   constructor(scene) {
@@ -64,10 +65,9 @@ export class Hud {
     }, '');
     this.objEl = h('div.hud-obj', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
     this.hudMeta = h('div.hud-meta', this.modsEl, this.wingEl, this.objEl);
-    root.appendChild(h('div.hud-tl', this.mini, this.hudMeta));
-    this.deepTopEl = h('div.hud-deep-top', { style: { display: 'none' } }, '');
     this.squad = h('div.squad');
-    root.appendChild(this.squad);
+    root.appendChild(h('div.hud-tl', this.mini, this.hudMeta, this.squad));
+    this.deepTopEl = h('div.hud-deep-top', { style: { display: 'none' } }, '');
 
     // top-right hazard
     this.hazardEl = h('div.hazard', '');
@@ -93,9 +93,6 @@ export class Hud {
         textShadow: '1px 1px 0 #000',
       },
     }, 'CORE EXPOSED!');
-    this.bossHeader = h('div.boss-header', {
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' },
-    }, this.bossName, this.bossPhaseBadge, this.bossCoreTag, this.bossDefTag);
     this.bossDefTag = h('span.boss-def', {
       style: {
         fontSize: '10px', fontWeight: 'bold', letterSpacing: '1px',
@@ -104,6 +101,9 @@ export class Hud {
         textShadow: '1px 1px 0 #000',
       },
     }, '');
+    this.bossHeader = h('div.boss-header', {
+      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' },
+    }, this.bossName, this.bossPhaseBadge, this.bossCoreTag, this.bossDefTag);
     this.bossFill = h('div.fill');
     const notch65 = h('div.boss-notch', {
       style: {
@@ -120,7 +120,8 @@ export class Hud {
       },
     });
     this.bossWrap.append(this.bossHeader, h('div.bossbar', this.bossFill, notch65, notch30));
-    this.hudTop = h('div.hud-top', this.timerEl, this.deepTopEl, this.bossWrap);
+    this.biomeBannerEl = h('div.biome-banner', { style: { display: 'none' } }, '');
+    this.hudTop = h('div.hud-top', this.timerEl, this.deepTopEl, this.biomeBannerEl, this.bossWrap);
     root.appendChild(this.hudTop);
 
     this.msgs = h('div.msgs');
@@ -139,10 +140,47 @@ export class Hud {
     /** @type {number} performance.now() of last minimap paint */
     this._lastMiniWall = 0;
     this._miniIntervalMs = 250;
+    this._biomeBannerTimer = null;
+    this._raidLayoutBound = () => this.scheduleRaidLayout();
+    window.addEventListener('resize', this._raidLayoutBound);
+    this.scheduleRaidLayout();
   }
 
   destroy() {
+    window.removeEventListener('resize', this._raidLayoutBound);
+    if (this._biomeBannerTimer) clearTimeout(this._biomeBannerTimer);
     this.root.remove();
+  }
+
+  scheduleRaidLayout() {
+    layoutRaidHud(this);
+    if (this._raidLayoutRaf) cancelAnimationFrame(this._raidLayoutRaf);
+    this._raidLayoutRaf = requestAnimationFrame(() => {
+      this._raidLayoutRaf = 0;
+      layoutRaidHud(this);
+    });
+  }
+
+  showBiomeBanner(name) {
+    if (!name) return;
+    if (!isPhoneHudViewport()) {
+      this.message(name, 'big');
+      return;
+    }
+    if (!this.biomeBannerEl) return;
+    if (this._biomeBannerTimer) clearTimeout(this._biomeBannerTimer);
+    this.biomeBannerEl.textContent = name;
+    this.biomeBannerEl.style.display = 'block';
+    this.biomeBannerEl.classList.remove('fade');
+    void this.biomeBannerEl.offsetWidth;
+    this.biomeBannerEl.classList.add('fade');
+    this._biomeBannerTimer = setTimeout(() => {
+      this.biomeBannerEl.style.display = 'none';
+      this.biomeBannerEl.classList.remove('fade');
+      this.biomeBannerEl.textContent = '';
+      this.scheduleRaidLayout();
+    }, 3200);
+    this.scheduleRaidLayout();
   }
 
   /** Wall-clock throttle so slow raid.time_ (heavy frames) cannot leave the minimap blank. */
@@ -331,14 +369,20 @@ export class Hud {
 
     if (this._shouldPaintMaps()) this.updateMaps(raid, p);
     clear(this.squad);
+    const phoneSquad = document.getElementById('ui')?.classList.contains('hud-phone-layout');
     for (const o of raid.remotePlayers()) {
       const col = TEAM_COLORS[(o.team || 1) - 1];
       const armor = readMateArmor(o);
+      const mdefText = phoneSquad
+        ? `DEF ${Math.round(armor.def)} · ${armor.condition}`
+        : `${armor.label} · ${armor.condition}`;
       this.squad.appendChild(h('div.mate', { style: { borderLeft: `3px solid ${col}` } },
         h('span', o.name), h('span.muted', o.team === p.team ? '' : ' (rival)'), o.downed ? h('span.red', ' DOWNED') : o.dead ? h('span.muted', ' dead') : o.extracted ? h('span.green', ' extracted') : '',
         h('div.mbar', { style: { width: `${Math.max(0, o.hp / Math.max(1, o.hpMax || 100)) * 100}%` } }),
-        h('div.mdef', `${armor.label} · ${armor.condition}`)));
+        h('div.mdef', mdefText)));
     }
+
+    this.scheduleRaidLayout();
   }
 
   renderArmorHud(p) {
@@ -548,6 +592,7 @@ export class Hud {
     this.logEl.appendChild(m);
     setTimeout(() => m.remove(), 5000);
     while (this.logEl.children.length > 6) this.logEl.firstChild.remove();
+    this.scheduleRaidLayout();
   }
 }
 
