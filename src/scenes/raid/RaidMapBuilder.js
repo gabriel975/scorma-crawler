@@ -14,6 +14,7 @@ import {
   LIGHT_MASK_HEIGHT,
 } from '../../systems/renderQuality.js';
 import { generateLevel, T, isSolid, blocksSight } from '../../gen/cave.js';
+import { foremanLightLayout } from '../../gen/foremanOffice.js';
 import { generateTrainingLevel } from '../../gen/training.js';
 import { TILE_IDX, SHADOW_TEX, WATER_FRAMES } from '../../gen/textures.js';
 import { TileAnimator } from '../../gen/tileAnim.js';
@@ -364,7 +365,14 @@ export const RaidMapBuilder = {
         s.body.setCircle(bodyPx(5), bodyPx(3), bodyPx(3));
         s.refreshBody();
         this.blockedTiles.add(p.y * lvl.w + p.x);
-      } else this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
+      } else {
+        const img = this.add.image(wx, wy, p.kind).setDepth(p.kind === 'rail' || p.kind === 'bones' ? 1 : wy);
+        if (p.kind === 'chair' && p.facing === 'n') img.setFlipY(true);
+        else if (p.kind === 'chair' && p.facing === 'e') img.setAngle(-90);
+        else if (p.kind === 'chair' && p.facing === 'w') img.setAngle(90);
+        if (p.onDesk && p.kind === 'papers') img.setPosition(wx - 3, wy - 2).setDepth(wy + 2);
+        else if (p.onDesk && p.kind === 'office_lamp') img.setPosition(wx + 3, wy - 3).setDepth(wy + 2);
+      }
       if (PROP_LIGHT[p.kind]) {
         const light = { x: wx, y: wy, r: PROP_LIGHT[p.kind], color: p.kind === 'glowshroom' ? 0x7fe3d8 : 0xffd35a, kind: p.kind, dim: false };
         this.staticLights.push(light);
@@ -657,32 +665,8 @@ export const RaidMapBuilder = {
     if (!office) return;
     const desks = (this.level.props || []).filter((p) => p.kind === 'desk'
       && p.x >= office.x && p.x < office.x + office.w && p.y >= office.y && p.y < office.y + office.h);
-    const deskX = desks.length ? desks.reduce((s, p) => s + p.x, 0) / desks.length : office.x + office.w / 2;
-    const deskY = desks.length ? desks.reduce((s, p) => s + p.y, 0) / desks.length : office.y + office.h / 2;
-    const walls = [
-      { horizontal: true, y: office.y, dist: Math.abs(deskY - office.y) },
-      { horizontal: true, y: office.y + office.h - 1, dist: Math.abs(deskY - (office.y + office.h - 1)) },
-      { horizontal: false, x: office.x, dist: Math.abs(deskX - office.x) },
-      { horizontal: false, x: office.x + office.w - 1, dist: Math.abs(deskX - (office.x + office.w - 1)) },
-    ].sort((a, b) => a.dist - b.dist);
-    const wall = walls[0];
-    const lights = [];
-    if (wall.horizontal) {
-      const cy = wall.y * TILE + (wall.y === office.y ? 12 : 4);
-      let cx = deskX * TILE + 8;
-      const minX = (office.x + 1) * TILE + 10;
-      const maxX = (office.x + office.w - 1) * TILE - 10;
-      cx = Math.max(minX + 16, Math.min(maxX - 16, cx));
-      for (const dx of [-14, 0, 14]) lights.push({ wx: cx + dx, wy: cy });
-    } else {
-      const cx = wall.x * TILE + (wall.x === office.x ? 12 : 4);
-      let cy = deskY * TILE + 8;
-      const minY = (office.y + 1) * TILE + 10;
-      const maxY = (office.y + office.h - 1) * TILE - 10;
-      cy = Math.max(minY + 16, Math.min(maxY - 16, cy));
-      for (const dy of [-14, 0, 14]) lights.push({ wx: cx, wy: cy + dy });
-    }
-    for (let i = 0; i < 3; i++) {
+    const lights = foremanLightLayout(office, this.level.grid, this.level.w, desks);
+    for (let i = 0; i < lights.length; i++) {
       const { wx, wy } = lights[i];
       const sprite = this.add.image(wx, wy, 'office_light_red').setDepth(wy + 6);
       this.foremanLights.push({ sprite, wx, wy, index: i });

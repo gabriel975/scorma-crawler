@@ -465,7 +465,8 @@ export class Hud {
     // Landmark names stay on the full map; wing names are omitted.
     if (zoom >= 2) {
       ctx.save();
-      const fontSize = 12;
+      const shown = this.bigMap?.canvas?.clientWidth || size;
+      const fontSize = zoom >= 2 ? Math.max(12, Math.min(22, Math.round(12 * size / Math.max(shown, 1)))) : 12;
       ctx.font = `${fontSize}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -515,12 +516,13 @@ export class Hud {
       this.bigMap = null;
       return;
     }
-    const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(480px, 92vw)', height: 'min(480px, 92vw)', boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
-    const legend = h('div', { style: { position: 'absolute', left: '50%', top: 'calc(50% + min(250px, 48vw))', transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap', maxWidth: '92vw', overflow: 'hidden' } },
+    const mapBox = 'min(480px, 92vw, calc(100dvh - 108px))';
+    const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: 'calc(50% - 44px)', transform: 'translate(-50%,-50%)', width: mapBox, height: mapBox, boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
+    const legend = h('div', { style: { position: 'absolute', left: '50%', top: `calc(50% - 44px + ${mapBox} / 2 + 8px)`, transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'normal', maxWidth: '92vw', textAlign: 'center', lineHeight: '1.35' } },
       h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
     const el = h('div', { style: { position: 'absolute', inset: 0 } }, c, legend);
     this.root.appendChild(el);
-    this.bigMap = { el, ctx: c.getContext('2d') };
+    this.bigMap = { el, ctx: c.getContext('2d'), canvas: c };
     this.lastMini = -1;
     this._lastMiniWall = 0;
   }

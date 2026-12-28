@@ -75,40 +75,83 @@ function arrangeForemanOffices(props, ctx) {
       }
     }
     const [fx, fy] = front;
-    const take = (pred, rank) => {
-      let best = -1;
+    const sx = -fy;
+    const sy = fx;
+    const free = new Map(floor.map((s) => [`${s.x},${s.y}`, s]));
+    const takeAt = (x, y) => {
+      const key = `${x},${y}`;
+      const spot = free.get(key);
+      if (!spot) return null;
+      free.delete(key);
+      const idx = floor.findIndex((s) => s.x === x && s.y === y);
+      if (idx >= 0) floor.splice(idx, 1);
+      return spot;
+    };
+    const takeBest = (rank) => {
+      let best = null;
       let bestScore = Infinity;
-      for (let i = 0; i < floor.length; i++) {
-        if (pred && !pred(floor[i])) continue;
-        const score = rank ? rank(floor[i]) : 0;
+      for (const spot of free.values()) {
+        const score = rank(spot);
         if (score < bestScore) {
           bestScore = score;
-          best = i;
+          best = spot;
         }
       }
-      if (best < 0) return floor.shift() || null;
-      return floor.splice(best, 1)[0];
+      return best ? takeAt(best.x, best.y) : null;
     };
-    const put = (kind, spot) => {
-      if (!spot) return;
-      props.push({ x: spot.x, y: spot.y, kind });
+    const put = (kind, spot, extra = null) => {
+      if (!spot) return null;
+      const prop = extra ? { x: spot.x, y: spot.y, kind, ...extra } : { x: spot.x, y: spot.y, kind };
+      props.push(prop);
       taken.add(`${spot.x},${spot.y}`);
+      return prop;
     };
-    const nearBlock = (s, dist) => Math.hypot(s.x - block.x, s.y - block.y) <= dist;
-    const onFront = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy > 0.2;
-    const onBack = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy < -0.2;
-    const deskRank = (s) => Math.hypot(s.x - block.x, s.y - block.y) + (onFront(s) ? 0 : 4);
-    put('desk', take((s) => nearBlock(s, 2.4), deskRank));
-    put('desk', take((s) => nearBlock(s, 2.6), deskRank));
-    put('papers', take((s) => nearBlock(s, 2.8), (s) => Math.hypot(s.x - block.x, s.y - block.y)));
-    put('office_lamp', take((s) => nearBlock(s, 3.1), (s) => Math.hypot(s.x - block.x, s.y - block.y)));
-    put('chair', take((s) => nearBlock(s, 3.4), (s) => Math.hypot(s.x - block.x, s.y - block.y) + (onBack(s) ? 0 : 3)));
+    const besideBlock = (s) => deskWalls.some((w) => Math.abs(w.x - s.x) + Math.abs(w.y - s.y) === 1);
+    const frontOfBlock = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy;
+    const openAround = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => free.has(`${x + dx},${y + dy}`)).length;
+    const deskRank = (s) => (besideBlock(s) ? 0 : 8) + (frontOfBlock(s) > 0.1 ? 0 : 4) + Math.hypot(s.x - block.x, s.y - block.y) - openAround(s.x, s.y) * 0.2;
+    const deskA = takeBest(deskRank);
+    const deskB = deskA
+      ? (takeAt(deskA.x + sx, deskA.y + sy) || takeAt(deskA.x - sx, deskA.y - sy) || takeBest((s) => Math.hypot(s.x - deskA.x, s.y - deskA.y) * 4 + deskRank(s)))
+      : takeBest(deskRank);
+    put('desk', deskA);
+    put('desk', deskB);
+    const desks = [deskA, deskB].filter(Boolean);
+    const deskCenter = desks.length
+      ? { x: desks.reduce((n, d) => n + d.x, 0) / desks.length, y: desks.reduce((n, d) => n + d.y, 0) / desks.length }
+      : block;
+    const adjacentToDesk = (s) => desks.some((d) => Math.abs(d.x - s.x) + Math.abs(d.y - s.y) === 1);
+    const chairSpot = takeBest((s) => {
+      const front = (s.x - deskCenter.x) * fx + (s.y - deskCenter.y) * fy;
+      return (adjacentToDesk(s) ? 0 : 20) + (front > 0.1 ? 0 : 8) + Math.hypot(s.x - deskCenter.x, s.y - deskCenter.y);
+    });
+    let facing = 's';
+    if (chairSpot && desks.length) {
+      const target = desks.slice().sort((a, b) => Math.hypot(a.x - chairSpot.x, a.y - chairSpot.y) - Math.hypot(b.x - chairSpot.x, b.y - chairSpot.y))[0];
+      const dx = target.x - chairSpot.x;
+      const dy = target.y - chairSpot.y;
+      facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : (dy > 0 ? 's' : 'n');
+    }
+    put('chair', chairSpot, { facing });
+    const besideDesk = (sign) => takeBest((s) => {
+      const side = (s.x - deskCenter.x) * sx * sign + (s.y - deskCenter.y) * sy * sign;
+      return (adjacentToDesk(s) ? 0 : 100) + (side > 0.1 ? 0 : 6) + Math.hypot(s.x - deskCenter.x, s.y - deskCenter.y);
+    });
+    const papersBeside = besideDesk(1);
+    const lampBeside = papersBeside && adjacentToDesk(papersBeside) ? besideDesk(-1) : null;
+    if (papersBeside && adjacentToDesk(papersBeside)) put('papers', papersBeside);
+    else if (deskA) props.push({ x: deskA.x, y: deskA.y, kind: 'papers', onDesk: true });
+    if (lampBeside && adjacentToDesk(lampBeside)) put('office_lamp', lampBeside);
+    else {
+      const host = (deskB && (!papersBeside || deskB.x !== papersBeside.x || deskB.y !== papersBeside.y)) ? deskB : deskA;
+      if (host) props.push({ x: host.x, y: host.y, kind: 'office_lamp', onDesk: true });
+    }
     const wallish = (s) => solidAt(s.x - 1, s.y) || solidAt(s.x + 1, s.y) || solidAt(s.x, s.y - 1) || solidAt(s.x, s.y + 1);
     const wallRank = (s) => Math.hypot(s.x - block.x, s.y - block.y);
-    put('bookshelf', take(wallish, wallRank));
-    put('bookshelf', take(wallish, (s) => -wallRank(s)));
-    put('files', take(wallish, wallRank));
-    put('files', take(wallish, wallRank));
+    put('bookshelf', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s)));
+    put('bookshelf', takeBest((s) => (wallish(s) ? 0 : 6) - wallRank(s)));
+    put('files', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s)));
+    put('files', takeBest((s) => (wallish(s) ? 0 : 6) + wallRank(s) + 0.01));
   }
 }
 const isSolid = (t) => t === T.WALL || t === T.CRACK || t === T.VAULT_DOOR;

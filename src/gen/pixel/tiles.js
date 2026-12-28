@@ -145,24 +145,26 @@ export function paintWallFace(ctx, i, p, rng, biomeId) {
  * @param {number} frame
  * @param {string} [sparkle]
  */
-/** Molten slag: flowing seams, irregular crust plates, and a few hot spots. */
+/** Molten slag: hot orange flow, irregular crust, bright cracks, and bubbles. */
 export function paintSlagFrame(ctx, i, frame) {
-  dfill(ctx, i, frame ? '#6a2208' : '#5c1c07');
-  const flow = frame ? '#a33a0c' : '#8c300a';
-  const hot = frame ? '#d48428' : '#c47420';
+  dfill(ctx, i, frame ? '#f06a14' : '#e24e0c');
+  const flow = frame ? '#ffb024' : '#ff8c1a';
+  const hot = frame ? '#ffe27a' : '#ffd24a';
   for (let y = 0; y < 32; y++) {
-    const wave = Math.round(4 * Math.sin((y + frame * 5) * 0.31) + 2 * Math.sin(y * 0.19 + frame * 1.7));
+    const wave = Math.round(5 * Math.sin((y + frame * 5) * 0.31) + 2 * Math.sin(y * 0.19 + frame * 1.7));
     const x0 = ((wave % 32) + 32) % 32;
-    drect(ctx, i, x0, y, 9, 1, flow);
-    if (x0 > 22) drect(ctx, i, 0, y, x0 - 22, 1, flow);
-    if ((y + frame * 2) % 6 === 0) drect(ctx, i, (x0 + 13) % 26, y, 5, 1, '#b84810');
+    drect(ctx, i, x0, y, 10, 1, flow);
+    if (x0 > 21) drect(ctx, i, 0, y, x0 - 21, 1, flow);
+    if ((y + frame * 2) % 5 === 0) drect(ctx, i, (x0 + 11) % 26, y, 6, 1, hot);
   }
   const plates = frame
     ? [[1, 3, 8, 5], [19, 2, 9, 4], [7, 16, 10, 5], [22, 20, 8, 6], [2, 25, 7, 4]]
     : [[3, 1, 7, 4], [17, 5, 10, 5], [1, 14, 8, 6], [15, 19, 9, 4], [24, 11, 6, 5], [6, 26, 8, 3]];
-  for (const [x, y, w, h] of plates) drect(ctx, i, x, y, w, h, frame ? '#341408' : '#281006');
+  for (const [x, y, w, h] of plates) drect(ctx, i, x, y, w, h, frame ? '#3a1608' : '#2c1006');
+  drect(ctx, i, frame ? 10 : 6, frame ? 10 : 8, 7, 1, '#fff1a8');
+  drect(ctx, i, frame ? 18 : 21, frame ? 22 : 15, 1, 6, '#ffe27a');
   drect(ctx, i, frame ? 12 : 8, frame ? 11 : 9, 3, 2, hot);
-  drect(ctx, i, frame ? 20 : 23, frame ? 23 : 14, 2, 2, hot);
+  drect(ctx, i, frame ? 20 : 23, frame ? 23 : 14, 2, 2, '#fff6c4');
 }
 
 export function paintLiquidFrame(ctx, i, base, frame, sparkle = '#ffffff22') {

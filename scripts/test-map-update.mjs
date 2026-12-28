@@ -12,6 +12,7 @@ import { buildWallShape, floodPassableCenters, chunkRects, WALL_CHUNK_MAX } from
 import { serializeTrapState } from '../src/systems/mapInteractivity.js';
 import { ROOM_TEMPLATES } from '../src/data/roomTemplates.js';
 import { placeMapLabels, mapLabelsOverlap } from '../src/ui/mapLabels.js';
+import { foremanLightLayout } from '../src/gen/foremanOffice.js';
 
 const BIOME_IDS = ['foundry', 'conservatory', 'catacombs', 'observatory'];
 
@@ -219,6 +220,56 @@ for (const seed of [12345, 28, 7]) {
   }
 }
 
+function officeProps(level, room) {
+  return (level.props || []).filter((p) => p.x >= room.x && p.x < room.x + room.w && p.y >= room.y && p.y < room.y + room.h);
+}
+
+function adjacent(a, b) {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
+}
+
+// Lights stay on a continuous solid wall, and the workstation stays grouped, across rotations.
+for (let seed = 1; seed <= 40; seed++) {
+  const level = generateLevel({ seed, biome: BIOMES.foundry, hasBoss: true, players: 1 });
+  const room = (level.placedRooms || []).find((r) => r.roomType === 'foreman_office' || r.type === 'foreman_office');
+  assert.ok(room, `seed ${seed} foreman office`);
+  const props = officeProps(level, room);
+  const desks = props.filter((p) => p.kind === 'desk');
+  const chair = props.find((p) => p.kind === 'chair');
+  const papers = props.find((p) => p.kind === 'papers');
+  const lamp = props.find((p) => p.kind === 'office_lamp');
+  assert.equal(desks.length, 2, `seed ${seed} office desks`);
+  const onOrBeside = (item) => item && (item.onDesk || desks.some((d) => adjacent(item, d) || (item.x === d.x && item.y === d.y)));
+  assert.ok(chair && desks.some((d) => adjacent(chair, d)), `seed ${seed} chair is not beside a desk`);
+  assert.ok(onOrBeside(papers), `seed ${seed} papers are not on or beside a desk`);
+  assert.ok(onOrBeside(lamp), `seed ${seed} lamp is not on or beside a desk`);
+  const target = desks.slice().sort((a, b) => Math.hypot(a.x - chair.x, a.y - chair.y) - Math.hypot(b.x - chair.x, b.y - chair.y))[0];
+  const dx = target.x - chair.x;
+  const dy = target.y - chair.y;
+  const facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : (dy > 0 ? 's' : 'n');
+  assert.equal(chair.facing, facing, `seed ${seed} chair does not face the desk`);
+
+  const lights = foremanLightLayout(room, level.grid, level.w, desks);
+  assert.equal(lights.length, 3, `seed ${seed} office lights`);
+  const wallTiles = lights.map((l) => `${l.tx},${l.ty}`);
+  assert.equal(new Set(wallTiles).size, 3, `seed ${seed} lights share a tile`);
+  for (const light of lights) {
+    assert.equal(level.grid[light.ty * level.w + light.tx], 1, `seed ${seed} light at ${light.tx},${light.ty} is not solid wall`);
+    const onEdge = light.tx === room.x || light.ty === room.y || light.tx === room.x + room.w - 1 || light.ty === room.y + room.h - 1;
+    assert.ok(onEdge, `seed ${seed} light left the office wall`);
+  }
+  const sameRow = lights.every((l) => l.ty === lights[0].ty);
+  const sameCol = lights.every((l) => l.tx === lights[0].tx);
+  assert.ok(sameRow || sameCol, `seed ${seed} lights are not on one wall`);
+  const coords = lights.map((l) => (sameRow ? l.tx : l.ty)).sort((a, b) => a - b);
+  assert.equal(coords[2] - coords[0], 2, `seed ${seed} lights are not a continuous run`);
+  for (const n of coords) {
+    const tx = sameRow ? n : lights[0].tx;
+    const ty = sameRow ? lights[0].ty : n;
+    assert.equal(level.grid[ty * level.w + tx], 1, `seed ${seed} light run crosses a doorway`);
+  }
+}
+
 // Landmark labels stay present and non-overlapping, including a phone-sized canvas.
 for (const seed of [28, 12345, 7]) {
   const level = generateLevel({ seed, biome: BIOMES.foundry, hasBoss: true, players: 1 });
@@ -228,9 +279,10 @@ for (const seed of [28, 12345, 7]) {
   assert.ok(labels.length > 0, `seed ${seed} landmarks`);
   for (const size of [480, 320]) {
     const scale = size / 480;
+    const fontSize = size === 480 ? 18 : 12;
     const placed = placeMapLabels(
       labels.map((l) => ({ ...l, cx: l.cx * scale, cy: l.cy * scale })),
-      { width: size, height: size, fontSize: 12, measure: (name) => name.length * 7 },
+      { width: size, height: size, fontSize, measure: (name) => name.length * Math.ceil(fontSize * 0.58) },
     );
     assert.equal(placed.length, labels.length, `seed ${seed} kept every landmark name`);
     assert.equal(mapLabelsOverlap(placed), false, `seed ${seed} labels overlap at ${size}px`);

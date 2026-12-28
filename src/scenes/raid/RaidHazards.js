@@ -353,49 +353,102 @@ export const RaidHazards = {
     const t = this.time_ || 0;
     const view = this.cameras?.main?.worldView;
     const particles = this.slagParticlesEnabled();
+    // Slow pulse between deep orange and bright yellow, confined to each pool tile.
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.7);
+    const mix = (a, b) => Math.round(a + (b - a) * pulse);
+    if (!this._slagSet || this._slagSetSize !== this._slagTiles.length) {
+      this._slagSet = new Set(this._slagTiles.map((tile) => `${tile.x},${tile.y}`));
+      this._slagSetSize = this._slagTiles.length;
+    }
+    const slagAt = (x, y) => this._slagSet.has(`${x},${y}`);
+    const paintOnSlag = (px, py, w, h) => {
+      const x0 = Math.floor(px / TILE);
+      const y0 = Math.floor(py / TILE);
+      const x1 = Math.floor((px + w - 1) / TILE);
+      const y1 = Math.floor((py + h - 1) / TILE);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!slagAt(tx, ty)) continue;
+          const left = Math.max(px, tx * TILE);
+          const top = Math.max(py, ty * TILE);
+          const right = Math.min(px + w, tx * TILE + TILE);
+          const bottom = Math.min(py + h, ty * TILE + TILE);
+          if (right > left && bottom > top) g.fillRect(left, top, right - left, bottom - top);
+        }
+      }
+    };
     for (const tile of this._slagTiles) {
       const tx = tile.x;
       const ty = tile.y;
       const wx = tx * TILE;
       const wy = ty * TILE;
       if (view && !view.contains(wx + 8, wy + 8)) continue;
-      // Cover the repeating tile stamp with a dim molten surface that varies across the pool.
-      const shade = ((tx * 13 + ty * 7) % 5);
-      const base = shade === 0 ? 0x6a240c : shade === 1 ? 0x74280c : shade === 2 ? 0x5e1e0a : 0x6e260b;
-      g.fillStyle(base, 0.82);
+      const wave = 0.5 + 0.5 * Math.sin(t * 1.15 + tx * 0.55 + ty * 0.35);
+      const heat = pulse * 0.72 + wave * 0.28;
+      const base = (mix(0xc4, 0xff) << 16) | (Math.round(0x3a + (0xb0 - 0x3a) * heat) << 8) | Math.round(0x08 + (0x28 - 0x08) * heat);
+      g.fillStyle(base, 0.96);
       g.fillRect(wx, wy, TILE, TILE);
-      const flow = Math.sin(t * 1.15 + tx * 0.7 + ty * 0.45);
-      g.fillStyle(0xa33c10, 0.5);
-      g.fillRect(wx + 2 + ((tx + Math.floor(t)) % 4), wy + 3 + Math.round(flow * 3), 7 + (ty % 3), 2);
-      g.fillStyle(0x8c300c, 0.42);
-      g.fillRect(wx + 5 + ((ty + Math.floor(t * 0.7)) % 3), wy + 9 + Math.round(Math.sin(t + tx) * 2), 6, 2);
-      // Broken crust plates, offset per tile so the pool does not read as a grid.
-      g.fillStyle(0x2a1208, 0.72);
-      const crustX = wx + 2 + ((tx * 5 + ty * 3) % 6);
-      const crustY = wy + 1 + ((tx * 3 + ty * 5) % 5);
-      g.fillRect(crustX, crustY, 4 + (tx % 3), 2 + (ty % 2));
-      if (((tx + ty) & 1) === 0) g.fillRect(wx + 9, wy + 11, 3, 2);
       if (tile.n || tile.s || tile.w || tile.e) {
         const jag = (tx * 5 + ty * 3) % 3;
-        g.fillStyle(0x1a0c06, 0.95);
-        if (tile.n) g.fillRect(wx, wy, TILE, 3 + (jag === 0 ? 2 : 0));
-        if (tile.s) g.fillRect(wx, wy + TILE - (3 + (jag === 1 ? 2 : 0)), TILE, 3 + (jag === 1 ? 2 : 0));
-        if (tile.w) g.fillRect(wx, wy, 3 + (jag === 2 ? 2 : 0), TILE);
+        g.fillStyle(0x1a0c06, 0.96);
+        if (tile.n) g.fillRect(wx, wy, TILE, 3 + (jag === 0 ? 1 : 0));
+        if (tile.s) g.fillRect(wx, wy + TILE - (3 + (jag === 1 ? 1 : 0)), TILE, 3 + (jag === 1 ? 1 : 0));
+        if (tile.w) g.fillRect(wx, wy, 3 + (jag === 2 ? 1 : 0), TILE);
         if (tile.e) g.fillRect(wx + TILE - (3 + (jag === 0 ? 1 : 0)), wy, 3 + (jag === 0 ? 1 : 0), TILE);
-        g.fillStyle(0x4a2410, 0.7);
-        if (tile.n) g.fillRect(wx + 1 + jag, wy + 3, TILE - 3, 1);
-        if (tile.w) g.fillRect(wx + 3, wy + 2 + jag, 1, TILE - 4);
       }
-      if (!particles) continue;
-      const phase = t * 2.4 + tx * 1.7 + ty * 1.3;
-      if (Math.sin(phase) > 0.15) {
-        const bubble = 1.1 + 0.9 * (0.5 + 0.5 * Math.sin(phase * 1.5));
-        g.fillStyle(0xd49238, 0.55);
-        g.fillCircle(wx + 4 + ((tx * 5 + Math.floor(t * 1.4) + ty * 2) % 8), wy + 5 + ((ty * 3 + Math.floor(t * 0.8)) % 6), bubble);
-      }
-      if (((tx * 7 + ty * 3 + Math.floor(t * 3.2)) % 9) === 0) {
-        g.fillStyle(0xffc878, 0.7);
-        g.fillCircle(wx + 3 + ((tx + Math.floor(t * 5)) % 9), wy + 2 + ((Math.floor(t * 6) + ty) % 8), 1.2);
+    }
+    // Flowing hot streaks, irregular crust, and bright cracks. Placement is hashed so it does not tile.
+    const hash = (n) => {
+      let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+      x ^= x >>> 13;
+      return (x >>> 0) / 4294967296;
+    };
+    g.fillStyle((mix(0xff, 0xff) << 16) | (Math.round(0x86 + 0x48 * pulse) << 8) | Math.round(0x18 + 0x3a * pulse), 0.42);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 31 + tile.y * 17) < 0.45) continue;
+      const px = tile.x * TILE + Math.round(hash(i + 3) * 6);
+      const py = tile.y * TILE + 4 + Math.round(Math.sin(t * 1.1 + tile.x * 0.7 + tile.y) * 3);
+      paintOnSlag(px, py, 9 + Math.round(hash(i + 9) * 6), 2);
+    }
+    g.fillStyle(0x241006, 0.94);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      const roll = hash(tile.x * 73 + tile.y * 41 + 11);
+      if (roll < 0.62) continue;
+      const drift = Math.round(Math.sin(t * 0.45 + tile.x + tile.y) * 1.5);
+      const px = tile.x * TILE + 1 + Math.round(hash(tile.x + tile.y * 9) * 5) + drift;
+      const py = tile.y * TILE + 1 + Math.round(hash(tile.y + tile.x * 5) * 5);
+      const w = 6 + Math.round(roll * 8);
+      const h = 4 + Math.round(hash(tile.x * 3 + tile.y) * 5);
+      paintOnSlag(px, py, w, h);
+      paintOnSlag(px + 3, py + h - 1, Math.max(3, w - 4), 3);
+    }
+    g.fillStyle(0xfff4b8, 0.7 + 0.25 * pulse);
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 19 + tile.y * 29 + 5) < 0.55) continue;
+      const px = tile.x * TILE + 2 + Math.round(hash(i + 21) * 6);
+      const py = tile.y * TILE + 3 + Math.round(hash(i + 27) * 6);
+      paintOnSlag(px, py, 6 + Math.round(hash(i + 4) * 5), 1);
+      paintOnSlag(px + 2, py + 1, 4 + Math.round(hash(i + 8) * 4), 1);
+    }
+    // Bubbles stay visible in Performance mode; spark flecks are the only particle extra.
+    for (let i = 0; i < this._slagTiles.length; i++) {
+      const tile = this._slagTiles[i];
+      if (hash(tile.x * 13 + tile.y * 23) < 0.5) continue;
+      const phase = t * 2.1 + tile.x * 1.4 + tile.y;
+      const rise = (Math.sin(phase) + 1) * 2.2;
+      const bx = tile.x * TILE + 4 + Math.round(hash(tile.x * 7 + tile.y) * 7);
+      const by = tile.y * TILE + 5 + rise;
+      const radius = 1.8 + 0.8 * (0.5 + 0.5 * Math.sin(phase * 1.4));
+      g.fillStyle(0xfff8d0, 0.9);
+      g.fillCircle(bx, by, radius);
+      g.fillStyle(0xff7a14, 0.6);
+      g.fillCircle(bx, by, Math.max(0.7, radius - 1.2));
+      if (particles && hash(tile.x + tile.y + Math.floor(t * 2)) > 0.7) {
+        g.fillStyle(0xfff8d0, 0.8);
+        g.fillCircle(bx + 3, by - 3, 1.1);
       }
     }
   },
