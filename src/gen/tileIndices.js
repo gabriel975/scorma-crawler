@@ -15,10 +15,14 @@ export const TILE_IDX = {
   DECAL_BORDER: 29, DECAL_CORNER: 30, DECAL_MOTIF_A: 31, DECAL_MOTIF_B: 32,
   DECAL_HAZARD: 33, DECAL_GRATE: 34, DECAL_RUNE: 35, DECAL_GOLD: 36,
   DECAL_RING: 37, DECAL_ORGANIC: 38,
+  // Open doorway floor markers (span segments form one continuous rectangle).
+  DECAL_DOORWAY_H0: 39, DECAL_DOORWAY_H1: 40, DECAL_DOORWAY_H_MID: 41,
+  DECAL_DOORWAY_V0: 42, DECAL_DOORWAY_V1: 43, DECAL_DOORWAY_V_MID: 44,
+  DECAL_DOORWAY_SINGLE: 45,
 };
 
 /** Inclusive tile count for every biome tileset (indices 0 .. TILESET_COUNT-1). */
-export const TILESET_COUNT = 39;
+export const TILESET_COUNT = 46;
 
 /** Frame cycles for TileAnimator (index 0 is the resting ground-layer tile). */
 export const WATER_FRAMES = [TILE_IDX.WATER, TILE_IDX.WATER_1, TILE_IDX.WATER_2, TILE_IDX.WATER_3];

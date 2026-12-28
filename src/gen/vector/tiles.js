@@ -192,9 +192,12 @@ export function drawTile(ctx, index, palette, biomeId, ox, oy, rand = Math.rando
   } else if (index === TILE_IDX.VOID_0 || index === TILE_IDX.VOID_1) {
     liquid('#1a0a2a', index - TILE_IDX.VOID_0, rgba('#b06bff', 0.5));
     emissiveCore(ctx, ox + T / 2, oy + T / 2, 16, '#c98cff', 0.45);
-  } else if (index >= TILE_IDX.DECAL_BORDER && index <= TILE_IDX.DECAL_ORGANIC) {
+  } else if (index >= TILE_IDX.DECAL_BORDER && index <= TILE_IDX.DECAL_DOORWAY_SINGLE) {
     const accent = p.accent || '#c08a3a';
-    const kinds = ['border', 'corner', 'motif_a', 'motif_b', 'hazard', 'grate', 'rune', 'gold', 'ring', 'organic'];
+    const kinds = [
+      'border', 'corner', 'motif_a', 'motif_b', 'hazard', 'grate', 'rune', 'gold', 'ring', 'organic',
+      'doorway_h0', 'doorway_h1', 'doorway_h_mid', 'doorway_v0', 'doorway_v1', 'doorway_v_mid', 'doorway_single',
+    ];
     const kind = kinds[index - TILE_IDX.DECAL_BORDER] || 'border';
     drawDecalMotif(ctx, kind, ox, oy, T, accent, p);
   } else {
@@ -202,7 +205,7 @@ export function drawTile(ctx, index, palette, biomeId, ox, oy, rand = Math.rando
   }
 }
 
-function drawDecalMotif(ctx, kind, ox, oy, T, accent, p) {
+export function drawDecalMotif(ctx, kind, ox, oy, T, accent, p) {
   prepStroke(ctx, 2, accent);
   if (kind === 'border') {
     roundRectPath(ctx, ox + 3, oy + 3, T - 6, T - 6, 4);
@@ -265,5 +268,42 @@ function drawDecalMotif(ctx, kind, ox, oy, T, accent, p) {
     ctx.bezierCurveTo(ox + 36, oy + 44, ox + 22, oy + 42, ox + 16, oy + 28);
     ctx.fill();
     strokeInk(ctx, DETAIL_WIDTH);
+  } else if (kind === 'doorway_h0') {
+    ctx.beginPath();
+    ctx.moveTo(ox + 12, oy + 12); ctx.lineTo(ox + 12, oy + T - 12);
+    ctx.moveTo(ox + 12, oy + 12); ctx.lineTo(ox + T, oy + 12);
+    ctx.moveTo(ox + 12, oy + T - 12); ctx.lineTo(ox + T, oy + T - 12);
+    ctx.stroke();
+  } else if (kind === 'doorway_h1') {
+    ctx.beginPath();
+    ctx.moveTo(ox + T - 12, oy + 12); ctx.lineTo(ox + T - 12, oy + T - 12);
+    ctx.moveTo(ox, oy + 12); ctx.lineTo(ox + T - 12, oy + 12);
+    ctx.moveTo(ox, oy + T - 12); ctx.lineTo(ox + T - 12, oy + T - 12);
+    ctx.stroke();
+  } else if (kind === 'doorway_h_mid') {
+    ctx.beginPath();
+    ctx.moveTo(ox, oy + 12); ctx.lineTo(ox + T, oy + 12);
+    ctx.moveTo(ox, oy + T - 12); ctx.lineTo(ox + T, oy + T - 12);
+    ctx.stroke();
+  } else if (kind === 'doorway_v0') {
+    ctx.beginPath();
+    ctx.moveTo(ox + 12, oy + 12); ctx.lineTo(ox + T - 12, oy + 12);
+    ctx.moveTo(ox + 12, oy + 12); ctx.lineTo(ox + 12, oy + T);
+    ctx.moveTo(ox + T - 12, oy + 12); ctx.lineTo(ox + T - 12, oy + T);
+    ctx.stroke();
+  } else if (kind === 'doorway_v1') {
+    ctx.beginPath();
+    ctx.moveTo(ox + 12, oy + T - 12); ctx.lineTo(ox + T - 12, oy + T - 12);
+    ctx.moveTo(ox + 12, oy); ctx.lineTo(ox + 12, oy + T - 12);
+    ctx.moveTo(ox + T - 12, oy); ctx.lineTo(ox + T - 12, oy + T - 12);
+    ctx.stroke();
+  } else if (kind === 'doorway_v_mid') {
+    ctx.beginPath();
+    ctx.moveTo(ox + 12, oy); ctx.lineTo(ox + 12, oy + T);
+    ctx.moveTo(ox + T - 12, oy); ctx.lineTo(ox + T - 12, oy + T);
+    ctx.stroke();
+  } else if (kind === 'doorway_single') {
+    roundRectPath(ctx, ox + 12, oy + 12, T - 24, T - 24, 4);
+    ctx.stroke();
   }
 }
