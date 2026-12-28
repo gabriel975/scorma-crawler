@@ -77,9 +77,18 @@ export const RaidHazards = {
     this._hazardTickAcc = 0;
     this._slagTiles = [];
     if (this.biome?.liquid === 'slag' && this.level?.grid) {
+      const slagAt = (x, y) => x >= 0 && y >= 0 && x < this.level.w && y < this.level.h
+        && this.level.grid[y * this.level.w + x] === T.WATER;
       for (let y = 0; y < this.level.h; y++) {
         for (let x = 0; x < this.level.w; x++) {
-          if (this.level.grid[y * this.level.w + x] === T.WATER) this._slagTiles.push([x, y]);
+          if (!slagAt(x, y)) continue;
+          this._slagTiles.push({
+            x, y,
+            n: !slagAt(x, y - 1),
+            s: !slagAt(x, y + 1),
+            w: !slagAt(x - 1, y),
+            e: !slagAt(x + 1, y),
+          });
         }
       }
     }
@@ -342,22 +351,51 @@ export const RaidHazards = {
     g.clear();
     if (!this._slagTiles?.length) return;
     const t = this.time_ || 0;
-    const pulse = 0.55 + 0.25 * Math.sin(t * 2.4);
     const view = this.cameras?.main?.worldView;
     const particles = this.slagParticlesEnabled();
-    for (const [tx, ty] of this._slagTiles) {
+    for (const tile of this._slagTiles) {
+      const tx = tile.x;
+      const ty = tile.y;
       const wx = tx * TILE;
       const wy = ty * TILE;
       if (view && !view.contains(wx + 8, wy + 8)) continue;
-      g.fillStyle(0xff6a1a, 0.12 + 0.1 * pulse);
+      // Cover the repeating tile stamp with a dim molten surface that varies across the pool.
+      const shade = ((tx * 13 + ty * 7) % 5);
+      const base = shade === 0 ? 0x6a240c : shade === 1 ? 0x74280c : shade === 2 ? 0x5e1e0a : 0x6e260b;
+      g.fillStyle(base, 0.82);
       g.fillRect(wx, wy, TILE, TILE);
+      const flow = Math.sin(t * 1.15 + tx * 0.7 + ty * 0.45);
+      g.fillStyle(0xa33c10, 0.5);
+      g.fillRect(wx + 2 + ((tx + Math.floor(t)) % 4), wy + 3 + Math.round(flow * 3), 7 + (ty % 3), 2);
+      g.fillStyle(0x8c300c, 0.42);
+      g.fillRect(wx + 5 + ((ty + Math.floor(t * 0.7)) % 3), wy + 9 + Math.round(Math.sin(t + tx) * 2), 6, 2);
+      // Broken crust plates, offset per tile so the pool does not read as a grid.
+      g.fillStyle(0x2a1208, 0.72);
+      const crustX = wx + 2 + ((tx * 5 + ty * 3) % 6);
+      const crustY = wy + 1 + ((tx * 3 + ty * 5) % 5);
+      g.fillRect(crustX, crustY, 4 + (tx % 3), 2 + (ty % 2));
+      if (((tx + ty) & 1) === 0) g.fillRect(wx + 9, wy + 11, 3, 2);
+      if (tile.n || tile.s || tile.w || tile.e) {
+        const jag = (tx * 5 + ty * 3) % 3;
+        g.fillStyle(0x1a0c06, 0.95);
+        if (tile.n) g.fillRect(wx, wy, TILE, 3 + (jag === 0 ? 2 : 0));
+        if (tile.s) g.fillRect(wx, wy + TILE - (3 + (jag === 1 ? 2 : 0)), TILE, 3 + (jag === 1 ? 2 : 0));
+        if (tile.w) g.fillRect(wx, wy, 3 + (jag === 2 ? 2 : 0), TILE);
+        if (tile.e) g.fillRect(wx + TILE - (3 + (jag === 0 ? 1 : 0)), wy, 3 + (jag === 0 ? 1 : 0), TILE);
+        g.fillStyle(0x4a2410, 0.7);
+        if (tile.n) g.fillRect(wx + 1 + jag, wy + 3, TILE - 3, 1);
+        if (tile.w) g.fillRect(wx + 3, wy + 2 + jag, 1, TILE - 4);
+      }
       if (!particles) continue;
-      const bubble = 1.4 + 1.1 * (0.5 + 0.5 * Math.sin(t * 5 + tx * 1.7 + ty));
-      g.fillStyle(0xffd27a, 0.55);
-      g.fillCircle(wx + 5 + ((tx * 3) % 6), wy + 6 + ((ty * 5) % 5), bubble);
-      if (((tx + ty + Math.floor(t * 3)) % 4) === 0) {
-        g.fillStyle(0xffe08a, 0.8);
-        g.fillCircle(wx + 10, wy + 4 + ((Math.floor(t * 8) + tx) % 6), 1.1);
+      const phase = t * 2.4 + tx * 1.7 + ty * 1.3;
+      if (Math.sin(phase) > 0.15) {
+        const bubble = 1.1 + 0.9 * (0.5 + 0.5 * Math.sin(phase * 1.5));
+        g.fillStyle(0xd49238, 0.55);
+        g.fillCircle(wx + 4 + ((tx * 5 + Math.floor(t * 1.4) + ty * 2) % 8), wy + 5 + ((ty * 3 + Math.floor(t * 0.8)) % 6), bubble);
+      }
+      if (((tx * 7 + ty * 3 + Math.floor(t * 3.2)) % 9) === 0) {
+        g.fillStyle(0xffc878, 0.7);
+        g.fillCircle(wx + 3 + ((tx + Math.floor(t * 5)) % 9), wy + 2 + ((Math.floor(t * 6) + ty) % 8), 1.2);
       }
     }
   },

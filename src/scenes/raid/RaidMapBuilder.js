@@ -111,25 +111,93 @@ export const RaidMapBuilder = {
     const lvl = this.level;
     const container = this.shadowLayer;
     if (!container) return;
-    for (let y = 0; y < lvl.h; y++) {
-      for (let x = 0; x < lvl.w; x++) {
+    // Training and legacy caves keep the original tile-face shadows.
+    if (lvl.genMode !== 'rooms') {
+      for (let y = 0; y < lvl.h; y++) {
+        for (let x = 0; x < lvl.w; x++) {
+          const idx = this.ground.getTileAt(x, y)?.index;
+          if (idx === TILE_IDX.WALL_FACE) {
+            const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
+            container.add(img);
+          }
+          if (idx === TILE_IDX.WALL_L) {
+            const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
+            container.add(img);
+          }
+          if (idx === TILE_IDX.WALL_FACE || idx === TILE_IDX.WALL_L) {
+            const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
+            const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
+            if (belowOpen && rightOpen) {
+              const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
+              container.add(corner);
+            }
+          }
+        }
+      }
+      return;
+    }
+    this._wallShadowSprites = [];
+    this.paintRoomWallShadows(0, 0, lvl.w - 1, lvl.h - 1);
+  },
+
+  paintRoomWallShadows(x0, y0, x1, y1) {
+    const lvl = this.level;
+    const container = this.shadowLayer;
+    if (!container || lvl.genMode !== 'rooms') return;
+    const minX = Math.max(0, x0);
+    const minY = Math.max(0, y0);
+    const maxX = Math.min(lvl.w - 1, x1);
+    const maxY = Math.min(lvl.h - 1, y1);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
         if (!isSolid(lvl.grid[y * lvl.w + x])) continue;
         const belowOpen = y + 1 < lvl.h && !isSolid(lvl.grid[(y + 1) * lvl.w + x]);
         const rightOpen = x + 1 < lvl.w && !isSolid(lvl.grid[y * lvl.w + (x + 1)]);
         if (belowOpen) {
           const img = this.add.image(x * TILE + 8, (y + 1) * TILE + 2, SHADOW_TEX.south).setAlpha(0.85);
           container.add(img);
+          this._wallShadowSprites.push({ img, x, y });
         }
         if (rightOpen) {
           const img = this.add.image((x + 1) * TILE + 2, y * TILE + 8, SHADOW_TEX.east).setAlpha(0.75);
           container.add(img);
+          this._wallShadowSprites.push({ img, x, y });
         }
         if (belowOpen && rightOpen) {
           const corner = this.add.image((x + 1) * TILE + 2, (y + 1) * TILE + 2, SHADOW_TEX.corner).setAlpha(0.7);
           container.add(corner);
+          this._wallShadowSprites.push({ img: corner, x, y });
         }
       }
     }
+  },
+
+  refreshRoomWallShadows(tiles) {
+    if (this.level?.genMode !== 'rooms' || !tiles?.length) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [tx, ty] of tiles) {
+      minX = Math.min(minX, tx);
+      minY = Math.min(minY, ty);
+      maxX = Math.max(maxX, tx);
+      maxY = Math.max(maxY, ty);
+    }
+    const pad = 2;
+    minX -= pad;
+    minY -= pad;
+    maxX += pad;
+    maxY += pad;
+    const kept = [];
+    for (const shadow of this._wallShadowSprites || []) {
+      if (shadow.x >= minX && shadow.x <= maxX && shadow.y >= minY && shadow.y <= maxY) {
+        this.shadowLayer?.remove?.(shadow.img);
+        shadow.img.destroy?.();
+      } else kept.push(shadow);
+    }
+    this._wallShadowSprites = kept;
+    this.paintRoomWallShadows(minX, minY, maxX, maxY);
   },
 
   /** Soft prop shadows under tall props (pillars, lamps, generators, vault doors). */
@@ -253,7 +321,7 @@ export const RaidMapBuilder = {
       } else this.tileAnim.unregister(tx, ty);
     }
     if (this.roomsWallsEnabled?.()) {
-      if (this.queueWallShapeRebuild) this.queueWallShapeRebuild();
+      if (this.queueWallShapeRebuild) this.queueWallShapeRebuild(tx, ty);
       else this.rebuildWallShape?.();
     }
     // refresh neighbors' faces
@@ -587,39 +655,36 @@ export const RaidMapBuilder = {
     this.foremanLights = [];
     const office = (this.level?.placedRooms || []).find((r) => r.type === 'foreman_office' || r.roomType === 'foreman_office');
     if (!office) return;
-    const blocked = new Set();
-    for (const d of office.doors || []) {
-      blocked.add(`${d.x},${d.y}`);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        blocked.add(`${d.x + dx},${d.y + dy}`);
-      }
-    }
-    const candidates = [];
-    for (let y = office.y + 1; y < office.y + office.h - 1; y++) {
-      for (let x = office.x + 1; x < office.x + office.w - 1; x++) {
-        if (blocked.has(`${x},${y}`)) continue;
-        if (isSolid(this.tileAt(x, y))) continue;
-        candidates.push({ x, y });
-      }
-    }
-    const spots = [];
-    if (candidates.length >= 3) {
-      spots.push(candidates[0], candidates[Math.floor(candidates.length / 2)], candidates[candidates.length - 1]);
+    const desks = (this.level.props || []).filter((p) => p.kind === 'desk'
+      && p.x >= office.x && p.x < office.x + office.w && p.y >= office.y && p.y < office.y + office.h);
+    const deskX = desks.length ? desks.reduce((s, p) => s + p.x, 0) / desks.length : office.x + office.w / 2;
+    const deskY = desks.length ? desks.reduce((s, p) => s + p.y, 0) / desks.length : office.y + office.h / 2;
+    const walls = [
+      { horizontal: true, y: office.y, dist: Math.abs(deskY - office.y) },
+      { horizontal: true, y: office.y + office.h - 1, dist: Math.abs(deskY - (office.y + office.h - 1)) },
+      { horizontal: false, x: office.x, dist: Math.abs(deskX - office.x) },
+      { horizontal: false, x: office.x + office.w - 1, dist: Math.abs(deskX - (office.x + office.w - 1)) },
+    ].sort((a, b) => a.dist - b.dist);
+    const wall = walls[0];
+    const lights = [];
+    if (wall.horizontal) {
+      const cy = wall.y * TILE + (wall.y === office.y ? 12 : 4);
+      let cx = deskX * TILE + 8;
+      const minX = (office.x + 1) * TILE + 10;
+      const maxX = (office.x + office.w - 1) * TILE - 10;
+      cx = Math.max(minX + 16, Math.min(maxX - 16, cx));
+      for (const dx of [-14, 0, 14]) lights.push({ wx: cx + dx, wy: cy });
     } else {
-      spots.push(...candidates);
-    }
-    while (spots.length < 3) {
-      spots.push({
-        x: office.x + 2 + spots.length * 2,
-        y: office.y + Math.max(2, Math.floor(office.h / 2)),
-      });
+      const cx = wall.x * TILE + (wall.x === office.x ? 12 : 4);
+      let cy = deskY * TILE + 8;
+      const minY = (office.y + 1) * TILE + 10;
+      const maxY = (office.y + office.h - 1) * TILE - 10;
+      cy = Math.max(minY + 16, Math.min(maxY - 16, cy));
+      for (const dy of [-14, 0, 14]) lights.push({ wx: cx, wy: cy + dy });
     }
     for (let i = 0; i < 3; i++) {
-      const tx = spots[i].x;
-      const ty = spots[i].y;
-      const wx = tx * TILE + 8;
-      const wy = ty * TILE + 8;
-      const sprite = this.add.image(wx, wy, 'office_light_red').setDepth(wy + 3);
+      const { wx, wy } = lights[i];
+      const sprite = this.add.image(wx, wy, 'office_light_red').setDepth(wy + 6);
       this.foremanLights.push({ sprite, wx, wy, index: i });
     }
     this.refreshForemanOfficeLights();

@@ -1,5 +1,5 @@
 // @ts-check
-export const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post', 'desk', 'files']);
+export const PROP_SOLID = new Set(['barrel', 'pillar', 'lamp_post', 'desk', 'files', 'bookshelf']);
 export const PROP_LIGHT = { glowshroom: 26, lamp_post: 44, candles: 22, office_lamp: 36 };
 export const CONT_TEX = {
   ammo: 'cont_ammo',

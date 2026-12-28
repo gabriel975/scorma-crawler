@@ -7,6 +7,7 @@ import { bindLabel } from '../systems/keybinds.js';
 import { RULES } from '../data/rules.js';
 import { iconUrl } from '../gen/textures.js';
 import { abilityHudSlots } from '../systems/abilities.js';
+import { placeMapLabels } from './mapLabels.js';
 import { mutatorById } from '../data/raidModifiers.js';
 import { deepDiveExtractionMul, deepChainRewardMul } from '../data/deepDive.js';
 import {
@@ -464,17 +465,34 @@ export class Hud {
     // Landmark names stay on the full map; wing names are omitted.
     if (zoom >= 2) {
       ctx.save();
-      ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
+      const fontSize = 12;
+      ctx.font = `${fontSize}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      const labels = [];
       for (const room of lvl.placedRooms || []) {
         if (!room.landmarkName) continue;
-        const cx = (room.x + room.w / 2) * scale;
-        const cy = (room.y + room.h / 2) * scale;
+        labels.push({
+          name: room.landmarkName,
+          cx: (room.x + room.w / 2) * scale,
+          cy: (room.y + room.h / 2) * scale,
+        });
+      }
+      const placed = placeMapLabels(labels, {
+        width: size,
+        height: size,
+        fontSize,
+        measure: (name) => ctx.measureText(name).width,
+      });
+      for (const box of placed) {
+        ctx.fillStyle = 'rgba(8,7,10,0.78)';
+        ctx.fillRect(box.x, box.y, box.w, box.h);
+        const tx = box.x + box.w / 2;
+        const ty = box.y + box.h / 2;
         ctx.fillStyle = '#000';
-        ctx.fillText(room.landmarkName, cx + 1, cy + 1);
-        ctx.fillStyle = '#e8dcc0';
-        ctx.fillText(room.landmarkName, cx, cy);
+        ctx.fillText(box.name, tx + 1, ty + 1);
+        ctx.fillStyle = '#f0e6cc';
+        ctx.fillText(box.name, tx, ty);
       }
       ctx.restore();
     }
@@ -497,8 +515,8 @@ export class Hud {
       this.bigMap = null;
       return;
     }
-    const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
-    const legend = h('div', { style: { position: 'absolute', left: '50%', top: 'calc(50% + 250px)', transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap' } },
+    const c = h('canvas', { width: 480, height: 480, style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(480px, 92vw)', height: 'min(480px, 92vw)', boxShadow: '0 0 0 3px #3a3546, 0 0 0 5px #000', imageRendering: 'pixelated' } });
+    const legend = h('div', { style: { position: 'absolute', left: '50%', top: 'calc(50% + min(250px, 48vw))', transform: 'translateX(-50%)', background: 'rgba(11,10,14,0.9)', padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap', maxWidth: '92vw', overflow: 'hidden' } },
       h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
     const el = h('div', { style: { position: 'absolute', inset: 0 } }, c, legend);
     this.root.appendChild(el);

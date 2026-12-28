@@ -99,6 +99,8 @@ export function buildWallShape(opts) {
   }
 
   for (const [tx, ty] of opts.keepOpen || []) {
+    // Closed vault doors, cracks, and walls stay solid even if a caller lists them.
+    if (isSolidTile(tileAt(grid, W, H, tx, ty))) continue;
     const x0 = Math.floor((tx * TILE) / sample);
     const y0 = Math.floor((ty * TILE) / sample);
     const x1 = Math.floor(((tx + 1) * TILE - 1) / sample);

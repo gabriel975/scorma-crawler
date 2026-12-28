@@ -24,6 +24,93 @@ import { buildPropForbidden, clearPropsFromPassages, clearInteractivesFromPassag
 
 // Mirror cave.js tile ids (avoid circular import with cave.js).
 const T = { FLOOR: 0, WALL: 1, WATER: 2, CRACK: 3, VAULT_DOOR: 4, VAULT_FLOOR: 5, RUBBLE: 6, PAD: 7 };
+
+/** Rebuild the Foreman Office furniture after passage clearance so rotation cannot scatter it. */
+function arrangeForemanOffices(props, ctx) {
+  const { grid, W, H, roomMask, doorTiles, placed, containers } = ctx;
+  const forbidden = buildPropForbidden(grid, W, H, roomMask, doorTiles);
+  const solidAt = (x, y) => x < 0 || y < 0 || x >= W || y >= H || isSolid(grid[y * W + x]);
+  for (const room of placed) {
+    if (room.roomType !== 'foreman_office') continue;
+    for (let i = props.length - 1; i >= 0; i--) {
+      const p = props[i];
+      if (p.x >= room.x && p.x < room.x + room.w && p.y >= room.y && p.y < room.y + room.h) props.splice(i, 1);
+    }
+    const taken = new Set([
+      ...props.map((p) => `${p.x},${p.y}`),
+      ...(containers || []).map((c) => `${c.x},${c.y}`),
+    ]);
+    const floor = [];
+    const deskWalls = [];
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+      for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+        const t = grid[y * W + x];
+        if (t === T.WALL) deskWalls.push({ x, y });
+        else if ((t === T.FLOOR || t === T.PAD || t === T.RUBBLE) && propSpotAllowed(x, y, forbidden, roomMask, W) && !taken.has(`${x},${y}`)) {
+          floor.push({ x, y });
+        }
+      }
+    }
+    if (!floor.length) continue;
+    const block = deskWalls.length
+      ? {
+        x: deskWalls.reduce((s, p) => s + p.x, 0) / deskWalls.length,
+        y: deskWalls.reduce((s, p) => s + p.y, 0) / deskWalls.length,
+      }
+      : { x: room.x + room.w / 2, y: room.y + room.h / 2 };
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let front = dirs[0];
+    let frontScore = -1;
+    for (const [dx, dy] of dirs) {
+      let score = 0;
+      for (const wall of deskWalls) {
+        const nx = Math.round(wall.x + dx);
+        const ny = Math.round(wall.y + dy);
+        if (floor.some((s) => s.x === nx && s.y === ny)) score += 3;
+        if (floor.some((s) => s.x === nx + dx && s.y === ny + dy)) score += 1;
+      }
+      if (score > frontScore) {
+        frontScore = score;
+        front = [dx, dy];
+      }
+    }
+    const [fx, fy] = front;
+    const take = (pred, rank) => {
+      let best = -1;
+      let bestScore = Infinity;
+      for (let i = 0; i < floor.length; i++) {
+        if (pred && !pred(floor[i])) continue;
+        const score = rank ? rank(floor[i]) : 0;
+        if (score < bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      }
+      if (best < 0) return floor.shift() || null;
+      return floor.splice(best, 1)[0];
+    };
+    const put = (kind, spot) => {
+      if (!spot) return;
+      props.push({ x: spot.x, y: spot.y, kind });
+      taken.add(`${spot.x},${spot.y}`);
+    };
+    const nearBlock = (s, dist) => Math.hypot(s.x - block.x, s.y - block.y) <= dist;
+    const onFront = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy > 0.2;
+    const onBack = (s) => (s.x - block.x) * fx + (s.y - block.y) * fy < -0.2;
+    const deskRank = (s) => Math.hypot(s.x - block.x, s.y - block.y) + (onFront(s) ? 0 : 4);
+    put('desk', take((s) => nearBlock(s, 2.4), deskRank));
+    put('desk', take((s) => nearBlock(s, 2.6), deskRank));
+    put('papers', take((s) => nearBlock(s, 2.8), (s) => Math.hypot(s.x - block.x, s.y - block.y)));
+    put('office_lamp', take((s) => nearBlock(s, 3.1), (s) => Math.hypot(s.x - block.x, s.y - block.y)));
+    put('chair', take((s) => nearBlock(s, 3.4), (s) => Math.hypot(s.x - block.x, s.y - block.y) + (onBack(s) ? 0 : 3)));
+    const wallish = (s) => solidAt(s.x - 1, s.y) || solidAt(s.x + 1, s.y) || solidAt(s.x, s.y - 1) || solidAt(s.x, s.y + 1);
+    const wallRank = (s) => Math.hypot(s.x - block.x, s.y - block.y);
+    put('bookshelf', take(wallish, wallRank));
+    put('bookshelf', take(wallish, (s) => -wallRank(s)));
+    put('files', take(wallish, wallRank));
+    put('files', take(wallish, wallRank));
+  }
+}
 const isSolid = (t) => t === T.WALL || t === T.CRACK || t === T.VAULT_DOOR;
 // Jammed doors (CRACK) are passable for reachability planning.
 const blocksReach = (t) => t === T.WALL || t === T.VAULT_DOOR;
@@ -198,6 +285,7 @@ export function transformPreset(preset, rot, flipX) {
       containers: remapList(spots.containers),
       quest: remapList(spots.quest),
       props: remapList(spots.props),
+      lights: remapList(spots.lights),
       spawns: remapList(spots.spawns),
       weaponEligible: !!spots.weaponEligible,
     },
@@ -397,6 +485,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
         containers: (spots.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
         quest: (spots.quest || []).map((q) => ({ ...q, x: x + q.x, y: y + q.y })),
         props: (spots.props || []).map((p) => ({ ...p, x: x + p.x, y: y + p.y })),
+        lights: (spots.lights || []).map((p) => ({ ...p, x: x + p.x, y: y + p.y })),
         spawns: (spots.spawns || []).map((s) => ({ x: x + (s.x ?? s[0]), y: y + (s.y ?? s[1]) })),
       },
       containers: (preset.containers || []).map((c) => ({ ...c, x: x + c.x, y: y + c.y })),
@@ -1512,10 +1601,13 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
       continue;
     }
     if (p.roomType === 'foreman_office') {
-      // Higher chance (not guaranteed) weapon — rolled later; place non-weapon spots now
+      // Keep the authored office containers even when a quest marker sits nearby.
       for (const s of p.spots.containers || []) {
         if (s.kind === 'weapon') continue;
-        addContainer(s.x, s.y, s.kind === 'ammo' ? 'ammo' : 'main_big');
+        const kind = s.kind === 'ammo' ? 'ammo' : 'main_big';
+        if (addContainer(s.x, s.y, kind, {}, { allowQuest: true })) continue;
+        const fallback = pickWalkInRoom(p);
+        if (fallback) addContainer(fallback.x, fallback.y, kind, {}, { allowQuest: true });
       }
       continue;
     }
@@ -1699,14 +1791,18 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
 
   // Trim to ~8 small / ~8 big if special rooms overshot the budget.
+  const officeRoom = placed.find((p) => p.roomType === 'foreman_office');
+  const inForemanOffice = (c) => !!officeRoom
+    && c.x >= officeRoom.x && c.x < officeRoom.x + officeRoom.w
+    && c.y >= officeRoom.y && c.y < officeRoom.y + officeRoom.h;
   function trimContainers(pred, cap) {
     while (containers.filter((c) => pred(c.kind)).length > cap) {
-      // Prefer removing fill kinds over vault/breach/weapon.
+      // Prefer removing fill kinds over vault/breach/weapon. Keep the office containers.
       const order = ['main_big', 'main_small', 'ammo', 'weapon', 'breach', 'vault'];
       let removed = false;
       for (const kind of order) {
         if (!pred(kind)) continue;
-        const i = containers.findIndex((c) => c.kind === kind);
+        const i = containers.findIndex((c) => c.kind === kind && !inForemanOffice(c));
         if (i < 0) continue;
         const c = containers[i];
         const ci = containerCells.findIndex((p) => p[0] === c.x && p[1] === c.y);
@@ -1758,12 +1854,20 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   }
   const propCells = props.map((p) => [p.x, p.y]);
   const propForbidden = buildPropForbidden(grid, W, H, roomMask, doorTiles);
+  const officeTiles = new Set();
+  for (const p of placed) {
+    if (p.roomType !== 'foreman_office') continue;
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) officeTiles.add(`${x},${y}`);
+    }
+  }
   const propCount = Math.round(biome.size * (G.props?.density ?? 0.5) * 0.55);
   for (let i = 0; i < propCount; i++) {
     const c = pickFloor((c) => (
       farFrom(containerCells, 2)(c)
       && farFrom(propCells, 3)(c)
       && farFrom(spawns, 4)(c)
+      && !officeTiles.has(`${c[0]},${c[1]}`)
       && propSpotAllowed(c[0], c[1], propForbidden, roomMask, W)
     ), 120);
     if (!c || !propSet.length) continue;
@@ -2145,6 +2249,7 @@ export function generateRoomsLevel({ seed, biome, hasBoss, players = 1, G, prese
   });
   props.length = 0;
   props.push(...clearedProps);
+  arrangeForemanOffices(props, { grid, W, H, roomMask, doorTiles, placed, containers });
   const clearedCover = clearInteractivesFromPassages(interact.cover, {
     grid, W, H, roomMask, doorTiles, occupied: new Set(occupied),
   });

@@ -11,6 +11,7 @@ import { RULES_DEFAULTS } from '../src/data/rules.js';
 import { buildWallShape, floodPassableCenters, chunkRects, WALL_CHUNK_MAX } from '../src/gen/wallShape.js';
 import { serializeTrapState } from '../src/systems/mapInteractivity.js';
 import { ROOM_TEMPLATES } from '../src/data/roomTemplates.js';
+import { placeMapLabels, mapLabelsOverlap } from '../src/ui/mapLabels.js';
 
 const BIOME_IDS = ['foundry', 'conservatory', 'catacombs', 'observatory'];
 
@@ -21,9 +22,16 @@ assert.equal(RULES_DEFAULTS.specialRooms.chanceEach, 0.5);
 const office = ROOM_TEMPLATES.find((t) => t.roomType === 'foreman_office' || t.id === 'foreman_office');
 assert.ok(office, 'foreman office template');
 const officeKinds = new Set((office.spots?.props || []).map((p) => p.kind));
-for (const kind of ['desk', 'chair', 'papers', 'files', 'office_lamp']) {
+for (const kind of ['desk', 'chair', 'papers', 'files', 'bookshelf', 'office_lamp']) {
   assert.ok(officeKinds.has(kind), `foreman office missing ${kind}`);
 }
+assert.equal(office.grid[3 * 9 + 4], 1, 'foreman office keeps the desk block');
+assert.equal(office.grid[3 * 9 + 5], 1, 'foreman office keeps the desk block');
+assert.deepEqual(
+  (office.spots?.containers || []).map((c) => `${c.x},${c.y},${c.kind}`),
+  ['2,2,chest', '6,5,crate'],
+);
+assert.equal((office.spots?.lights || []).length, 3, 'foreman office keeps three indicator lights');
 
 function doorAndHallSets(level) {
   const room = new Set();
@@ -71,8 +79,27 @@ for (const biomeId of BIOME_IDS) {
       assert.ok(!beside.has(key), `${biomeId} seed ${s}: biome prop beside doorway at ${key}`);
     }
 
-    const shapeA = buildWallShape({ grid: level.grid, W: level.w, H: level.h, seed });
-    const shapeB = buildWallShape({ grid: level.grid, W: level.w, H: level.h, seed });
+    const keepOpen = [];
+    for (const room of level.placedRooms || []) {
+      for (const d of room.doors || []) {
+        const t = level.grid[d.y * level.w + d.x];
+        if (t === 1 || t === 3 || t === 4) continue;
+        keepOpen.push([d.x, d.y]);
+      }
+    }
+    const shapeA = buildWallShape({ grid: level.grid, W: level.w, H: level.h, seed, keepOpen });
+    let vaultTiles = 0;
+    for (let y = 0; y < level.h; y++) {
+      for (let x = 0; x < level.w; x++) {
+        if (level.grid[y * level.w + x] !== 4) continue;
+        vaultTiles++;
+        assert.ok(shapeA.occupied(x * 16 + 8, y * 16 + 8), `${biomeId} seed ${s}: closed vault door open at ${x},${y}`);
+      }
+    }
+    if (biomeId === 'foundry' && seed === 12345) {
+      assert.ok(vaultTiles > 0, 'foundry seed 12345 should have vault doors');
+    }
+    const shapeB = buildWallShape({ grid: level.grid, W: level.w, H: level.h, seed, keepOpen });
     assert.equal(shapeA.occ.length, shapeB.occ.length);
     for (let i = 0; i < shapeA.occ.length; i++) {
       if (shapeA.occ[i] !== shapeB.occ[i]) {
@@ -125,6 +152,93 @@ const snap = serializeTrapState([{
 }]);
 assert.equal(snap[0].spent, true);
 assert.equal(snap[0].revealed, true);
+
+// Foundry seed 12345: closed vault doors block, and open after the tiles become floor.
+{
+  const level = generateLevel({ seed: 12345, biome: BIOMES.foundry, hasBoss: true, players: 1 });
+  const doors = [];
+  for (let y = 0; y < level.h; y++) {
+    for (let x = 0; x < level.w; x++) {
+      if (level.grid[y * level.w + x] === 4) doors.push([x, y]);
+    }
+  }
+  assert.ok(doors.length > 0, 'seed 12345 vault doors');
+  const closed = buildWallShape({ grid: level.grid, W: level.w, H: level.h, seed: 12345 });
+  for (const [x, y] of doors) {
+    assert.ok(closed.circleHits(x * 16 + 8, y * 16 + 8, 5), `closed vault ${x},${y} must block`);
+  }
+  const opened = level.grid.slice();
+  for (const [x, y] of doors) opened[y * level.w + x] = 5;
+  const openShape = buildWallShape({ grid: opened, W: level.w, H: level.h, seed: 12345 });
+  for (const [x, y] of doors) {
+    assert.ok(!openShape.occupied(x * 16 + 8, y * 16 + 8), `opened vault ${x},${y} must be passable`);
+  }
+  // Listing a closed vault door as keepOpen must not punch a hole through it.
+  const forced = buildWallShape({
+    grid: level.grid, W: level.w, H: level.h, seed: 12345, keepOpen: doors,
+  });
+  for (const [x, y] of doors) {
+    assert.ok(forced.occupied(x * 16 + 8, y * 16 + 8), `keepOpen must not open closed vault ${x},${y}`);
+  }
+  const cracks = [];
+  for (let y = 0; y < level.h; y++) {
+    for (let x = 0; x < level.w; x++) {
+      if (level.grid[y * level.w + x] === 3) cracks.push([x, y]);
+    }
+  }
+  for (const [x, y] of cracks) {
+    assert.ok(closed.circleHits(x * 16 + 8, y * 16 + 8, 5), `closed crack ${x},${y} must block`);
+  }
+  const breached = level.grid.slice();
+  for (const [x, y] of cracks) breached[y * level.w + x] = 6;
+  const breachShape = buildWallShape({ grid: breached, W: level.w, H: level.h, seed: 12345 });
+  for (const [x, y] of cracks) {
+    assert.ok(!breachShape.occupied(x * 16 + 8, y * 16 + 8), `broken crack ${x},${y} must be passable`);
+  }
+}
+
+// Generated Foreman Offices keep the desk block, containers, and a full furniture set.
+for (const seed of [12345, 28, 7]) {
+  const level = generateLevel({ seed, biome: BIOMES.foundry, hasBoss: true, players: 1 });
+  const room = (level.placedRooms || []).find((r) => r.roomType === 'foreman_office' || r.type === 'foreman_office');
+  assert.ok(room, `seed ${seed} foreman office`);
+  let deskWalls = 0;
+  for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+    for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+      if (level.grid[y * level.w + x] === 1) deskWalls++;
+    }
+  }
+  assert.ok(deskWalls >= 2, `seed ${seed} office lost the desk block`);
+  const officeContainers = (level.containers || []).filter((c) => c.x >= room.x && c.x < room.x + room.w && c.y >= room.y && c.y < room.y + room.h);
+  assert.ok(officeContainers.length >= 2, `seed ${seed} office lost its containers`);
+  const kinds = new Set((level.props || [])
+    .filter((p) => p.x >= room.x && p.x < room.x + room.w && p.y >= room.y && p.y < room.y + room.h)
+    .map((p) => p.kind));
+  for (const kind of ['desk', 'chair', 'bookshelf', 'files', 'papers', 'office_lamp']) {
+    assert.ok(kinds.has(kind), `seed ${seed} office missing ${kind}`);
+  }
+}
+
+// Landmark labels stay present and non-overlapping, including a phone-sized canvas.
+for (const seed of [28, 12345, 7]) {
+  const level = generateLevel({ seed, biome: BIOMES.foundry, hasBoss: true, players: 1 });
+  const labels = (level.placedRooms || [])
+    .filter((r) => r.landmarkName)
+    .map((r) => ({ name: r.landmarkName, cx: (r.x + r.w / 2) * 4, cy: (r.y + r.h / 2) * 4 }));
+  assert.ok(labels.length > 0, `seed ${seed} landmarks`);
+  for (const size of [480, 320]) {
+    const scale = size / 480;
+    const placed = placeMapLabels(
+      labels.map((l) => ({ ...l, cx: l.cx * scale, cy: l.cy * scale })),
+      { width: size, height: size, fontSize: 12, measure: (name) => name.length * 7 },
+    );
+    assert.equal(placed.length, labels.length, `seed ${seed} kept every landmark name`);
+    assert.equal(mapLabelsOverlap(placed), false, `seed ${seed} labels overlap at ${size}px`);
+    for (const box of placed) {
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= size && box.y + box.h <= size, `seed ${seed} label outside map`);
+    }
+  }
+}
 
 // Caves mode still generates.
 const caves = generateLevel({
