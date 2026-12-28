@@ -240,6 +240,27 @@ export function paintDecalTile(ctx, i, kind, p) {
     for (const [x, y] of [[3, 5], [4, 4], [5, 3], [6, 4], [7, 5], [8, 6], [9, 7], [10, 8], [11, 9], [5, 8], [6, 9], [7, 10]]) {
       opx(ctx, i, x, y, withAlpha(p.floorDetail || accent, '99'));
     }
+  } else if (kind === 'doorway_h0') {
+    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 3, 13, 1, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 12, 13, 1, withAlpha(edge, '99'));
+  } else if (kind === 'doorway_h1') {
+    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 3, 13, 1, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 12, 13, 1, withAlpha(edge, '99'));
+  } else if (kind === 'doorway_v0') {
+    orect(ctx, i, 3, 3, 10, 1, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
+  } else if (kind === 'doorway_v1') {
+    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 12, 10, 1, withAlpha(edge, '99'));
+  } else if (kind === 'doorway_single') {
+    orect(ctx, i, 3, 3, 10, 1, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 12, 10, 1, withAlpha(edge, '99'));
+    orect(ctx, i, 3, 3, 1, 10, withAlpha(edge, '99'));
+    orect(ctx, i, 12, 3, 1, 10, withAlpha(edge, '99'));
   }
 }
 
@@ -355,6 +376,10 @@ export function paintBiomeTileset(ctx, biome, TILE_IDX, TILESET_COUNT, rng) {
     [TILE_IDX.DECAL_GOLD, 'gold'],
     [TILE_IDX.DECAL_RING, 'ring'],
     [TILE_IDX.DECAL_ORGANIC, 'organic'],
+    [TILE_IDX.DECAL_DOORWAY_H0, 'doorway_h0'],
+    [TILE_IDX.DECAL_DOORWAY_H1, 'doorway_h1'],
+    [TILE_IDX.DECAL_DOORWAY_V0, 'doorway_v0'],
+    [TILE_IDX.DECAL_DOORWAY_V1, 'doorway_v1'],
   ];
   for (const [slot, kind] of decals) {
     if (slot >= TILESET_COUNT) break;

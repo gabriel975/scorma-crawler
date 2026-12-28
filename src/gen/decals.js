@@ -64,6 +64,162 @@ function putDecal(layer, x, y, idx, walkable, w) {
   layer.putTileAt(idx, x, y, false);
 }
 
+/** Doorway decal tile indices (shared across biomes). */
+export const DOORWAY_DECAL_INDICES = [
+  TILE_IDX.DECAL_DOORWAY_H0,
+  TILE_IDX.DECAL_DOORWAY_H1,
+  TILE_IDX.DECAL_DOORWAY_V0,
+  TILE_IDX.DECAL_DOORWAY_V1,
+];
+
+/**
+ * @param {number} wx
+ * @param {number} wy
+ * @param {string} dir
+ * @param {{ x: number, y: number, w: number, h: number }} room
+ * @returns {[number, number][]}
+ */
+export function doorwaySpanTiles(wx, wy, dir, room) {
+  const tiles = [[wx | 0, wy | 0]];
+  const along = (dir === 'n' || dir === 's')
+    ? [[1, 0], [-1, 0]]
+  : [[0, 1], [0, -1]];
+  const x0 = room.x | 0;
+  const y0 = room.y | 0;
+  const x1 = x0 + (room.w | 0) - 1;
+  const y1 = y0 + (room.h | 0) - 1;
+  for (const [dx, dy] of along) {
+    const nx = wx + dx;
+    const ny = wy + dy;
+    if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+      tiles.push([nx, ny]);
+      break;
+    }
+  }
+  return tiles;
+}
+
+/**
+ * @param {object} level
+ * @returns {Set<number>}
+ */
+function openDoorwayTileKeys(level) {
+  const grid = level.grid;
+  const w = level.w;
+  const rooms = level.placedRooms || [];
+  const seen = new Set();
+  const keys = new Set();
+  if (!grid || !rooms.length) return keys;
+  for (const room of rooms) {
+    for (const d of room.doors || []) {
+      const tiles = doorwaySpanTiles(d.x, d.y, d.dir || 'n', room);
+      const key = tiles.map(([tx, ty]) => `${tx},${ty}`).sort().join('|');
+      if (seen.has(key)) continue;
+      if (!tiles.every(([tx, ty]) => grid[ty * w + tx] === T.FLOOR)) continue;
+      seen.add(key);
+      for (const [tx, ty] of tiles) keys.add(ty * w + tx);
+    }
+  }
+  return keys;
+}
+
+/**
+ * @param {object} level
+ * @returns {{ tiles: [number, number][], dir: string }[]}
+ */
+/**
+ * Merge doorway tile sets that overlap (templates sometimes register two doors on one opening).
+ * @param {{ tiles: [number, number][], dir: string }[]} raw
+ * @returns {{ tiles: [number, number][], horizontal: boolean }[]}
+ */
+export function mergeDoorwaySpans(raw) {
+  /** @type {{ tiles: Map<string, [number, number]>, horizontal: boolean }[]} */
+  const groups = [];
+  const keyOf = ([x, y]) => `${x},${y}`;
+  for (const span of raw) {
+    const horizontal = span.dir === 'n' || span.dir === 's';
+    let group = null;
+    for (const g of groups) {
+      if (span.tiles.some((t) => g.tiles.has(keyOf(t)))) {
+        group = g;
+        break;
+      }
+    }
+    if (!group) {
+      group = { tiles: new Map(), horizontal };
+      groups.push(group);
+    }
+    for (const t of span.tiles) group.tiles.set(keyOf(t), t);
+    group.horizontal = horizontal;
+  }
+  return groups.map((g) => {
+    const tiles = [...g.tiles.values()];
+    const horizontal = g.horizontal;
+    tiles.sort((a, b) => (horizontal ? a[0] - b[0] : a[1] - b[1]));
+    return { tiles, horizontal };
+  });
+}
+
+export function collectOpenDoorwaySpans(level) {
+  const grid = level.grid;
+  const w = level.w;
+  const rooms = level.placedRooms || [];
+  const seen = new Set();
+  const raw = [];
+  if (!grid || !rooms.length) return [];
+  for (const room of rooms) {
+    for (const d of room.doors || []) {
+      const dir = d.dir || 'n';
+      const tiles = doorwaySpanTiles(d.x, d.y, dir, room);
+      const key = tiles.map(([tx, ty]) => `${tx},${ty}`).sort().join('|');
+      if (seen.has(key)) continue;
+      if (!tiles.every(([tx, ty]) => grid[ty * w + tx] === T.FLOOR)) continue;
+      seen.add(key);
+      raw.push({ tiles, dir });
+    }
+  }
+  return mergeDoorwaySpans(raw);
+}
+
+/**
+ * @param {Phaser.Tilemaps.TilemapLayer} decals
+ * @param {object} level
+ * @param {Uint8Array} walkable
+ * @param {number} w
+ */
+function stampOpenDoorwayDecals(decals, level, walkable, w) {
+  for (const { tiles, horizontal } of collectOpenDoorwaySpans(level)) {
+    if (tiles.length === 1) {
+      const [tx, ty] = tiles[0];
+      putDecal(decals, tx, ty, TILE_IDX.DECAL_MOTIF_A, walkable, w);
+      continue;
+    }
+    const lead = tiles[0];
+    const trail = tiles[tiles.length - 1];
+    const midIdx = horizontal ? TILE_IDX.DECAL_DOORWAY_H1 : TILE_IDX.DECAL_DOORWAY_V1;
+    putDecal(
+      decals,
+      lead[0],
+      lead[1],
+      horizontal ? TILE_IDX.DECAL_DOORWAY_H0 : TILE_IDX.DECAL_DOORWAY_V0,
+      walkable,
+      w,
+    );
+    putDecal(
+      decals,
+      trail[0],
+      trail[1],
+      horizontal ? TILE_IDX.DECAL_DOORWAY_H1 : TILE_IDX.DECAL_DOORWAY_V1,
+      walkable,
+      w,
+    );
+    for (let i = 1; i < tiles.length - 1; i++) {
+      const [tx, ty] = tiles[i];
+      putDecal(decals, tx, ty, midIdx, walkable, w);
+    }
+  }
+}
+
 /**
  * Stamp room border trim + floor motifs onto the Decals layer.
  * @param {Phaser.Tilemaps.TilemapLayer} decals
@@ -71,11 +227,14 @@ function putDecal(layer, x, y, idx, walkable, w) {
  * @param {{ seed?: number }} [opts]
  */
 export function stampRoomDecals(decals, level, opts = {}) {
+  if (level.genMode && level.genMode !== 'rooms') return 0;
   const rooms = level.placedRooms || level.rooms?.list || [];
   const grid = level.grid;
   const w = level.w;
   const h = level.h;
   if (!rooms.length || !grid) return 0;
+
+  const openDoorTiles = openDoorwayTileKeys(level);
 
   /** Floor-ish tiles that can show decals. */
   const walkable = new Uint8Array(w * h);
@@ -96,22 +255,24 @@ export function stampRoomDecals(decals, level, opts = {}) {
     const x1 = x0 + rw - 1;
     const y1 = y0 + rh - 1;
 
-    // Border ring (inner floor edge)
+    const skipBorder = (x, y) => openDoorTiles.has(y * w + x);
+
+    // Border ring (inner floor edge) — open doorways get a unified marker later.
     for (let x = x0; x <= x1; x++) {
-      putDecal(decals, x, y0, style.border, walkable, w);
-      putDecal(decals, x, y1, style.border, walkable, w);
+      if (!skipBorder(x, y0)) putDecal(decals, x, y0, style.border, walkable, w);
+      if (!skipBorder(x, y1)) putDecal(decals, x, y1, style.border, walkable, w);
       stamped += 2;
     }
     for (let y = y0 + 1; y < y1; y++) {
-      putDecal(decals, x0, y, style.border, walkable, w);
-      putDecal(decals, x1, y, style.border, walkable, w);
+      if (!skipBorder(x0, y)) putDecal(decals, x0, y, style.border, walkable, w);
+      if (!skipBorder(x1, y)) putDecal(decals, x1, y, style.border, walkable, w);
       stamped += 2;
     }
     // Corners reinforce
-    putDecal(decals, x0, y0, style.corner, walkable, w);
-    putDecal(decals, x1, y0, style.corner, walkable, w);
-    putDecal(decals, x0, y1, style.corner, walkable, w);
-    putDecal(decals, x1, y1, style.corner, walkable, w);
+    if (!skipBorder(x0, y0)) putDecal(decals, x0, y0, style.corner, walkable, w);
+    if (!skipBorder(x1, y0)) putDecal(decals, x1, y0, style.corner, walkable, w);
+    if (!skipBorder(x0, y1)) putDecal(decals, x0, y1, style.corner, walkable, w);
+    if (!skipBorder(x1, y1)) putDecal(decals, x1, y1, style.corner, walkable, w);
 
     // Sparse interior motifs
     if (style.fillEvery > 0) {
@@ -148,6 +309,8 @@ export function stampRoomDecals(decals, level, opts = {}) {
       stamped++;
     }
   }
+
+  stampOpenDoorwayDecals(decals, level, walkable, w);
 
   // Silence unused opts lint while allowing future seed-based variation.
   void opts;

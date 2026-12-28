@@ -18,7 +18,7 @@ import {
 import { BIOMES, BIOME_LIST } from '../src/data/biomes.js';
 import { TILE_ANIM_FPS } from '../src/scenes/raid/constants.js';
 
-assert.equal(TILESET_COUNT, 39, 'TILESET_COUNT should match baked sheet width');
+assert.equal(TILESET_COUNT, 43, 'TILESET_COUNT should match baked sheet width');
 assert.equal(TILE_ANIM_FPS, 6, 'tile anim should run at 6 fps');
 
 // Legacy 0–15 compatibility
