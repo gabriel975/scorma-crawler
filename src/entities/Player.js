@@ -23,6 +23,7 @@ import {
   startMendingPulseState, tickMendingTimers, consumeShadowStrike, shouldArcaneEcho,
   MENDING_PULSE_RADIUS,
 } from '../systems/armorHooks.js';
+import { tickPlayerStatus } from '../systems/playerStatus.js';
 import { computeStats } from '../systems/stats.js';
 import { save } from '../systems/save.js';
 
@@ -91,6 +92,14 @@ export class Player {
     this.haste = 0;
     this.antidote = 0;
     this.rooted = 0;
+    /** @type {number} seconds remaining */
+    this.slow = 0;
+    /** @type {number} move speed multiplier while slowed (1 = normal) */
+    this.slowMul = 1;
+    /** @type {number} poison duration seconds */
+    this.poison = 0;
+    this.poisonTick = 0;
+    this.poisonSource = '';
     this.inMiasma = false;
     this.inWater = false;
     this.stepTimer = 0;
@@ -351,6 +360,7 @@ export class Player {
     if (this.fireMoveBoost > 0) m *= (1 + this.fireMoveBoost);
     m *= abilityMoveMul(this);
     m *= keystoneEscapeMoveMul(this);
+    if (this.slow > 0) m *= this.slowMul ?? 1;
     return m;
   }
 
@@ -364,6 +374,7 @@ export class Player {
     if (this.haste > 0) this.haste -= dt;
     if (this.antidote > 0) this.antidote -= dt;
     if (this.rooted > 0) this.rooted -= dt;
+    tickPlayerStatus(this, dt);
     if (this.fireCd > 0) this.fireCd -= dt;
     else this.fireMoveBoost = 0;
     if (this.swingCd > 0) this.swingCd -= dt;
