@@ -439,8 +439,7 @@ export function applyLobby(proto) {
   },
 
   renderMapSelect(body) {
-    body.classList.add('lobby-body');
-    body.style.gridTemplateColumns = '1fr 420px';
+    body.classList.add('map-select-body');
     const net = liveNet?.connected ? liveNet : null;
     const wrap = h('div.map-select.stash-main');
     const sideBar = h('div.stash-side.map-side');

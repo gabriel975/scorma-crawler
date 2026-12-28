@@ -985,6 +985,11 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 
 /* ---------- lobby home ---------- */
 .stash-body.lobby-body { grid-template-columns: 1fr; }
+.stash-body.map-select-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 420px);
+  min-height: 0;
+}
 .stash-body.cosmetics-body { grid-template-columns: 1fr; }
 .lobby-root {
   position: relative;
@@ -1843,9 +1848,154 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 }
 .stash.hub-hideout .lobby-top-stack,
 .stash.hub-hideout .lobby-bottom,
-.stash.hub-hideout .lobby-actions,
 .stash.hub-hideout .lobby-chat {
   pointer-events: none;
+}
+/* Pass-through gaps on lobby-actions; buttons stay clickable (beats .lobby-actions { none } above). */
+.stash.hub-hideout .lobby-actions {
+  pointer-events: none;
+}
+.stash.hub-hideout .lobby-bottom .lobby-actions > button,
+.stash.hub-hideout .lobby-bottom .lobby-actions > .btn,
+.stash.hub-hideout .lobby-bottom .lobby-chat button,
+.stash.hub-hideout .lobby-bottom .lobby-chat input,
+.stash.hub-hideout .lobby-bottom .lobby-chat textarea {
+  pointer-events: auto;
+}
+#app.hub-hideout.hub-hideout-map-open #game.hub-hideout-canvas,
+#app.hub-hideout.hub-hideout-preraid-open #game.hub-hideout-canvas {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+#app.hub-hideout.hub-hideout-map-open .hideout-label-layer,
+#app.hub-hideout.hub-hideout-map-open .hideout-joystick,
+#app.hub-hideout.hub-hideout-preraid-open .hideout-label-layer,
+#app.hub-hideout.hub-hideout-preraid-open .hideout-joystick {
+  display: none !important;
+}
+/* Map / pre-raid overlays: opaque stash chrome (not transparent hideout lobby). */
+#app.hub-hideout.hub-hideout-map-open #ui > .stash.hub-hideout,
+#app.hub-hideout.hub-hideout-preraid-open #ui > .stash.hub-hideout {
+  background: #0b0a0e !important;
+  pointer-events: auto !important;
+}
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-shell,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-content,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body,
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .stash-shell,
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .stash-content,
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .stash-body {
+  background: #0b0a0e !important;
+  pointer-events: auto !important;
+}
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body {
+  display: grid !important;
+  flex-direction: unset !important;
+  min-height: 0;
+}
+@media (min-width: 521px) {
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 420px) !important;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .map-select.stash-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .stash-side.map-side {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 0;
+  }
+}
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .stash-body.deploy-body {
+  display: grid !important;
+  flex-direction: unset !important;
+  grid-template-columns: 1fr !important;
+  min-height: 0;
+}
+#app.hub-hideout-landscape-phone.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body,
+#app.hub-hideout-landscape-phone.hub-hideout-preraid-open .stash.hub-hideout .stash-body {
+  flex: unset !important;
+}
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select.stash-main {
+  height: auto;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-side.map-side {
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+}
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .deploy-play,
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .deploy-play button,
+#app.hub-hideout.hub-hideout-preraid-open .stash.hub-hideout .pre-raid-bottom button {
+  pointer-events: auto;
+}
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-side.map-side,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select button,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select .biome,
+#app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-side.map-side button {
+  pointer-events: auto;
+}
+@media (max-width: 520px) {
+  .stash-body.map-select-body {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-content {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .map-select.stash-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+    height: 100%;
+    max-height: none;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .stash-side.map-side {
+    grid-column: 1;
+    grid-row: 2;
+    max-height: min(42vh, 320px);
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .stash-body.map-select-body {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, min(36vw, 300px)) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, min(36vw, 300px)) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .map-select.stash-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body > .stash-side.map-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .map-select-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 #game.hub-hideout-canvas {
   pointer-events: auto;

@@ -159,6 +159,79 @@ async function walkToWorld(page, wx, wy, waitMs = 1400) {
   await page.waitForTimeout(waitMs);
 }
 
+async function assertSelectMapOpens(page, label) {
+  await page.click('button.top-nav-tab:has-text("Lobby")');
+  await page.waitForTimeout(250);
+  if (await page.locator('.hideout-panel').count()) {
+    await page.locator('.hideout-panel-head button').first().click();
+    await page.waitForTimeout(200);
+  }
+  const mapBtn = page.locator('button.lobby-action-mid').first();
+  const pe = await mapBtn.evaluate((el) => getComputedStyle(el).pointerEvents);
+  if (pe === 'none') throw new Error(`${label}: Select Map pointer-events=${pe}`);
+  await mapBtn.click();
+  await page.waitForSelector('#app.hub-hideout-map-open', { timeout: 10000 });
+  await page.waitForSelector('h2:text-is("Select Map")', { timeout: 10000 });
+  await page.waitForFunction(() => {
+    const grid = document.querySelector('.map-select-grid');
+    if (!grid) return false;
+    const r = grid.getBoundingClientRect();
+    return r.width > 40 && r.height > 40;
+  }, { timeout: 10000 });
+
+  const overlayChrome = await page.evaluate(() => {
+    const joy = document.querySelector('.hideout-joystick');
+    const labels = document.querySelector('.hideout-label-layer');
+    const game = document.querySelector('#game.hub-hideout-canvas');
+    const joyHidden = !joy || getComputedStyle(joy).display === 'none';
+    const labelsHidden = !labels || getComputedStyle(labels).display === 'none';
+    const canvasHidden = !game || getComputedStyle(game).visibility === 'hidden';
+    return { joyHidden, labelsHidden, canvasHidden };
+  });
+  if (!overlayChrome.joyHidden || !overlayChrome.labelsHidden || !overlayChrome.canvasHidden) {
+    throw new Error(`${label}: hideout chrome visible during map-select: ${JSON.stringify(overlayChrome)}`);
+  }
+
+  const conservatory = page.locator('.map-select-grid .biome', { hasText: 'Blighted Conservatory' }).first();
+  await conservatory.waitFor({ state: 'visible', timeout: 10000 });
+  const hitOk = await conservatory.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + Math.min(r.height / 2, r.height - 4);
+    const top = document.elementFromPoint(x, y);
+    if (!top) return { ok: false, reason: 'no elementFromPoint' };
+    if (top.closest('.stash-side.map-side')) return { ok: false, reason: 'map-side', tag: top.tagName, cls: top.className };
+    if (top.closest('.hideout-joystick')) return { ok: false, reason: 'joystick', tag: top.tagName };
+    if (!top.closest('.biome')) return { ok: false, reason: 'not-biome', tag: top.tagName, cls: top.className };
+    return { ok: true };
+  });
+  if (!hitOk.ok) {
+    throw new Error(`${label}: Blighted Conservatory blocked by ${hitOk.reason} (${hitOk.tag || ''} ${hitOk.cls || ''})`);
+  }
+  await conservatory.click();
+  await page.waitForTimeout(250);
+  const selected = await page.evaluate(({ key }) => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw).selectedMap : null;
+    } catch {
+      return null;
+    }
+  }, { key: SAVE_KEY });
+  if (selected !== 'conservatory') {
+    throw new Error(`${label}: selectedMap=${selected} expected conservatory after biome tap`);
+  }
+
+  await page.locator('.map-select.stash-main button:has-text("Back")').first().click();
+  await page.waitForTimeout(350);
+  if ((await page.locator('.map-select-grid').count()) > 0) {
+    throw new Error(`${label}: map selector did not close after Back`);
+  }
+  if (await page.locator('#app.hub-hideout-map-open').count()) {
+    throw new Error(`${label}: hub-hideout-map-open still set after Back`);
+  }
+}
+
 async function assertOnLobbyTab(page) {
   const lobby = await page.locator('.top-nav-tab.active', { hasText: 'Lobby' }).count();
   if (lobby < 1) throw new Error('expected Lobby tab active');
@@ -614,6 +687,7 @@ try {
     const start = await getPlayerPos(page);
     if (!start || !label0) throw new Error('missing player or label');
     await assertHideoutLabelLayout(page, 'desktop-initial');
+    await assertSelectMapOpens(page, 'desktop');
 
     await walkToWorld(page, 300, 215, 2000);
     const moved = await getPlayerPos(page);
@@ -786,6 +860,7 @@ try {
     await page.waitForTimeout(500);
     await assertHideoutLabelLayout(page, 'portrait-initial');
     await assertCanvasAboveLobbyBottom(page, 'portrait-initial');
+    await assertSelectMapOpens(page, 'portrait');
     await assertPhoneLayout(page, 'portrait');
     const px = await sampleCanvasCenter(page);
     if (!px.ok) throw new Error(`portrait canvas blank: ${JSON.stringify(px)}`);
@@ -809,6 +884,7 @@ try {
   await runViewport({ width: 844, height: 390 }, async (page) => {
     await page.waitForTimeout(400);
     await assertLandscapePhoneLayout(page, 'landscape-initial');
+    await assertSelectMapOpens(page, 'landscape');
     await page.evaluate(() => {
       const b = window.__scorma?.game?.scene?.getScene?.('Hideout')?.localAvatar?.body;
       if (b) b.setPosition(228, 198);

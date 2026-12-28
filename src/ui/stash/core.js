@@ -447,6 +447,12 @@ export function applyCore(proto) {
     if (this.profileOpen) this.root.appendChild(this.renderProfilePopup());
     if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
     if (this.itemMenu) this.root.appendChild(this.renderItemContextMenu());
+    const onLobbyTab = this.tab === 'lobby';
+    document.getElementById('app')?.classList.toggle(
+      'hub-hideout-map-open',
+      onLobbyTab && !!this.mapSelectOpen && !this.preRaid,
+    );
+    document.getElementById('app')?.classList.toggle('hub-hideout-preraid-open', onLobbyTab && !!this.preRaid);
     // Restore after layout so scrollHeight is valid.
     requestAnimationFrame(() => {
       this.restoreScroll(savedScroll);

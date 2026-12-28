@@ -62,7 +62,12 @@ export function startHideout(screen) {
 }
 
 export function resetGameViewport() {
-  document.getElementById('app')?.classList.remove('hub-hideout', 'hub-hideout-landscape-phone');
+  document.getElementById('app')?.classList.remove(
+    'hub-hideout',
+    'hub-hideout-landscape-phone',
+    'hub-hideout-map-open',
+    'hub-hideout-preraid-open',
+  );
   const gameEl = document.getElementById('game');
   if (gameEl) {
     gameEl.classList.remove('hub-hideout-canvas');
