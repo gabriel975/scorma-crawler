@@ -737,6 +737,39 @@ export const RaidInteractables = {
         holdTime = qPrompt.holdTime || 0;
       }
     }
+    // revive downed squadmates (before raid events / loot)
+    if (!action && !this.solo) for (const o of this.remote.values()) {
+      if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
+      prompt = `Hold <b>${E}</b> to revive ${o.name}`;
+      holdTime = (Ix.reviveHold ?? 4) * (me.stats.reviveSpeedMul || 1);
+      if (input.interact && this.time_ - (this._lastRevivePing || 0) > 0.25) {
+        this._lastRevivePing = this.time_;
+        this.req('reviving', { to: o.id }, () => this.net.sendTo(o.id, { t: 'reviving', by: this.myId }));
+      }
+      action = () => {
+        o.downed = false;
+        this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
+        this.me.startMendingPulse?.();
+      };
+      break;
+    }
+    // random raid events (supply / merchant)
+    if (!action && this.raidEventPrompt) {
+      const ep = this.raidEventPrompt(near);
+      if (ep?.action) {
+        prompt = ep.prompt;
+        action = ep.action;
+        holdTime = ep.holdTime || 0;
+        this._raidEventTouchMeta = ep.eventTouch || null;
+      } else if (ep?.prompt) {
+        prompt = ep.prompt;
+        this._raidEventTouchMeta = null;
+      } else {
+        this._raidEventTouchMeta = null;
+      }
+    } else {
+      this._raidEventTouchMeta = null;
+    }
     // offering altar (picker)
     if (!action) {
       const altar = this.specialRooms?.find((r) => r.type === 'offering_altar');
@@ -825,23 +858,6 @@ export const RaidInteractables = {
       }
       break;
     }
-    // revive
-    if (!action && !this.solo) for (const o of this.remote.values()) {
-      if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
-      prompt = `Hold <b>${E}</b> to revive ${o.name}`;
-      holdTime = (Ix.reviveHold ?? 4) * (me.stats.reviveSpeedMul || 1);
-      if (input.interact && this.time_ - (this._lastRevivePing || 0) > 0.25) {
-        this._lastRevivePing = this.time_;
-        this.req('reviving', { to: o.id }, () => this.net.sendTo(o.id, { t: 'reviving', by: this.myId }));
-      }
-      action = () => {
-        // Clear locally so the hold UI does not restart while waiting for the revived player's next ps.
-        o.downed = false;
-        this.req('revive', { to: o.id }, () => this.net.sendTo(o.id, { t: 'revived', by: this.myId }));
-        this.me.startMendingPulse?.();
-      };
-      break;
-    }
     // lore pages
     for (const l of this.lorePickups) {
       if (l.taken || !near(l.x, l.y, Ix.loreRadius ?? 14)) continue;
@@ -916,15 +932,25 @@ export const RaidInteractables = {
     }
     this.breaching = false;
     // hold logic
+    const touch = input.raidEventTouch;
+    const interactDown = input.interact || touch?.hold;
+    const interactJust = input.interactJust || touch?.just;
     if (action) {
       if (holdTime > 0) {
-        if (holdUsesInteract && input.interact) {
+        if (holdUsesInteract && interactDown) {
           if (this.interactTarget !== prompt) {
             this.interactTarget = prompt;
             this.interactHold = 0;
           }
           this.interactHold += dt;
-          this.hud.prompt(prompt, Math.min(1, this.interactHold / holdTime));
+          const prog = Math.min(1, this.interactHold / holdTime);
+          this.hud.prompt(prompt, prog);
+          this.hud.setRaidEventTouch?.({
+            visible: true,
+            mode: this._raidEventTouchMeta?.mode || 'hold',
+            label: this._raidEventTouchMeta?.label,
+            progress: prog,
+          });
           if (this.interactHold >= holdTime) {
             this.interactHold = -1;
             this.interactTarget = null;
@@ -934,7 +960,17 @@ export const RaidInteractables = {
         }
         this.interactHold = 0;
         this.interactTarget = null;
-      } else if (input.interactJust) action();
+      } else if (interactJust) action();
+    }
+    if (this._raidEventTouchMeta && action) {
+      this.hud.setRaidEventTouch?.({
+        visible: true,
+        mode: this._raidEventTouchMeta.mode,
+        label: this._raidEventTouchMeta.label,
+        progress: holdTime > 0 ? Math.min(1, (this.interactHold || 0) / holdTime) : 0,
+      });
+    } else {
+      this.hud.setRaidEventTouch?.({ visible: false });
     }
     this.hud.prompt(prompt, null);
   },

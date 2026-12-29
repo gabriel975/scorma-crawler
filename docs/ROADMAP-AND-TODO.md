@@ -12,7 +12,7 @@ Living roadmap for product phases. Status reflects `main` after **PR #71** (Phas
 | **4 — Crafting Blueprint System & Material Recipes** | **Done** | PR **#71** — 244 recipes (153 unlocked, 91 Blueprint-gated) + 17 Material recipes |
 | **5 — Map Rework** | **Up next** | Stronger visual style so rooms/maps read apart; parked **room-based map overhaul** waiting on hand-drawn room templates |
 | **6 — Enemies, Bosses & AI Rework** | Planned | Biome elites, smarter squad/flanking AI, telegraphed boss phases |
-| **7 — Endgame & Raid Modifiers** | **Partial** | Raid tiers + mutators shipped; **deep-dive chains** shipped (v3.6) |
+| **7 — Endgame & Raid Modifiers** | **Partial** | Raid tiers + mutators shipped; **deep-dive chains** shipped (v3.6); **random raid events** (supply drop + traveling merchant) on feature branch |
 | **Cosmetics & Style Tokens** | **Done** | Lobby cosmetics screen + quest currency (v3.6) |
 | **Audio, VFX & Combat Juice** | **Done** | Procedural music/ambience, directional SFX, combat juice (v3.6) |
 | **Post-launch — Story & Journal** | Planned | Field Journal expansion beyond current quests/lore |

@@ -646,6 +646,19 @@ export const JAMMED_DOOR = [
   '0v2u0k2mm2k0u2v0', '0v2u0k2222k0u2v0', '0v2u0kkkkkk0u2v0', '0v2u00000000u2v0',
   '0v2uuuuuuuuuu2v0', '0v222222222222v0', '0vvvvvvvvvvvvvv0', '0000000000000000',
 ];
+/** Random raid event — distinct from loot crates (olive supply pod). */
+export const RAID_SUPPLY_CRATE = [
+  '................', '....00000000....', '...0gggggggg0...', '..0gryyyyyrg0..', '..0gyywwyyrg0..',
+  '..0gyywwyyrg0..', '..0gyyyyyyrg0..', '..0gggggggg0..', '..0g000000g0..', '..0gggggggg0..',
+  '...0gggggggg0...', '....00000000....', '................', '................', '................', '................',
+];
+/** Traveling merchant — hooded trader silhouette. */
+export const RAID_MERCHANT = [
+  '................', '.....0mm0.....', '....0mmmm0....', '...0mmmmmm0...', '...0mpppp0....',
+  '...0mpppp0....', '...0mmmmmm0...', '..0bbbbbbb0...', '..0bbyyybb0...', '..0bbbbbbb0...',
+  '...0nnnnn0....', '...0n0.0n0....', '...0nnnnn0....', '....00000.....', '................', '................',
+];
+
 export const CONT_GLINT = [
   [
     '................', '................', '.......#........', '......n#n.......',

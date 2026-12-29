@@ -105,6 +105,7 @@ export const RaidLifecycle = {
     this.hud.prompt(null);
     this.wheel.hide();
     this.raidInv.hide();
+    this.closeRaidEventMerchant?.();
     this.pauseEl?.remove();
     this.paused = false;
     me.avatar.setVisual(me.x, me.y, me.aim, false, null, true);
@@ -236,6 +237,7 @@ export const RaidLifecycle = {
     this.hud.prompt(null);
     this.wheel.hide();
     this.raidInv.hide();
+    this.closeRaidEventMerchant?.();
     this.fx.particles(me.x, me.y, { count: 28, color: 0xffd35a, speed: 80, life: 720, gravity: -90, size: 2 });
     this.fx.ring(me.x, me.y, 48, 0xffd35a, 500, 0.55);
     this.tweens.add({ targets: [me.sprite, me.avatar.held], alpha: 0, duration: 800 });
@@ -431,6 +433,7 @@ export const RaidLifecycle = {
     this.teardownVisualEngine?.();
     this.crosshair?.destroy?.();
     this.crosshair = null;
+    this.cleanupRaidEvents?.();
     this.hud?.destroy();
     this.wheel?.hide();
     this.raidInv?.hide();

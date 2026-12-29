@@ -173,6 +173,7 @@ function resolveKitDef(id) {
 // Bag uses a fixed slot array (null = empty) so drag-reorder keeps empty gaps.
 export class Inventory {
   constructor(data = {}, bonus = {}) {
+    this._raidEventLock = 0;
     this.eq = {};
     for (const s of EQUIP_SLOTS) this.eq[s] = cloneItem(data[s]);
     this.bonus = bonus; // { slots, weight } from attributes
@@ -185,6 +186,27 @@ export class Inventory {
 
   kitDef() {
     return this.eq.kit ? resolveKitDef(this.eq.kit.id) : resolveKitDef('kit_basic');
+  }
+
+  isRaidEventLocked() {
+    return (this._raidEventLock || 0) > 0;
+  }
+
+  lockRaidEventTx() {
+    this._raidEventLock = (this._raidEventLock || 0) + 1;
+  }
+
+  unlockRaidEventTx() {
+    this._raidEventLock = Math.max(0, (this._raidEventLock || 0) - 1);
+  }
+
+  /** Replace bag/equip from serialize() output (raid-event atomic apply). */
+  replaceState(data) {
+    for (const s of EQUIP_SLOTS) this.eq[s] = cloneItem(data[s]);
+    this.bag = (data.bag || []).map((i) => cloneItem(i));
+    this.ensureBagSlots();
+    this.trimInactiveSlots();
+    this.normalizeWornArmor();
   }
 
   normalizeWornArmor() {
@@ -397,6 +419,7 @@ export class Inventory {
   }
 
   add(item) {
+    if (this.isRaidEventLocked()) return item?.qty ?? 0;
     this.ensureBagSlots();
     const d = itemDef(item);
     if (!d) return item.qty;
@@ -562,6 +585,7 @@ export class Inventory {
   }
 
   removeUid(uid, qty = Infinity) {
+    if (this.isRaidEventLocked()) return null;
     const f = this.find(uid);
     if (!f) return null;
     if (f.where === 'bag') {

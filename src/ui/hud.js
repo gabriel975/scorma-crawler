@@ -10,6 +10,7 @@ import { abilityHudSlots } from '../systems/abilities.js';
 import { placeMapLabels } from './mapLabels.js';
 import { mutatorById } from '../data/raidModifiers.js';
 import { deepDiveExtractionMul, deepChainRewardMul } from '../data/deepDive.js';
+import { playerJoinKey } from '../systems/raidEvents.js';
 import {
   entityDefNumber, formatDefDr, readArmorHud, readMateArmor, ARMOR_SLOTS,
 } from './armorUi.js';
@@ -64,7 +65,13 @@ export class Hud {
       },
     }, '');
     this.objEl = h('div.hud-obj', { style: { color: '#ddd', textShadow: '1px 1px 0 #000' } }, '');
-    this.hudMeta = h('div.hud-meta', this.modsEl, this.wingEl, this.objEl);
+    this.eventEl = h('div.hud-event', {
+      style: {
+        display: 'none', color: '#9fd0ff', fontSize: '11px', marginTop: '2px',
+        textShadow: '1px 1px 0 #000',
+      },
+    }, '');
+    this.hudMeta = h('div.hud-meta', this.modsEl, this.wingEl, this.objEl, this.eventEl);
     this.squad = h('div.squad');
     root.appendChild(h('div.hud-tl', this.mini, this.hudMeta, this.squad));
     this.deepTopEl = h('div.hud-deep-top', { style: { display: 'none' } }, '');
@@ -121,7 +128,8 @@ export class Hud {
     });
     this.bossWrap.append(this.bossHeader, h('div.bossbar', this.bossFill, notch65, notch30));
     this.biomeBannerEl = h('div.biome-banner', { style: { display: 'none' } }, '');
-    this.hudTop = h('div.hud-top', this.timerEl, this.deepTopEl, this.biomeBannerEl, this.bossWrap);
+    this.raidEventBannerEl = h('div.raid-event-banner', { style: { display: 'none' } });
+    this.hudTop = h('div.hud-top', this.timerEl, this.deepTopEl, this.biomeBannerEl, this.raidEventBannerEl, this.bossWrap);
     root.appendChild(this.hudTop);
 
     this.msgs = h('div.msgs');
@@ -129,7 +137,15 @@ export class Hud {
     this.logEl = h('div.log');
     root.appendChild(this.logEl);
     this.promptEl = h('div.prompt', { style: { display: 'none' } });
-    root.appendChild(this.promptEl);
+    this.eventTouchWrap = h('div.raid-event-touch-inline');
+    this.eventTouchFill = h('div.fill', { style: { height: '0%' } });
+    this.eventTouchLabel = h('span', '');
+    this.eventTouchBtn = h('button.raid-event-touch-btn', this.eventTouchFill, this.eventTouchLabel);
+    this.eventTouchWrap.appendChild(this.eventTouchBtn);
+    this.promptRow = h('div.prompt-row', { style: { display: 'none' } }, this.promptEl, this.eventTouchWrap);
+    ui().appendChild(this.promptRow);
+    this._eventTouch = { hold: false, tap: false, mode: 'tap', progress: 0 };
+    this._bindRaidEventTouch();
     this.hintEl = h('div.hint', `${bindLabel('up')}${bindLabel('left')}${bindLabel('down')}${bindLabel('right')} move · ${bindLabel('sprint')} sprint · ${bindLabel('dodge')} dodge · ${bindLabel('interact')} interact · hold ${bindLabel('quickUse')} wheel · ${bindLabel('inventory')} inventory · ${bindLabel('map')} map`);
     root.appendChild(this.hintEl);
     setTimeout(() => this.hintEl && (this.hintEl.style.display = 'none'), 12000);
@@ -150,6 +166,73 @@ export class Hud {
     window.removeEventListener('resize', this._raidLayoutBound);
     if (this._biomeBannerTimer) clearTimeout(this._biomeBannerTimer);
     this.root.remove();
+    this.promptRow?.remove();
+    if (this._raidEventBannerTimer) clearTimeout(this._raidEventBannerTimer);
+  }
+
+  showRaidEventAnnouncement(text) {
+    if (!text) return;
+    const el = this.raidEventBannerEl;
+    if (!el) {
+      this.message(text, 'big');
+      return;
+    }
+    if (this._raidEventBannerTimer) clearTimeout(this._raidEventBannerTimer);
+    el.textContent = text;
+    el.style.display = 'block';
+    el.classList.remove('fade');
+    void el.offsetWidth;
+    el.classList.add('fade');
+    this.scheduleRaidLayout();
+    this._raidEventBannerTimer = setTimeout(() => {
+      el.style.display = 'none';
+      el.classList.remove('fade');
+      this._raidEventBannerTimer = null;
+      this.scheduleRaidLayout();
+    }, 3200);
+  }
+
+  _bindRaidEventTouch() {
+    const btn = this.eventTouchBtn;
+    if (!btn) return;
+    const down = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._eventTouch.hold = true;
+      if (this._eventTouch.mode === 'tap') this._eventTouch.tap = true;
+    };
+    const up = () => { this._eventTouch.hold = false; };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('pointerleave', up);
+  }
+
+  setRaidEventTouch(opts) {
+    if (!this.eventTouchWrap) return;
+    const phone = isPhoneHudViewport();
+    const visible = phone && !!opts?.visible;
+    this.eventTouchWrap.classList.toggle('is-active', visible);
+    if (!visible) {
+      this._eventTouch.hold = false;
+      this._eventTouch.tap = false;
+      this._eventTouch.progress = 0;
+      this.eventTouchFill.style.height = '0%';
+      return;
+    }
+    this._eventTouch.mode = opts.mode === 'hold' ? 'hold' : 'tap';
+    this.eventTouchLabel.textContent = opts.label || (this._eventTouch.mode === 'hold' ? 'Claim' : 'Trade');
+    const p = opts.progress != null ? opts.progress : this._eventTouch.progress;
+    this.eventTouchFill.style.height = `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`;
+  }
+
+  consumeRaidEventTouch() {
+    const out = {
+      hold: !!this._eventTouch.hold,
+      just: !!this._eventTouch.tap,
+    };
+    this._eventTouch.tap = false;
+    return out;
   }
 
   scheduleRaidLayout() {
@@ -498,6 +581,29 @@ export class Hud {
       ctx.fillStyle = color;
       ctx.fillRect(tx * scale - r, ty * scale - r, r * 2, r * 2);
     };
+    if (raid.raidEvent && raid.raidEvent.phase === 'active' && raid.raidEvent.tx != null) {
+      const ev = raid.raidEvent;
+      const joinKey = playerJoinKey(raid.roster, raid.myId, raid.solo);
+      const dim = raid.isRaidEventDimmedForLocal?.(joinKey);
+      const col = ev.type === 'supply_drop' ? (dim ? 'rgba(255,211,90,0.35)' : '#ffd35a') : (dim ? 'rgba(127,208,255,0.35)' : '#7fd0ff');
+      const tx = ev.tx;
+      const ty = ev.ty;
+      ctx.fillStyle = col;
+      if (ev.type === 'supply_drop') {
+        const s = 3 * zoom;
+        ctx.beginPath();
+        ctx.moveTo(tx * scale, ty * scale - s);
+        ctx.lineTo(tx * scale + s, ty * scale);
+        ctx.lineTo(tx * scale, ty * scale + s);
+        ctx.lineTo(tx * scale - s, ty * scale);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(tx * scale, ty * scale, 3 * zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     for (const e of raid.extractPoints) {
       if (e.type === 'lift') continue;
       const col = e.type === 'waypoint' ? '#ffd35a' : e.type === 'hatch' ? '#7fd0ff' : '#8d899c';
@@ -562,7 +668,7 @@ export class Hud {
     }
     const c = h('canvas', { width: 480, height: 480 });
     const legend = h('div.raid-big-map-legend', {},
-      h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door'));
+      h('span', { style: { color: '#ffd35a' } }, '■ waypoint  '), h('span', { style: { color: '#7fd0ff' } }, '■ escape hatch  '), h('span', { style: { color: '#c87838' } }, '■ jammed door  '), h('span', { style: { color: '#ffd35a' } }, '■ vault door  '), h('span', { style: { color: '#ffd35a' } }, '◆ supply  '), h('span', { style: { color: '#7fd0ff' } }, '● merchant'));
     const el = h('div.raid-big-map', {}, c, legend);
     this.root.appendChild(el);
     this.bigMap = { el, ctx: c.getContext('2d'), canvas: c };
@@ -573,10 +679,14 @@ export class Hud {
   prompt(text, progress = null) {
     if (!text) {
       this.promptEl.style.display = 'none';
+      if (this.promptRow) this.promptRow.style.display = 'none';
+      this.setRaidEventTouch({ visible: false });
       return;
     }
+    if (this.promptRow) this.promptRow.style.display = '';
     this.promptEl.style.display = '';
     this.promptEl.innerHTML = text;
+    this.scheduleRaidLayout();
     if (progress != null) this.promptEl.appendChild(h('div.progress', h('div.fill', { style: { width: `${Math.round(progress * 100)}%` } })));
   }
 

@@ -137,6 +137,7 @@ export function buildWorldSnapshot(scene) {
     hazardState: scene.getHazardSnap?.() || null,
     deepDive: scene.deepDive?.active ? { ...scene.deepDive } : null,
     deepDiveCarry: scene.cfg?.deepDiveCarry ? { ...scene.cfg.deepDiveCarry } : null,
+    raidEvent: scene.serializeRaidEvent?.() || null,
   };
 }
 
@@ -308,4 +309,5 @@ export function applyWorldSnapshot(scene, snap) {
   if (snap.shortcuts) scene.applyShortcutSnapshot?.(snap.shortcuts);
   if (snap.biomeTraps) scene.applyTrapSnapshot?.(snap.biomeTraps);
   if (snap.hazardState) scene.applyHazardSnapshot?.(snap.hazardState);
+  if (snap.raidEvent !== undefined) scene.applyRaidEventSnap?.(snap.raidEvent);
 }

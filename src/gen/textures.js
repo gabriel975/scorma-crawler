@@ -415,6 +415,7 @@ export function bakeAllTextures(scene) {
     desk: S.DESK, chair: S.CHAIR, papers: S.PAPERS, files: S.FILES, bookshelf: S.BOOKSHELF, office_lamp: S.OFFICE_LAMP,
     office_light_red: S.OFFICE_LIGHT_RED, office_light_green: S.OFFICE_LIGHT_GREEN,
     thorn_zone: S.THORN_ZONE, lorepage: S.LOREPAGE, key_item: S.KEY_ITEM, credit_icon: S.CREDIT_ICON, pickup_bag: S.PICKUP_BAG, cracked_wall: S.CRACKED_WALL,
+    raid_supply_crate: S.RAID_SUPPLY_CRATE, raid_merchant: S.RAID_MERCHANT,
     cont_ammo: S.CONT_AMMO, cont_main_small: S.CONT_MAIN_SMALL, cont_main_big: S.CONT_MAIN_BIG,
     cont_breach: S.CONT_BREACH, cont_vault: S.CONT_VAULT, cont_weapon: S.CONT_WEAPON, jammed_door: S.JAMMED_DOOR,
     seed_pod: S.SEED_POD, power_switch_off: S.POWER_SWITCH_OFF, power_switch_on: S.POWER_SWITCH_ON,

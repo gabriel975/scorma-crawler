@@ -6,6 +6,12 @@ const PHONE_LOG_LINES = 3;
 const PHONE_LOG_LINE_PX = 13;
 
 export function isPhoneHudViewport() {
+  if (typeof window !== 'undefined') {
+    const w = window.innerWidth || 0;
+    const h = window.innerHeight || 0;
+    if (w > 0 && w <= 480) return true;
+    if (h > 0 && h <= 520 && w > h) return true;
+  }
   return typeof matchMedia !== 'undefined' && matchMedia(PHONE_LAYOUT_MQ).matches;
 }
 
@@ -139,6 +145,7 @@ function layoutPhoneRaidHud(hud, shell, { landscape, vw, vh }) {
   layoutPhoneSquad(squad, zones, landscape, shell, hud.root);
   tuckBossMsgs(shell, hud, zones.headerBottom, gap, landscape);
   tuckPhoneMsgs(shell, death, landscape);
+  layoutPhonePromptRow(shell, zones, vh, gap, landscape);
 
   const bannerLive = hud.biomeBannerEl && getComputedStyle(hud.biomeBannerEl).display !== 'none'
     && hud.biomeBannerEl.getBoundingClientRect().height > 8;
@@ -1129,4 +1136,19 @@ function layoutSpectateOnly(spectate, ctx) {
   const specH = Math.min(specMax, Math.max(64, measureScrollHeight(spectate, specMax)));
   spectate.style.maxHeight = `${specH}px`;
   spectate.style.overflowY = spectate.scrollHeight > specH + 2 ? 'auto' : 'visible';
+}
+
+/** Keep raid-event prompt + touch button above vitals / weapon row on phones. */
+function layoutPhonePromptRow(shell, zones, vh, gap, landscape) {
+  const row = shell.querySelector('.prompt-row');
+  if (!row || getComputedStyle(row).display === 'none') {
+    shell.style.removeProperty('--phone-prompt-bottom');
+    return;
+  }
+  const rowH = row.getBoundingClientRect().height || 52;
+  const aboveVitals = Math.max(0, vh - zones.vitalsTop + gap);
+  const lift = landscape
+    ? Math.max(aboveVitals + Math.ceil(rowH * 0.5), rowH + 12, 84)
+    : Math.max(aboveVitals + 8, rowH + 16);
+  shell.style.setProperty('--phone-prompt-bottom', `${Math.round(lift)}px`);
 }
