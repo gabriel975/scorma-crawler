@@ -49,6 +49,7 @@ import {
   keystoneContainerNoiseMul, keystoneCarefulBonus, keystoneScavengerEye,
 } from '../../systems/keystones.js';
 import { buildWorldSnapshot, applyWorldSnapshot } from '../../systems/worldSnap.js';
+import { handleRaidEventNetMessage } from './raidEventNetHandlers.js';
 import {
   PROP_SOLID, PROP_LIGHT, CONT_TEX, SEAL_GLYPHS, QUICK_CONT, FAMILY_TYPES,
 } from './constants.js';
@@ -265,10 +266,40 @@ export const RaidNetSync = {
       this.lastWorldSnap = m;
       this.lastWorldSnapAt = this.time_;
     });
+    on('raidEvent', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventClaim', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventTrade', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventResult', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventAck', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventTxStatus', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventLedgerReq', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
+    on('raidEventLedger', (m, from) => {
+      handleRaidEventNetMessage(this, m, from);
+    });
     on('becameHost', () => {
       this.isAuthority = true;
       if (this.lastWorldSnap) {
         try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn('snap apply', e); }
+      }
+      if (this.raidEvent) {
+        this.rebuildRaidEventPlayerUsedFromTrades?.();
+        this.resendUnappliedRaidEventResults?.();
+        this.beginRaidEventLedgerMerge?.();
+        this.net?.broadcast?.({ t: 'raidEventLedgerReq' });
       }
       toast(`You are now the host`);
     });
@@ -573,6 +604,14 @@ export const RaidNetSync = {
       if (this.me) this.me.id = this.myId;
       if (result.becameHost && this.lastWorldSnap) {
         try { applyWorldSnapshot(this, this.lastWorldSnap); } catch (e) { console.warn(e); }
+      }
+      if (this.isAuthority && this.raidEvent) {
+        this.rebuildRaidEventPlayerUsedFromTrades?.();
+        this.resendUnappliedRaidEventResults?.();
+        this.beginRaidEventLedgerMerge?.();
+        this.net?.broadcast?.({ t: 'raidEventLedgerReq' });
+      } else {
+        this.submitRaidEventLedgerReport?.();
       }
       // Re-bind net handlers after peer rebuild
       for (const off of this.netHandlers) try { off(); } catch (_) { /* ignore */ }

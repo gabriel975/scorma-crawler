@@ -52,6 +52,7 @@ import { RaidHazards } from './raid/RaidHazards.js';
 import { RaidTraps } from './raid/RaidTraps.js';
 import { RaidWallShape } from './raid/RaidWallShape.js';
 import { RaidDeepDive } from './raid/RaidDeepDive.js';
+import { RaidEvents } from './raid/RaidEvents.js';
 import { deepDepthStatMul, MAX_DEEP_MUTATORS, deepDiveExtractionMul } from '../data/deepDive.js';
 
 /**
@@ -227,6 +228,8 @@ export default class RaidScene extends Phaser.Scene {
     this.initBiomeHazards();
     this.initSpecialRooms();
     this.buildQuestSprites();
+    this.initRaidEvents();
+    if (this.isAuthority && this.raidEvent) this.broadcastRaidEvent();
 
     // Ensure visual-engine cleanup on scene shutdown / restart (lobby return, next raid).
     this.events.once('shutdown', () => {
@@ -478,6 +481,7 @@ export default class RaidScene extends Phaser.Scene {
       this.objectiveText = questHudText(this.quest) || '';
       this.hud.update(me, this);
       this.syncCrosshair(dt, null);
+      this.updateRaidEvents(dt);
       this.netTick();
       this.cleanupTemp();
       this.checkSpectateRaidEnd();
@@ -513,6 +517,7 @@ export default class RaidScene extends Phaser.Scene {
     this.updateWingHud(me);
     this.hud.update(me, this);
     this.syncCrosshair(dt, input);
+    this.updateRaidEvents(dt);
     this.netTick();
     if (this.hazardLevel && this.time_ - (this.lastMiasmaDraw || 0) > 0.3) {
       this.lastMiasmaDraw = this.time_;
@@ -641,8 +646,10 @@ export default class RaidScene extends Phaser.Scene {
       swapJust: false,
       interact: down('interact'),
       interactJust: just('interact'),
+      raidEventTouch: this.hud?.consumeRaidEventTouch?.(),
       uiBlock: gated.uiBlock,
     };
+    if (input.raidEventTouch?.hold || input.raidEventTouch?.just) input.uiBlock = true;
     for (let i = 0; i < 6; i++) {
       if (just(`quick${i + 1}`)) { input.quickSlotJust = i; break; }
     }
@@ -1408,4 +1415,5 @@ Object.assign(
   RaidSpectator,
   RaidLifecycle,
   RaidDeepDive,
+  RaidEvents,
 );
