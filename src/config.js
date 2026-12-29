@@ -29,7 +29,7 @@ export const DEBUG = new URLSearchParams(location.search).has('debug');
 export const EDITOR = new URLSearchParams(location.search).has('editor');
 
 export const SAVE_KEY = 'scorma.save.v1';
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Experimental PeerJS Open Rooms browser. Set false to fully disable without touching room codes. */
 export const OPEN_ROOMS_ENABLED = true;

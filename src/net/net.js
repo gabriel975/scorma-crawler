@@ -88,6 +88,8 @@ export class Net {
     this.roster = []; // [{ id, name, team, index, joinSeq, ready, host, level }]
     this.handlers = new Map();
     this.hostConn = null;
+    /** Host hideout layout snapshot for guests (no credits/stash). */
+    this.hostHideoutSnap = null;
     this.name = 'Crawler';
     this.level = 1;
     this.connected = false;
@@ -438,6 +440,15 @@ export class Net {
       }
       case 'kick':
         // Guests cannot kick; ignore.
+        break;
+      case 'hideoutPos':
+        this.broadcast({ ...msg, from }, from);
+        break;
+      case 'hideoutSnap':
+        if (from === this.myId) {
+          this.hostHideoutSnap = msg;
+          this.broadcast({ t: 'hideoutSnap', revision: msg.revision, upgrades: msg.upgrades, trophies: msg.trophies, decorPlaced: msg.decorPlaced, trophyWallUp: msg.trophyWallUp }, from);
+        }
         break;
       default:
         this.emit(msg.t, msg, from);

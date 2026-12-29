@@ -93,6 +93,7 @@ import {
 } from '../armorUi.js';
 
 import { TYPE_ORDER, TRADER_STOCK_VER, ARMOR_CLASS_FILTERS, NAV_TABS, playerPortrait, invalidatePlayerPortraits } from './constants.js';
+import { stopHideout } from '../hideout/hideoutBridge.js';
 
 /** @param {object} proto */
 export function applyCore(proto) {
@@ -271,6 +272,7 @@ export function applyCore(proto) {
       if (liveNet.isHost) {
         liveNet.broadcast({ t: 'biome', biome: this.biome });
         this.broadcastRaidOpts();
+        import('../hideout/hideoutBridge.js').then((m) => m.syncNetHideout(true)).catch(() => {});
       }
     }
     this.render();
@@ -429,6 +431,7 @@ export function applyCore(proto) {
     } else if (this.mapSelectOpen) {
       this.renderMapSelect(body);
     } else {
+      if (this.tab !== 'lobby') stopHideout();
       switch (this.tab) {
         case 'lobby': this.renderLobby(body); break;
         case 'loadout': this.renderLoadout(body); break;
@@ -444,6 +447,12 @@ export function applyCore(proto) {
     if (this.profileOpen) this.root.appendChild(this.renderProfilePopup());
     if (this.peerMenu) this.root.appendChild(this.renderPeerMenu());
     if (this.itemMenu) this.root.appendChild(this.renderItemContextMenu());
+    const onLobbyTab = this.tab === 'lobby';
+    document.getElementById('app')?.classList.toggle(
+      'hub-hideout-map-open',
+      onLobbyTab && !!this.mapSelectOpen && !this.preRaid,
+    );
+    document.getElementById('app')?.classList.toggle('hub-hideout-preraid-open', onLobbyTab && !!this.preRaid);
     // Restore after layout so scrollHeight is valid.
     requestAnimationFrame(() => {
       this.restoreScroll(savedScroll);

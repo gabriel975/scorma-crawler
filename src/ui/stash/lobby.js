@@ -95,6 +95,7 @@ import {
 } from '../armorUi.js';
 
 import { TYPE_ORDER, TRADER_STOCK_VER, ARMOR_CLASS_FILTERS, NAV_TABS, playerPortrait } from './constants.js';
+import { onLobbyRender, onHideoutSnap, onHideoutPos } from '../hideout/hideoutBridge.js';
 
 /** @param {object} proto */
 export function applyLobby(proto) {
@@ -105,10 +106,16 @@ export function applyLobby(proto) {
     const net = liveNet?.connected ? liveNet : null;
     const root = h('div.lobby-root');
 
-    // Centered player stage (full lobby viewport), corner panels overlay on top.
-    root.appendChild(this.renderLobbyStage(net));
+    // Walkable hideout renders in Phaser behind this layer (see hideoutBridge).
+    root.appendChild(h('div.lobby-hideout-viewport'));
 
+    const topStack = h('div.lobby-top-stack');
     const topActions = h('div.lobby-top-actions');
+    topActions.appendChild(btn('Hideout', () => {
+      sfx.play('ui');
+      this.hideoutPanelOpen = !this.hideoutPanelOpen;
+      this.render();
+    }, 'small ghost'));
     // Host/Join (and Join code + Open Rooms) only when not in a multiplayer room.
     // Active room controls stay visible via renderPartyRoomCode below.
     if (!net) {
@@ -154,18 +161,20 @@ export function applyLobby(proto) {
     }
     if (this.partyStatus) topActions.appendChild(h('div.muted.small', this.partyStatus));
     if (net) topActions.appendChild(this.renderPartyRoomCode(net));
-    root.appendChild(topActions);
-
-    root.appendChild(h('div.lobby-quests',
+    topStack.appendChild(h('div.lobby-quests',
       h('h3', 'Daily Quests'),
       this.renderDailyButtons(),
     ));
+    topStack.appendChild(topActions);
+    root.appendChild(topStack);
 
     const bottom = h('div.lobby-bottom', { cls: net ? '' : 'solo' });
     if (net) bottom.appendChild(this.renderLobbyChat(net));
     bottom.appendChild(this.renderLobbyActions(net));
     root.appendChild(bottom);
+    if (this.hideoutPanelOpen) root.appendChild(this.renderHideoutPanel());
     body.appendChild(root);
+    onLobbyRender(this);
   },
 
   renderLobbyStage(net) {
@@ -430,8 +439,7 @@ export function applyLobby(proto) {
   },
 
   renderMapSelect(body) {
-    body.classList.add('lobby-body');
-    body.style.gridTemplateColumns = '1fr 420px';
+    body.classList.add('map-select-body');
     const net = liveNet?.connected ? liveNet : null;
     const wrap = h('div.map-select.stash-main');
     const sideBar = h('div.stash-side.map-side');
@@ -920,6 +928,8 @@ export function applyLobby(proto) {
     }));
     this._netUnsubs.push(net.on('left', (m) => { toast(`${m.name || 'A crawler'} left`); }));
     this._netUnsubs.push(net.on('chat', () => { if (!this.partyStarted && this.tab === 'lobby' && !this.preRaid) this.render(); }));
+    this._netUnsubs.push(net.on('hideoutSnap', (m) => onHideoutSnap(m)));
+    this._netUnsubs.push(net.on('hideoutPos', (m, from) => onHideoutPos(from, m)));
     this._netUnsubs.push(net.on('kicked', (m) => {
       toast(m?.reason || 'Removed from the party by the host.');
       this.leaveParty();

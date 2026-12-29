@@ -261,7 +261,7 @@ for (const biomeId of ['foundry', 'conservatory', 'catacombs', 'observatory']) {
 // 8. Game-design invariants sanity check
 assert.strictEqual(xpForLevel(1), Math.round(85 * Math.pow(1, 1.18)), 'XP curve lvl 1');
 assert.strictEqual(xpForLevel(10), Math.round(85 * Math.pow(10, 1.18)), 'XP curve lvl 10');
-assert.strictEqual(RECIPES.length, 297, 'Total recipes must remain 297 after armor/gem recipes');
+assert.strictEqual(RECIPES.length, 301, 'Total recipes must remain 301 after armor/gem + hideout workbench recipes');
 assert.strictEqual(RECIPES.filter((r) => recipeRequiresBlueprint(r)).length, 115, 'BP-gated recipes must remain 115');
 assert.strictEqual(SAVE_VERSION, 6, 'Save version must be 6');
 const migrated = migrateSave({ version: 3, credits: 500, stash: [], xp: 100, level: 2 });

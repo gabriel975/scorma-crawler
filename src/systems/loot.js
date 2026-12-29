@@ -112,6 +112,7 @@ function gearFilter(d) {
   if (d.id === 'kit_basic' || d.id === 'melee_crowbar') return false;
   if (d.type === 'melee' || d.type === 'key' || d.type === 'drone' || d.type === 'blueprint') return false;
   if (d.dropOnly && d.tier !== 'special') return false;
+  if (d.hideoutOnly) return false;
   return true;
 }
 

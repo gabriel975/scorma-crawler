@@ -184,9 +184,9 @@ async function main() {
       };
     });
 
-    assert('297 recipes in-app', craftStats.total === 297, String(craftStats.total));
+    assert('301 recipes in-app', craftStats.total === 301, String(craftStats.total));
     assert('115 Blueprint-gated', craftStats.gated === 115, String(craftStats.gated));
-    assert('182 unlocked by default', craftStats.unlockedDefault === 182, String(craftStats.unlockedDefault));
+    assert('186 unlocked by default', craftStats.unlockedDefault === 186, String(craftStats.unlockedDefault));
     assert('17 Materials recipes', craftStats.mats === 17, String(craftStats.mats));
     assert('2 Legendary materials gated', craftStats.matsGated === 2
       && craftStats.matsGatedIds.includes('mat_titan')
@@ -203,15 +203,22 @@ async function main() {
     const matListCount = await page.locator('.stash-main .list-item').count();
     assert('Materials filter shows 15 unlocked recipes only', matListCount === 15, String(matListCount));
 
-    // Locked recipes are hidden entirely: no Locked/Unlocked filter, no locked cards.
+      // Blueprint-locked recipes stay hidden; workbench-gated hideout consumables show as locked at Lv 1.
     await page.locator('.filter-row .btn', { hasText: /^All$/ }).first().click();
     await page.waitForTimeout(200);
     const lockedCount = await page.locator('.stash-main .list-item.bp-locked').count();
-    assert('Workbench shows no locked recipe cards', lockedCount === 0, String(lockedCount));
+    assert('Workbench shows 4 workbench-gated locked recipe cards', lockedCount === 4, String(lockedCount));
+    const lockedLabels = await page.evaluate(() =>
+      [...document.querySelectorAll('.stash-main .list-item.bp-locked .n')]
+        .map((el) => el.textContent || ''),
+    );
+    for (const name of ['Field Dressing', 'Restorative Tonic', 'Emergency Kit', "Scout's Elixir"]) {
+      assert(`locked card includes ${name}`, lockedLabels.some((t) => t.includes(name)), JSON.stringify(lockedLabels));
+    }
     const lockedFilterBtn = await page.locator('.filter-row .btn', { hasText: /^(Locked|Unlocked)$/ }).count();
     assert('Locked/Unlocked filter removed', lockedFilterBtn === 0, String(lockedFilterBtn));
     const allCards = await page.locator('.stash-main .list-item').count();
-    assert('Workbench lists exactly the 182 unlocked recipes', allCards === 182, String(allCards));
+    assert('Workbench lists all 186 non-blueprint recipes at Lv 1', allCards === 186, String(allCards));
 
     // Unlocked filter + craft a material recipe
     await page.locator('.filter-row .btn', { hasText: /^Materials$/ }).first().click();
@@ -220,11 +227,11 @@ async function main() {
     await page.locator('.stash-main .list-item', { hasText: 'Blast Powder' }).click();
     await page.waitForTimeout(150);
     const canCraftPowder = await page.evaluate(() => {
-      const craft = [...document.querySelectorAll('button.btn')].find((b) => b.textContent.trim() === 'Craft');
+      const craft = [...document.querySelectorAll('button.btn')].find((b) => /^Craft ×\d+$/.test(b.textContent.trim()));
       return craft && !craft.disabled;
     });
     assert('Blast Powder craftable when mats present', canCraftPowder === true);
-    await page.locator('button.btn', { hasText: /^Craft$/ }).click();
+    await page.locator('button.btn', { hasText: /^Craft ×1$/ }).click();
     await page.waitForTimeout(300);
     const afterCraft = await page.evaluate((key) => {
       const d = JSON.parse(localStorage.getItem(key));

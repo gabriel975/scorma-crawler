@@ -335,6 +335,9 @@ export const RaidNetSync = {
         else this.telegraphCircle(m.x, m.y, m.r, m.t, true);
         break;
       }
+      case 'bossDefeat':
+        this.awardBossTrophy?.(m);
+        break;
       case 'bossPhase': {
         const b = (m.id && this.enemies.get(m.id)) || this.boss;
         if (b) b.bossPhase = m.phase;

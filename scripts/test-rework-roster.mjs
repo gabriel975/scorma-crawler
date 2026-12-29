@@ -3,7 +3,7 @@
  *
  * Asserts exact locked counts from the spec once items.js lands:
  *   16 guns, 18 magic, 66 gun attachments, 38 runes, 33 loadouts,
- *   12 shields, 14 consumables, Spike Trap, 6 ammo, 6 keys, 24 materials,
+ *   12 shields, 16 consumables (incl. 4 hideout workbench), Spike Trap, 6 ammo, 6 keys, 24 materials,
  *   2 drones + 6 modules + 8 chassis attachments + 9 module attachments,
  *   crowbar-only melee, removed tools gone.
  *
@@ -138,8 +138,11 @@ check('armor: 51 pieces + 18 gems; shields removed', () => {
   assert.ok(!ITEMS.c_cell_s && !ITEMS.c_cell_l, 'shield cells removed');
 });
 
-check('12 consumables + Spike Trap; removed tools gone', () => {
-  assert.equal(consumables.length, 12, `consumables=${consumables.length}`);
+check('16 consumables (4 workbench hideout) + Spike Trap; removed tools gone', () => {
+  assert.equal(consumables.length, 16, `consumables=${consumables.length}`);
+  for (const id of ['c_field_dressing', 'c_restorative_tonic', 'c_emergency_kit', 'c_scouts_elixir']) {
+    assert.ok(ITEMS[id]?.hideoutOnly, `missing workbench consumable ${id}`);
+  }
   assert.ok(ITEMS.tool_trap, 'Spike Trap');
   assert.equal(ITEMS.tool_trap.charges, 3);
   for (const id of ['tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope']) {

@@ -10,6 +10,7 @@ import { SHIELD_REFUND, SHIELD_BP_MAP, normalizeArmorInstance } from '../data/ar
 import { makeItem } from '../data/items.js';
 import { sanitizeCosmetics, DEFAULT_COSMETICS } from '../data/cosmetics.js';
 import { migrateCosmeticOwnership } from './cosmeticsShop.js';
+import { ensureHideout } from './hideout.js';
 
 export const SAVE_VERSION = 6;
 
@@ -118,6 +119,8 @@ function defaults() {
     questClaimed: [],
     dailyDay: -1,
     dailyContracts: [],
+    /** Upgradeable hideout — wing doors, workbench tier, trophies, decorations. */
+    hideout: null,
   };
 }
 
@@ -473,6 +476,8 @@ export function migrateSave(data) {
     data.freeKitHubResetV352 = true;
   }
 
+  ensureHideout(data);
+
   data.version = SAVE_VERSION;
   return data;
 }
@@ -593,8 +598,10 @@ class Save {
       this.data.version = SAVE_VERSION;
       this.data.freeKit = !!this.data.freeLoadout;
       localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
+      return true;
     } catch (e) {
       console.warn('Save failed', e);
+      return false;
     }
   }
 

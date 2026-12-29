@@ -8,8 +8,8 @@ import { ARMOR_PIECES, GEM_TYPES } from './armor.js';
 // Crafting recipes at the stash workbench. in: { itemId: qty }, out: { id, qty }.
 export const RECIPES = [];
 
-function r(id, name, inp, outId, outQty, cat) {
-  RECIPES.push({ id, name, in: inp, out: { id: outId, qty: outQty }, cat });
+function r(id, name, inp, outId, outQty, cat, extra = {}) {
+  RECIPES.push({ id, name, in: inp, out: { id: outId, qty: outQty }, cat, ...extra });
 }
 
 export { recipeRequiresBlueprint, recipeIsUnlocked };
@@ -36,6 +36,12 @@ r('r_smoke', 'Smoke Bomb', { mat_powder: 2, mat_cloth: 2 }, 'c_smoke', 1, 'Throw
 r('r_stun', 'Stun Charge', { mat_circuit: 2, mat_powder: 2 }, 'c_stun', 1, 'Throwables');
 r('r_incendiary', 'Incendiary Flask ×2', { mat_volatile_oil: 3, mat_powder: 2, mat_cloth: 1 }, 'c_incendiary', 2, 'Throwables');
 r('r_trap', 'Spike Trap', { mat_scrap: 3, mat_bone: 3 }, 'tool_trap', 1, 'Tools');
+
+// Hideout workbench exclusives (no blueprints; gated by workbench level).
+r('r_field_dressing', 'Field Dressing ×2', { mat_cloth: 4, mat_fiber: 2, mat_med: 1 }, 'c_field_dressing', 2, 'Supplies', { workbenchMin: 2 });
+r('r_restorative_tonic', 'Restorative Tonic', { mat_med: 2, mat_arcane_dust: 2, mat_crystal: 1 }, 'c_restorative_tonic', 1, 'Supplies', { workbenchMin: 2 });
+r('r_emergency_kit', 'Emergency Kit', { mat_med: 3, mat_kevlar: 2, mat_crystal: 1 }, 'c_emergency_kit', 1, 'Supplies', { workbenchMin: 3 });
+r('r_scouts_elixir', "Scout's Elixir", { mat_med: 2, mat_arcane_dust: 2, mat_void: 1 }, 'c_scouts_elixir', 1, 'Supplies', { workbenchMin: 3 });
 
 // ===================================================================== Loadouts
 const ARCH = ['shadow', 'heavy', 'arcane', 'scout', 'medic', 'gunner'];
