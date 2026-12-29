@@ -33,8 +33,8 @@ function check(name, fn) {
 
 console.log('\n=== Phase 4 Blueprints ===\n');
 
-check('297 recipes total', () => {
-  assert.equal(RECIPES.length, 297, `got ${RECIPES.length}`);
+check('301 recipes total', () => {
+  assert.equal(RECIPES.length, 301, `got ${RECIPES.length}`);
 });
 
 check('115 Blueprint-gated recipes', () => {
@@ -42,9 +42,15 @@ check('115 Blueprint-gated recipes', () => {
   assert.equal(BLUEPRINT_GATED_IDS.length, 115);
 });
 
-check('182 unlocked by default', () => {
+check('186 unlocked by default (incl. 4 workbench hideout, not blueprint-gated)', () => {
   const unlocked = RECIPES.filter((r) => !recipeRequiresBlueprint(r));
-  assert.equal(unlocked.length, 182, `got ${unlocked.length}`);
+  assert.equal(unlocked.length, 186, `got ${unlocked.length}`);
+  const hideoutSupplies = ['r_field_dressing', 'r_restorative_tonic', 'r_emergency_kit', 'r_scouts_elixir'];
+  for (const id of hideoutSupplies) {
+    const r = RECIPES.find((x) => x.id === id);
+    assert.ok(r && !recipeRequiresBlueprint(r), id);
+    assert.ok(r.workbenchMin >= 2, id);
+  }
 });
 
 check('Materials category: 17 recipes (15 unlocked, 2 Legendary gated)', () => {

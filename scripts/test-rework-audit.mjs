@@ -105,8 +105,11 @@ check('armor: 51 pieces + 18 gems; shields removed', () => {
   assert.equal(allItemsOfType('armor').length, 51);
   assert.equal(allItemsOfType('gem').length, 18);
 });
-check('12 consumables + Spike Trap; removed tools gone', () => {
-  assert.equal(consumables.length, 12, `consumables=${consumables.length}`);
+check('16 consumables (4 workbench hideout) + Spike Trap; removed tools gone', () => {
+  assert.equal(consumables.length, 16, `consumables=${consumables.length}`);
+  for (const id of ['c_field_dressing', 'c_restorative_tonic', 'c_emergency_kit', 'c_scouts_elixir']) {
+    assert.ok(ITEMS[id]?.hideoutOnly, `missing workbench consumable ${id}`);
+  }
   assert.ok(ITEMS.tool_trap, 'Spike Trap');
   for (const id of ['tool_lockpick', 'tool_lockpick_2', 'tool_torch', 'tool_torch_2', 'tool_rope']) {
     assert.ok(!ITEMS[id], `removed ${id} still present`);
