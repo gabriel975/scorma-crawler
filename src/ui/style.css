@@ -825,6 +825,12 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   .boss-header .boss-def,
   .boss-header .boss-core { white-space: nowrap; flex-shrink: 0; }
 }
+/* Short landscape laptops (see useHudTopBiomeBanner): biome + raid-event in hud-top, separated. */
+@media (min-width: 901px) and (max-height: 580px) and (min-height: 521px) {
+  .hud-top .biome-banner { display: block !important; }
+  .hud-top { gap: 6px; }
+  .hud-top .biome-banner + .raid-event-banner { margin-top: 10px; }
+}
 .hud-deep-top {
   display: none; font-size: 11px; color: #ffd35a; letter-spacing: 0.5px; line-height: 1.2;
   text-shadow: 1px 1px 0 #000; padding: 2px 8px; background: rgba(11, 10, 14, 0.88);

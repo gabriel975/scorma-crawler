@@ -16,6 +16,16 @@ import {
 } from './armorUi.js';
 import { isPhoneHudViewport, layoutRaidHud } from './raidHudLayout.js';
 
+/** Phone HUD, or short landscape laptops/tablets where center-stack banners must not cover location toasts. */
+export function useHudTopBiomeBanner() {
+  if (isPhoneHudViewport()) return true;
+  if (typeof window === 'undefined') return false;
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  // Short landscape laptops (e.g. 1024×576): stack biome + raid-event in hud-top, not toast msgs.
+  return w >= 901 && h > 520 && h <= 580;
+}
+
 export class Hud {
   constructor(scene) {
     this.scene = scene;
@@ -246,7 +256,7 @@ export class Hud {
 
   showBiomeBanner(name) {
     if (!name) return;
-    if (!isPhoneHudViewport()) {
+    if (!useHudTopBiomeBanner()) {
       this.message(name, 'big');
       return;
     }
