@@ -40,31 +40,31 @@ export const STORY_QUESTS = [
   // ---- CONSERVATORY (5) ----
   {
     id: 'conservatory_1', track: 'conservatory', order: 1, title: 'Cut Back the Blight',
-    desc: 'Defeat 5 enemies in the Overgrown Conservatory.',
+    desc: 'Defeat 5 enemies in the Blighted Conservatory.',
     metric: 'biomeKills', biome: 'conservatory', target: 5, requireExtract: false,
     rewards: { xp: 140, credits: 140, items: [{ id: 'c_bandage', qty: 2 }] },
   },
   {
     id: 'conservatory_2', track: 'conservatory', order: 2, title: 'Seed Vault Run',
-    desc: 'Open 3 containers in the Overgrown Conservatory.',
+    desc: 'Open 3 containers in the Blighted Conservatory.',
     metric: 'containersOpened', biome: 'conservatory', target: 3, requireExtract: false,
     rewards: { xp: 180, credits: 200, items: [{ id: 'c_flare', qty: 2 }] },
   },
   {
     id: 'conservatory_3', track: 'conservatory', order: 3, title: 'Purge the Nursery',
-    desc: 'Complete Feed the Heart in the Overgrown Conservatory.',
+    desc: 'Complete Feed the Heart in the Blighted Conservatory.',
     metric: 'biomeQuestCompleted', biome: 'conservatory', target: 1, requireExtract: false,
     rewards: { xp: 260, credits: 280, items: [{ id: 'ammo_light', qty: 48 }] },
   },
   {
     id: 'conservatory_4', track: 'conservatory', order: 4, title: 'Out Through the Glass',
-    desc: 'Successfully extract from the Overgrown Conservatory.',
+    desc: 'Successfully extract from the Blighted Conservatory.',
     metric: 'biomeExtracts', biome: 'conservatory', target: 1, requireExtract: true,
     rewards: { xp: 320, credits: 360, items: [{ id: 'c_medkit', qty: 1 }] },
   },
   {
     id: 'conservatory_5', track: 'conservatory', order: 5, title: 'Burn the Blight Heart',
-    desc: 'Defeat the Rootmother in the Overgrown Conservatory.',
+    desc: 'Defeat the Rootmother in the Blighted Conservatory.',
     metric: 'bossKill', biome: 'conservatory', bossType: 'rootmother', target: 1, requireExtract: false,
     rewards: { xp: 560, credits: 750, items: [{ id: 'mat_scrap', qty: 10 }] },
   },
