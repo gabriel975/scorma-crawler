@@ -17,8 +17,8 @@ import * as relayOnly from './scenarios/relay-only.mjs';
 const MODULES = [
   legacySmoke,
   merchantTrades2p,
-  supplyClaims,
   hostLeave,
+  supplyClaims,
   guestReconnect,
   deepDive2p,
   fullRaid4p,
@@ -99,7 +99,7 @@ async function main() {
     const anyFail = Object.values(flatScenarios).some((s) => s.status === 'fail');
     if (anyFail || allErrors.length) {
       console.error('coop-webrtc: FAIL');
-      process.exitCode = 1;
+      process.exit(1);
     } else {
       console.log('coop-webrtc: PASS');
     }

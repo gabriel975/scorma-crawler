@@ -45,7 +45,9 @@ export async function run(browser) {
     const code = await hostRoom(hostPage);
     await joinRoom(g1, code);
     await hostPage.getByRole('button', { name: 'Close' }).click();
-    await hostPage.getByRole('button', { name: /Transfer & Leave/i }).click();
+    const transferBtn = hostPage.getByRole('button', { name: /Transfer & Leave/i });
+    await transferBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await transferBtn.click();
     await g1.waitForFunction(() => window.__scorma?.net?.isHost, null, { timeout: 45000 });
     const newHost = await g1.evaluate(() => window.__scorma?.net?.isHost);
     if (!newHost) errors.push('handover: guest did not become host');

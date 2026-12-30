@@ -1,5 +1,5 @@
 import {
-  deployFoundryParty, assertWebRTC, holdInteract,
+  deployFoundryParty, assertWebRTC, holdInteract, flushRaidPositions,
 } from '../lib.mjs';
 
 export const id = 'four_player_full_raid';
@@ -21,6 +21,12 @@ export async function run(browser) {
 
     const hostPage = host;
     const downedId = await guest.evaluate(() => window.__scorma?.net?.myId);
+    await guest.evaluate(() => {
+      const raid = window.__scorma.game.scene.getScene('Raid');
+      for (let i = 0; i < 4; i++) raid.netTick?.();
+    });
+    await hostPage.waitForFunction((id) => !!window.__scorma?.game?.scene?.getScene?.('Raid')?.remote?.get(id)?.downed, downedId, { timeout: 12000 });
+    await flushRaidPositions(pages);
     await hostPage.evaluate((downedId) => {
       const raid = window.__scorma.game.scene.getScene('Raid');
       const g = raid.remote?.get(downedId)
@@ -31,7 +37,13 @@ export async function run(browser) {
       raid.me.y = g.y;
       raid.los = () => true;
     }, downedId);
-    await holdInteract(hostPage, 6);
+    await flushRaidPositions(pages);
+    await hostPage.waitForFunction((id) => {
+      const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+      const g = raid?.remote?.get(id);
+      return g?.downed && Math.hypot(raid.me.x - g.x, raid.me.y - g.y) < 28;
+    }, downedId, { timeout: 15000 });
+    await holdInteract(hostPage, 5.5);
     await guest.waitForFunction(
       () => !window.__scorma?.game?.scene?.getScene?.('Raid')?.me?.downed,
       null,
