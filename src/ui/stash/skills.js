@@ -97,7 +97,6 @@ export function applySkills(proto) {
   renderAttributes(body) {
     ensureSkillSave(this.d);
     body.classList.add('tree-body');
-    body.style.gridTemplateColumns = '1fr 340px';
     const main = h('div.tree-stage');
     const side = h('div.stash-side.tree-panel', { 'data-scroll': 'tree-side' });
     body.append(main, side);

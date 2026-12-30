@@ -185,7 +185,6 @@ export function applyQuests(proto) {
           : h('div.tiny.muted.mt', 'In progress'));
       }
     }
-    body.style.gridTemplateColumns = '1fr 340px';
     body.append(list, side);
   },
 
