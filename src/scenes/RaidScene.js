@@ -27,6 +27,7 @@ import { RaidNameOverlay } from '../ui/raidNameOverlay.js';
 import { Wheel } from '../ui/wheel.js';
 import { RaidInventory } from '../ui/raidInventory.js';
 import { RaidCrosshair } from '../ui/raidCrosshair.js';
+import { RaidTouchControls, shouldMountRaidTouchControls } from '../ui/raidTouchControls.js';
 import { TEAM_COLORS } from '../ui/lobby.js';
 import { h, btn, ui, modal, closeTopOverlay, hasOverlay, toast } from '../ui/dom.js';
 import { resolveCombatPointer, RAID_UI_OVERLAY_SELECTOR } from '../systems/raidCombatGate.js';
@@ -300,6 +301,11 @@ export default class RaidScene extends Phaser.Scene {
     this.crosshair = new RaidCrosshair();
     this.crosshair.mount();
     this.raidNameOverlay?.mount();
+    this.raidTouch = null;
+    if (shouldMountRaidTouchControls()) {
+      this.raidTouch = new RaidTouchControls(this);
+      this.raidTouch.mount();
+    }
   }
 
   buildInput() {
@@ -480,6 +486,7 @@ export default class RaidScene extends Phaser.Scene {
       this.drawBars();
       this.objectiveText = questHudText(this.quest) || '';
       this.hud.update(me, this);
+      this.raidTouch?.syncRaidState(this);
       this.syncCrosshair(dt, null);
       this.updateRaidEvents(dt);
       this.netTick();
@@ -516,6 +523,8 @@ export default class RaidScene extends Phaser.Scene {
     this.objectiveText = questHudText(this.quest) || '';
     this.updateWingHud(me);
     this.hud.update(me, this);
+    this.raidTouch?.syncRaidState(this);
+    this.raidTouch?.scheduleLayout();
     this.syncCrosshair(dt, input);
     this.updateRaidEvents(dt);
     this.netTick();
@@ -613,12 +622,14 @@ export default class RaidScene extends Phaser.Scene {
         }
       }
     } catch (_) { /* ignore */ }
+    const touchCombat = this.raidTouch?.consumeCombat(this.me);
+    const useTouch = !!touchCombat?.suppressPhaserPointer;
     const gated = resolveCombatPointer({
       uiBlocking,
       pointerOverUi,
       suppressUseClick: this.suppressUseClick,
-      leftDown: !!p.leftButtonDown(),
-      rightDown: !!p.rightButtonDown(),
+      leftDown: useTouch ? false : !!p.leftButtonDown(),
+      rightDown: useTouch ? false : !!p.rightButtonDown(),
     });
     this.suppressUseClick = gated.suppressUseClick;
     const left = gated.fire;
@@ -652,6 +663,29 @@ export default class RaidScene extends Phaser.Scene {
     if (input.raidEventTouch?.hold || input.raidEventTouch?.just) input.uiBlock = true;
     for (let i = 0; i < 6; i++) {
       if (just(`quick${i + 1}`)) { input.quickSlotJust = i; break; }
+    }
+    if (touchCombat) {
+      input.mx = touchCombat.mx;
+      input.my = touchCombat.my;
+      input.aimX = touchCombat.aimX;
+      input.aimY = touchCombat.aimY;
+      input.fire = touchCombat.fire;
+      input.fireJust = touchCombat.fireJust;
+      input.melee = touchCombat.melee;
+      input.meleeJust = touchCombat.meleeJust;
+      input.sprint = touchCombat.sprint || input.sprint;
+      input.dodgeJust = touchCombat.dodgeJust || input.dodgeJust;
+      input.reloadJust = touchCombat.reloadJust || input.reloadJust;
+      input.swapJust = touchCombat.swapJust || input.swapJust;
+      input.interact = touchCombat.interact || input.interact;
+      input.interactJust = touchCombat.interactJust || input.interactJust;
+      input.ability1 = touchCombat.ability1 || input.ability1;
+      input.ability2 = touchCombat.ability2 || input.ability2;
+      input.ability3 = touchCombat.ability3 || input.ability3;
+      if (touchCombat.quickSlotJust != null) input.quickSlotJust = touchCombat.quickSlotJust;
+      this._touchWheelHeld = touchCombat.wheelHeld;
+    } else {
+      this._touchWheelHeld = false;
     }
     if (DEBUG && this.autoPath) {
       // Debug autopilot: follow an A* path, used by automated playtests.
@@ -711,7 +745,7 @@ export default class RaidScene extends Phaser.Scene {
 
   wheelInput() {
     const k = this.keys;
-    const qDown = !!k.quickUse?.isDown;
+    const qDown = !!k.quickUse?.isDown || !!this._touchWheelHeld;
     if (qDown && !this.wheel.open && !this.me.dead && !this.me.downed) {
       // Active Quick Use slots only (empties included; bag/safe never appear). 7th is wheel-only.
       this.wheel.show(this.me.inv.consumables());

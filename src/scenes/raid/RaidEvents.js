@@ -21,7 +21,7 @@ import {
 } from '../../systems/raidEvents.js';
 import { openRaidEventMerchant } from '../../ui/raidEventMerchant.js';
 import { applyRaidEventTx } from '../../systems/raidEventInventory.js';
-import { isPhoneHudViewport } from '../../ui/raidHudLayout.js';
+import { pressInteract, holdInteract } from '../../ui/touch/touchPrompts.js';
 
 export const RaidEvents = {
   initRaidEvents() {
@@ -378,13 +378,9 @@ export const RaidEvents = {
     if (me.dead || me.downed || me.extracted) return null;
     if (!nearFn(ev.wx, ev.wy, 30)) return null;
     if (!this.los(me.x, me.y, ev.wx, ev.wy)) return null;
-    const phone = typeof window !== 'undefined' && isPhoneHudViewport();
-    const E = this.interactKey();
     if (ev.type === 'traveling_merchant') {
       return {
-        prompt: phone
-          ? 'Trade with the traveling merchant'
-          : `Press <b>${E}</b> to trade with the merchant`,
+        prompt: pressInteract('trade with the merchant'),
         action: () => this.openLocalRaidMerchant(),
         holdTime: 0,
         eventTouch: { mode: 'tap', label: 'Trade' },
@@ -395,9 +391,7 @@ export const RaidEvents = {
       return { prompt: '<b>Supply drop</b> · already claimed', action: null, holdTime: 0 };
     }
     return {
-      prompt: phone
-        ? 'Hold to claim your supply bundle'
-        : `Hold <b>${E}</b> to claim your supply bundle`,
+      prompt: holdInteract('claim your supply bundle'),
       action: () => this.requestSupplyClaim(),
       holdTime: SUPPLY_HOLD_SEC,
       eventTouch: { mode: 'hold', label: 'Claim' },
