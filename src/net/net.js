@@ -127,7 +127,7 @@ export class Net {
       this._hostLostEmitted = true;
       this.connected = false;
       this.emit('hostLost', {});
-    }, 500);
+    }, 900);
   }
 
   /** Detect abrupt peer death when DataConnection.close never fires (common on tab kill). */
@@ -906,7 +906,9 @@ export class Net {
     this.isHost = false;
     this.closed = false;
 
-    // Let hostHandOff flush to clients before freeing the PeerJS id.
+    // Let hostHandOff flush to clients before freeing the PeerJS id (repeat once for busy brokers).
+    await this._sleep(TRANSFER_HANDOFF_FLUSH_MS);
+    this.transferHost(targetId);
     await this._sleep(TRANSFER_HANDOFF_FLUSH_MS);
     this._destroyPeerSockets();
     await this._sleep(TRANSFER_PEER_FREE_MS);

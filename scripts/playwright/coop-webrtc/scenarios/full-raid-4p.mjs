@@ -20,18 +20,21 @@ export async function run(browser) {
     if (!downed) errors.push('4p-raid: guest not downed');
 
     const hostPage = host;
-    await hostPage.evaluate(() => {
+    const downedId = await guest.evaluate(() => window.__scorma?.net?.myId);
+    await hostPage.evaluate((downedId) => {
       const raid = window.__scorma.game.scene.getScene('Raid');
-      const g = [...raid.remote.values()][0];
+      const g = raid.remote?.get(downedId)
+        || [...(raid.remote?.values() || [])].find((rp) => rp.downed);
       if (!g) return;
       raid.me.sprite.setPosition(g.x, g.y);
       raid.me.x = g.x;
       raid.me.y = g.y;
       raid.los = () => true;
-    });
+    }, downedId);
     await holdInteract(hostPage, 6);
     await guest.waitForFunction(
       () => !window.__scorma?.game?.scene?.getScene?.('Raid')?.me?.downed,
+      null,
       { timeout: 12000 },
     ).catch(() => {});
 
