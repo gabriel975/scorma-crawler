@@ -658,11 +658,26 @@ export const RaidEvents = {
     if (bundle) sfx.play('chest');
     if (reward) sfx.play('coin');
     this._raidEventAppliedTx.add(txId);
+    const okAck = { t: 'raidEventAck', txId, ok: true };
+    if (this.isAuthority) {
+      this.handleRaidEventAck?.(okAck, this.myId);
+    } else {
+      const pending = this._raidEventPendingTx.get(txId);
+      const ev = this.raidEvent;
+      if (pending?.kind === 'merchant' && ev) {
+        const joinKey = playerJoinKey(this.roster, this.myId, this.solo);
+        const used = ev.playerUsed?.[joinKey] || {};
+        ev.playerUsed = ev.playerUsed || {};
+        ev.playerUsed[joinKey] = {
+          ...used,
+          trades: (used.trades || 0) + 1,
+          [`offer:${pending.offerId}`]: true,
+        };
+      }
+    }
     this._raidEventMerchant?.render?.();
     unlock();
-    const okAck = { t: 'raidEventAck', txId, ok: true };
     this.net?.send?.(okAck);
-    if (this.isAuthority) this.handleRaidEventAck?.(okAck, this.myId);
     this.raidInv?.render?.();
   },
 
