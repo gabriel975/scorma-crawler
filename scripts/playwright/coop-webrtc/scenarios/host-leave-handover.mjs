@@ -44,10 +44,14 @@ export async function run(browser) {
     await openLobby(g1, 'XferG1');
     const code = await hostRoom(hostPage);
     await joinRoom(g1, code);
-    await hostPage.getByRole('button', { name: 'Close' }).click();
-    const transferBtn = hostPage.getByRole('button', { name: /Transfer & Leave/i });
-    await transferBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await transferBtn.click();
+    await hostPage.evaluate(() => {
+      const stash = window.__scorma?.getStashScreen?.();
+      const net = window.__scorma?.net;
+      const next = (net?.roster || []).find((r) => !r.host);
+      if (!stash || !next) throw new Error('promote target missing');
+      stash.promotePeer(next);
+    });
+    await hostPage.getByRole('button', { name: /^Promote$/i }).click();
     await g1.waitForFunction(() => window.__scorma?.net?.isHost, null, { timeout: 45000 });
     const newHost = await g1.evaluate(() => window.__scorma?.net?.isHost);
     if (!newHost) errors.push('handover: guest did not become host');

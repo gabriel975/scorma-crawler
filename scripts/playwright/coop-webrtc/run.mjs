@@ -43,7 +43,6 @@ async function main() {
 
   const { chromium } = await import('playwright');
   const preview = await ensurePreview();
-  const browser = await chromium.launch({ headless: true, args: CHROME_ARGS });
   const flatScenarios = {};
   const allErrors = [];
 
@@ -53,6 +52,7 @@ async function main() {
     for (const mod of MODULES) {
       if (filter && mod.id !== filter) continue;
       console.log('[coop-webrtc]', mod.id);
+      const browser = await chromium.launch({ headless: true, args: CHROME_ARGS });
       try {
         const r = await mod.run(browser);
         if (r.scenarios) {
@@ -76,6 +76,8 @@ async function main() {
           errors: [String(e)],
         };
         allErrors.push(`${mod.id}: ${e?.message || e}`);
+      } finally {
+        await browser.close();
       }
     }
 
@@ -104,7 +106,6 @@ async function main() {
       console.log('coop-webrtc: PASS');
     }
   } finally {
-    await browser.close();
     if (preview) {
       try { process.kill(-preview.pid, 'SIGTERM'); } catch (_) { preview.kill('SIGTERM'); }
     }
