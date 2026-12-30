@@ -16,6 +16,16 @@ import {
 } from './armorUi.js';
 import { isPhoneHudViewport, layoutRaidHud } from './raidHudLayout.js';
 
+/** Phone HUD, or short landscape laptops/tablets where center-stack banners must not cover location toasts. */
+export function useHudTopBiomeBanner() {
+  if (isPhoneHudViewport()) return true;
+  if (typeof window === 'undefined') return false;
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  // Short landscape laptops (e.g. 1024×576): stack biome + raid-event in hud-top, not toast msgs.
+  return w >= 901 && h > 520 && h <= 580;
+}
+
 export class Hud {
   constructor(scene) {
     this.scene = scene;
@@ -181,8 +191,8 @@ export class Hud {
     el.textContent = text;
     el.style.display = 'block';
     el.classList.remove('fade');
-    void el.offsetWidth;
-    el.classList.add('fade');
+    el.style.opacity = '1';
+    el.style.visibility = 'visible';
     this.scheduleRaidLayout();
     this._raidEventBannerTimer = setTimeout(() => {
       el.style.display = 'none';
@@ -246,7 +256,7 @@ export class Hud {
 
   showBiomeBanner(name) {
     if (!name) return;
-    if (!isPhoneHudViewport()) {
+    if (!useHudTopBiomeBanner()) {
       this.message(name, 'big');
       return;
     }
@@ -255,11 +265,13 @@ export class Hud {
     this.biomeBannerEl.textContent = name;
     this.biomeBannerEl.style.display = 'block';
     this.biomeBannerEl.classList.remove('fade');
-    void this.biomeBannerEl.offsetWidth;
-    this.biomeBannerEl.classList.add('fade');
+    this.biomeBannerEl.style.opacity = '1';
+    this.biomeBannerEl.style.visibility = 'visible';
     this._biomeBannerTimer = setTimeout(() => {
       this.biomeBannerEl.style.display = 'none';
       this.biomeBannerEl.classList.remove('fade');
+      this.biomeBannerEl.style.opacity = '';
+      this.biomeBannerEl.style.visibility = '';
       this.biomeBannerEl.textContent = '';
       this.scheduleRaidLayout();
     }, 3200);

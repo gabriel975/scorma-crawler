@@ -79,8 +79,12 @@ if (DEBUG || EDITOR) {
     window.__scorma.getStashScreen = m.getStashScreen;
   });
   import('./net/net.js').then((m) => {
-    window.__scorma.net = m.net;
+    Object.defineProperty(window.__scorma, 'net', {
+      get() { return m.net; },
+      enumerable: true,
+    });
     window.__scorma.createNet = m.createNet;
+    window.__scorma.clearNet = m.clearNet;
   });
   import('./systems/worldSnap.js').then((m) => {
     window.__scorma.worldSnap = m;

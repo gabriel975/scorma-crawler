@@ -37,6 +37,8 @@ const PREFIX = 'scorma-crawler-v1-';
 const CLAIM_BASE_MS = 400;
 const CLAIM_STEP_MS = 350;
 const CLAIM_TIMEOUT_MS = 8000;
+/** WebRTC ICE can stay "open" while the remote tab is dead — fail faster than PeerJS `close`. */
+const HOST_LINK_ICE_DISCONNECT_MS = 3500;
 
 function makeCode() {
   let s = '';
@@ -99,11 +101,83 @@ export class Net {
     this._claimTimer = null;
     this._migrating = false;
     this._handingOff = false; // deliberate transfer in flight — never re-claim as old host
+    this._hostLostEmitted = false;
+    this._hostLostDebounce = null;
     this.chatLog = []; // [{ from, name, text, ts }] — survives while party is alive
   }
 
   _sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
+  }
+
+  _clearHostLostDebounce() {
+    if (this._hostLostDebounce) {
+      clearTimeout(this._hostLostDebounce);
+      this._hostLostDebounce = null;
+    }
+  }
+
+  _emitHostLost() {
+    if (this.closed || this._migrating || this._handingOff || this._hostLostEmitted) return;
+    // Brief grace so deliberate hostHandOff can start migration before lobby treats ICE death as a drop.
+    if (this._hostLostDebounce) return;
+    this._hostLostDebounce = setTimeout(() => {
+      this._hostLostDebounce = null;
+      if (this.closed || this._migrating || this._handingOff || this._hostLostEmitted || this.isHost) return;
+      this._hostLostEmitted = true;
+      this.connected = false;
+      this.emit('hostLost', {});
+    }, 900);
+  }
+
+  /** Detect abrupt peer death when DataConnection.close never fires (common on tab kill). */
+  _watchDataConn(conn, { peerId = null } = {}) {
+    const pc = conn?.peerConnection;
+    if (!pc || conn._scormaIceWatch) return;
+    conn._scormaIceWatch = true;
+    let discTimer = null;
+    const clearDisc = () => {
+      if (discTimer) {
+        clearTimeout(discTimer);
+        discTimer = null;
+      }
+    };
+    const onDead = () => {
+      if (this.closed || this._migrating || this._handingOff) return;
+      clearDisc();
+      if (this.isHost) {
+        const id = peerId || conn.peer;
+        if (id) this.onPeerLeft(id);
+      } else {
+        this._emitHostLost();
+      }
+    };
+    const onIce = () => {
+      const st = pc.iceConnectionState;
+      if (st === 'connected' || st === 'completed') {
+        clearDisc();
+        return;
+      }
+      if (st === 'failed' || st === 'closed') {
+        onDead();
+        return;
+      }
+      if (st === 'disconnected' && !discTimer) {
+        discTimer = setTimeout(() => {
+          discTimer = null;
+          const cur = pc.iceConnectionState;
+          if (cur === 'disconnected' || cur === 'failed' || cur === 'closed') onDead();
+        }, HOST_LINK_ICE_DISCONNECT_MS);
+      }
+    };
+    const onConn = () => {
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') onDead();
+    };
+    pc.addEventListener('iceconnectionstatechange', onIce);
+    pc.addEventListener('connectionstatechange', onConn);
+    onIce();
+    onConn();
   }
 
   /** Tear down PeerJS sockets without marking the party as permanently closed. */
@@ -296,6 +370,7 @@ export class Net {
         });
         this.broadcastRoster();
         this.emit('roster', this.roster);
+        this._hostLostEmitted = false;
         this.emit('becameHost', { code, roster: this.roster });
         resolve(code);
       });
@@ -305,11 +380,13 @@ export class Net {
   acceptConnection(conn) {
     conn.on('open', () => {
       this.conns.set(conn.peer, conn);
+      this._watchDataConn(conn, { peerId: conn.peer });
       conn.on('data', (msg) => this.onHostReceive(conn.peer, msg));
       conn.on('close', () => this.onPeerLeft(conn.peer));
       conn.on('error', () => this.onPeerLeft(conn.peer));
       // Mid-raid reconnect: if peer was already on roster (id may change on claim — guests reconnect with hello)
     });
+    if (conn.open) this._watchDataConn(conn, { peerId: conn.peer });
   }
 
   onHostReceive(from, msg) {
@@ -501,7 +578,9 @@ export class Net {
         this.myId = id;
         const conn = peer.connect(PREFIX + code, { reliable: true });
         this.hostConn = conn;
+        this._watchDataConn(conn);
         conn.on('open', () => {
+          this._watchDataConn(conn);
           conn.send({
             t: 'hello',
             name,
@@ -522,6 +601,7 @@ export class Net {
             settled = true;
             this.code = code;
             this.connected = true;
+            this._hostLostEmitted = false;
             this.roster = dedupeRosterByJoinSeq(msg.roster || []);
             this.locked = !!msg.locked;
             this.emit('roster', this.roster);
@@ -549,6 +629,7 @@ export class Net {
             return;
           }
           if (msg.t === 'hostHandOff') {
+            this._clearHostLostDebounce();
             this.emit('hostHandOff', msg);
             return;
           }
@@ -561,8 +642,7 @@ export class Net {
         });
         conn.on('close', () => {
           if (this.closed || this._migrating || this._handingOff) return;
-          this.connected = false;
-          this.emit('hostLost', {});
+          this._emitHostLost();
         });
         conn.on('error', (e) => fail(e));
       });
@@ -669,6 +749,7 @@ export class Net {
     if (this._migrating || this._handingOff) {
       return Promise.reject(new Error(this._handingOff ? 'Deliberate transfer in progress' : 'Already migrating'));
     }
+    this._clearHostLostDebounce();
     this._migrating = true;
     const mySeq = this.me()?.joinSeq ?? 99;
     const remaining = (roster || this.roster || []).map((r) => ({ ...r }));
@@ -689,11 +770,20 @@ export class Net {
 
         try {
           onProgress?.('claiming');
-          await this.claimHost(roomCode, name || this.name, rosterSeed, {
-            prevId, joinSeq, level: this.level,
+          const claimed = await runDeliberateTransferAttempts({
+            role: 'claim',
+            delays: transferRetryDelays({ windowMs: TRANSFER_RETRY_WINDOW_MS }),
+            sleepFn: (ms) => this._sleep(ms),
+            claimFn: async () => {
+              await this.claimHost(roomCode, name || this.name, rosterSeed, {
+                prevId, joinSeq, level: this.level,
+              });
+              return roomCode;
+            },
+            joinFn: async () => { throw new Error('unreachable'); },
           });
           this._migrating = false;
-          resolve({ becameHost: true, code: roomCode });
+          resolve({ becameHost: true, code: claimed.code || roomCode });
         } catch (err) {
           // Someone else likely claimed — reconnect as client with retries.
           try {
@@ -816,7 +906,9 @@ export class Net {
     this.isHost = false;
     this.closed = false;
 
-    // Let hostHandOff flush to clients before freeing the PeerJS id.
+    // Let hostHandOff flush to clients before freeing the PeerJS id (repeat once for busy brokers).
+    await this._sleep(TRANSFER_HANDOFF_FLUSH_MS);
+    this.transferHost(targetId);
     await this._sleep(TRANSFER_HANDOFF_FLUSH_MS);
     this._destroyPeerSockets();
     await this._sleep(TRANSFER_PEER_FREE_MS);
@@ -887,6 +979,7 @@ export class Net {
       throw new Error('Host must transfer via transferHostAndBecomeClient.');
     }
 
+    this._clearHostLostDebounce();
     this._migrating = true;
     this.closed = false;
     this.isHost = false;

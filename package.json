@@ -1,6 +1,6 @@
 {
   "name": "scorma-crawler",
-  "version": "3.8.1",
+  "version": "3.8.2",
   "description": "Scorma Crawler: a top-down pixel-art extraction crawler for the browser, built with Phaser 3.",
   "private": true,
   "type": "module",
@@ -55,7 +55,8 @@
     "test:pixel": "node scripts/test-pixel-textures.mjs",
     "test:hideout": "node scripts/test-hideout.mjs && node scripts/test-batch-crafting.mjs",
     "test:hideout-e2e": "node scripts/playwright/hideout-e2e.mjs",
-    "test:raid-events-e2e": "node scripts/playwright/raid-events-e2e.mjs"
+    "test:raid-events-e2e": "node scripts/playwright/raid-events-e2e.mjs",
+    "test:coop-webrtc-e2e": "npm run build && node scripts/playwright/coop-webrtc-e2e.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.4",
