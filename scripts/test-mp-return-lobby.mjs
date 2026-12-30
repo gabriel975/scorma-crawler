@@ -28,7 +28,10 @@ assert.ok(/export function showStash[\s\S]*detachStash\(\)/.test(stashSrc), 'sho
 
 console.log('test-mp-return-lobby: static ok');
 
-const base = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/';
+const baseRaw = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/';
+const baseUrl = new URL(baseRaw, 'http://127.0.0.1');
+baseUrl.searchParams.set('debug', '1');
+const base = baseUrl.href;
 let reachable = false;
 try {
   const res = await fetch(base, { signal: AbortSignal.timeout(1500) });
@@ -104,20 +107,18 @@ await guest.page.waitForSelector('.party-code-val', { timeout: 45000 });
 await host.page.waitForTimeout(600);
 
 async function backToParty(page) {
-  // Match endRaidToParty: close UI, show result while PeerJS room stays live, then Back to party.
-  await page.evaluate(async () => {
-    const urls = performance.getEntriesByType('resource').map((r) => r.name);
-    const resultUrl = urls.find((u) => u.includes('/src/ui/result.js'));
-    const domUrl = urls.find((u) => u.includes('/src/ui/dom.js'));
-    const { closeAllUi } = await import(domUrl);
-    const { showResult } = await import(resultUrl);
-    closeAllUi();
-    showResult({
+  // Match endRaidToParty → showResult (multiplayer) — use debug app hook (works in dev + production bundles).
+  await page.evaluate(() => {
+    const app = window.__scorma?.app;
+    if (!app?.endRaidToParty) {
+      throw new Error('__scorma.app.endRaidToParty missing — page must load with ?debug=1');
+    }
+    app.endRaidToParty({
       outcome: 'extracted',
       biome: { name: 'Collapsing Mines', id: 'mines' },
       kills: 0, credits: 10, xp: 5, levelsGained: 0,
       keptItems: [], lostItems: [], time: 12,
-      extractType: 'debug', cause: null, loreFound: 0, multiplayer: true,
+      extractType: 'debug', cause: null, loreFound: 0,
     });
   });
   await page.waitForTimeout(200);

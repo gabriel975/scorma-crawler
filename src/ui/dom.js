@@ -668,7 +668,7 @@ export function closeTopOverlay() {
 
 export function modal(title, bodyNodes, buttons) {
   const root = h('div.screen.transparent', { style: { zIndex: 40 } });
-  const panel = h('div.panel', { style: { width: '440px' } }, h('h2', title), ...bodyNodes);
+  const panel = h('div.panel.modal-panel', h('h2', title), ...bodyNodes);
   const actions = h('div.actions');
   const dismiss = (fn) => {
     const idx = overlayStack.findIndex((e) => e.el === root);
