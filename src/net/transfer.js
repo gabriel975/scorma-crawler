@@ -5,7 +5,7 @@
  * everyone else (including the old host) rejoins as a client.
  */
 
-export const TRANSFER_RETRY_WINDOW_MS = 10000;
+export const TRANSFER_RETRY_WINDOW_MS = 20000;
 export const TRANSFER_RETRY_BASE_MS = 350;
 export const TRANSFER_RETRY_MAX_MS = 1200;
 export const TRANSFER_HANDOFF_FLUSH_MS = 150;

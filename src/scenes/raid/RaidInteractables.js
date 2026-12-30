@@ -938,9 +938,14 @@ export const RaidInteractables = {
     if (action) {
       if (holdTime > 0) {
         if (holdUsesInteract && interactDown) {
+          const keepSupplyHold = this.raidEvent?.type === 'supply_drop' && (this.interactHold || 0) > 0;
           if (this.interactTarget !== prompt) {
-            this.interactTarget = prompt;
-            this.interactHold = 0;
+            if (keepSupplyHold && prompt?.includes('supply')) {
+              this.interactTarget = prompt;
+            } else {
+              this.interactTarget = prompt;
+              this.interactHold = 0;
+            }
           }
           this.interactHold += dt;
           const prog = Math.min(1, this.interactHold / holdTime);

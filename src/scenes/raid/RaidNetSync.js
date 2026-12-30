@@ -28,6 +28,7 @@ import { RULES, takeContainerLootXp } from '../../data/rules.js';
 import { createQuestState, questHudText, applyQuestEvent, serializeQuest, applyQuestSnapshot } from '../../systems/quests.js';
 import { getGenOverrides, getPresetRoomList } from '../../editor/store.js';
 import { Player } from '../../entities/Player.js';
+import { peerIdForCode } from '../../net/net.js';
 import { RemotePlayer } from '../../entities/RemotePlayer.js';
 import { Enemy } from '../../entities/Enemy.js';
 import { Projectile } from '../../entities/Projectile.js';
@@ -586,7 +587,12 @@ export const RaidNetSync = {
     if (this.net._handingOff || (this.net.isHost && deliberate)) return;
     this._migratingHost = true;
     const code = handOff?.code || this.net.code;
-    const roster = handOff?.roster || this.net.roster;
+    let roster = (handOff?.roster || this.net.roster || []).map((r) => ({ ...r }));
+    // Unexpected host drop: room-code peer is gone — drop it so joinSeq rank is among survivors.
+    if (!deliberate) {
+      const roomPeer = peerIdForCode(code);
+      roster = roster.filter((r) => r.id !== roomPeer);
+    }
     const name = save.data.name;
     const level = save.data.level;
     this.hud?.message?.('Host migrating…', '');

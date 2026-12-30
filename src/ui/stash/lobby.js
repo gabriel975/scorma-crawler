@@ -865,6 +865,7 @@ export function applyLobby(proto) {
       if (net.isHost) {
         this.syncOpenRoomListing();
         this.broadcastRaidOpts();
+        import('../hideout/hideoutBridge.js').then((m) => m.syncNetHideout(true)).catch(() => {});
       }
       if (!this.partyStarted) this.render();
     }));
@@ -1041,7 +1042,11 @@ export function applyLobby(proto) {
     this.syncOpenRoomListing();
     net.resetReadyFlags?.();
     const training = this.biome === 'training';
-    const seed = randomSeed();
+    let seed = randomSeed();
+    if (DEBUG) {
+      const forced = parseInt(new URLSearchParams(location.search).get('seed') || '', 10);
+      if (Number.isFinite(forced) && forced > 0) seed = forced;
+    }
     const setup = normalizeRaidSetup({
       tier: this.raidTier,
       mutators: this.raidMutators,
