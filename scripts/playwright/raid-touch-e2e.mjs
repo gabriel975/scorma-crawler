@@ -45,7 +45,7 @@ const SAVE = {
   stash: [],
   loadout: {
     weapon1: { uid: 'w1', id: 'gun_scrap_smg', qty: 1, mods: [null, null, null, null], mag: 16 },
-    weapon2: null,
+    weapon2: { uid: 'w2', id: 'gun_scrap_smg', qty: 1, mods: [null, null, null, null], mag: 12 },
     weapon3: null,
     kit: { uid: 'k1', id: 'kit_basic', qty: 1 },
     shield: null,
@@ -204,6 +204,83 @@ async function startTrainingRaid(page) {
   await page.waitForTimeout(600);
 }
 
+const CORE_ROLES = ['move', 'aim', 'fire', 'use', 'dodge', 'reload', 'run', 'wheel', 'inv', 'map', 'pause'];
+
+async function assertCoreVisible(page, label, errors) {
+  for (const role of CORE_ROLES) {
+    const loc = page.locator(`[data-touch-role="${role}"]`).first();
+  const vis = await loc.isVisible().catch(() => false);
+    if (!vis) errors.push(`${label}: core control not visible: ${role}`);
+  }
+}
+
+async function waitHudHotbar(page) {
+  await page.waitForFunction(() => document.querySelectorAll('.hud .quick-slot').length > 0, { timeout: 8000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function hudSlotBox(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el || getComputedStyle(el).display === 'none') return null;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  }, selector);
+}
+
+async function testHudQuickSlot(page, runLabel, errors) {
+  await waitHudHotbar(page);
+  const box = await hudSlotBox(page, '.hud .quick-slot');
+  if (!box) {
+    errors.push(`${runLabel}: HUD quick-use slot missing`);
+    return;
+  }
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const br = page.locator('.hud .hud-br');
+  await br.dispatchEvent('pointerdown', {
+    bubbles: true, pointerType: 'touch', pointerId: 20, clientX: cx, clientY: cy, buttons: 1,
+  });
+  await br.dispatchEvent('pointerup', {
+    bubbles: true, pointerType: 'touch', pointerId: 20, clientX: cx, clientY: cy, buttons: 0,
+  });
+  await page.waitForTimeout(250);
+  const held = await page.evaluate(() => {
+    const me = window.__scorma?.game?.scene?.getScene?.('Raid')?.me;
+    return me?.heldQuickUid || null;
+  });
+  console.log(`${runLabel} HUD quick held`, held);
+  if (!held) errors.push(`${runLabel}: HUD quick-use tap did not ready item`);
+}
+
+async function testHudWeaponSlot(page, runLabel, errors) {
+  await waitHudHotbar(page);
+  const box = await hudSlotBox(page, '.hud .weapon-box[data-touch-select="weapon2"]');
+  if (!box) {
+    errors.push(`${runLabel}: HUD weapon2 slot missing`);
+    return;
+  }
+  const before = await page.evaluate(() => window.__scorma?.game?.scene?.getScene?.('Raid')?.me?.activeSlot);
+  if (before === 'weapon2') {
+    await page.evaluate(() => { window.__scorma.game.scene.getScene('Raid').me.activeSlot = 'weapon1'; });
+    await page.waitForTimeout(150);
+  }
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const br = page.locator('.hud .hud-br');
+  await br.dispatchEvent('pointerdown', {
+    bubbles: true, pointerType: 'touch', pointerId: 21, clientX: cx, clientY: cy, buttons: 1,
+  });
+  await br.dispatchEvent('pointerup', {
+    bubbles: true, pointerType: 'touch', pointerId: 21, clientX: cx, clientY: cy, buttons: 0,
+  });
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => window.__scorma?.game?.scene?.getScene?.('Raid')?.me?.activeSlot);
+  console.log(`${runLabel} HUD weapon tap`, before, '→', after);
+  if (before === after) errors.push(`${runLabel}: HUD weapon slot tap did not change active weapon`);
+}
+
 async function assertGeometry(page, label, errors) {
   await page.waitForFunction(() => typeof window.__scormaTouchLayoutAudit === 'function', { timeout: 8000 });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -343,16 +420,8 @@ async function main() {
     await page.waitForTimeout(700);
     await startTrainingRaid(page);
     await assertGeometry(page, label, errors);
+    await assertCoreVisible(page, label, errors);
     shots.push(await shot(page, `${label}-controls`));
-
-    const visible = await page.evaluate(() => {
-      const root = document.querySelector('.raid-touch-controls');
-      if (!root || root.classList.contains('is-hidden')) return false;
-      const joy = root.querySelectorAll('.raid-touch-joystick').length;
-      const btns = root.querySelectorAll('.raid-touch-btn').length;
-      return joy >= 2 && btns >= 10;
-    });
-    if (!visible) errors.push(`${label}: touch chrome incomplete`);
 
     const dual = await dualStickSample(page);
     console.log(`${label} dualStick`, dual);
@@ -362,6 +431,9 @@ async function main() {
     shots.push(await shot(page, `${label}-firing`));
     await testContainerHold(page, label, errors);
     shots.push(await shot(page, `${label}-container`));
+
+    await testHudQuickSlot(page, label, errors);
+    await testHudWeaponSlot(page, label, errors);
 
     const invBtn = page.locator('.raid-touch-btn:text-is("Inv")').first();
     if (await invBtn.isVisible()) {
@@ -381,12 +453,11 @@ async function main() {
     if (!mapOpen) errors.push(`${label}: map did not open`);
     await touchTap(page, '.raid-touch-btn:text-is("Map")');
 
-    for (const label of ['Rld', 'Swap', 'Dodge', 'Q1']) {
-      const loc = page.locator(`.raid-touch-btn:text-is("${label}")`).first();
-      if (await loc.isVisible()) await touchTap(page, `.raid-touch-btn:text-is("${label}")`);
+    for (const role of ['reload', 'dodge', 'run', 'wheel']) {
+      await touchTap(page, `[data-touch-role="${role}"]`);
     }
 
-    await touchTap(page, '.raid-touch-btn:text-is("|||")');
+    await touchTap(page, '[data-touch-role="pause"]');
     await page.waitForTimeout(250);
     const paused = await page.evaluate(() => !!document.querySelector('.pause'));
     if (!paused) errors.push(`${label}: pause menu missing`);

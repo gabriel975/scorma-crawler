@@ -15,6 +15,7 @@ import {
   entityDefNumber, formatDefDr, readArmorHud, readMateArmor, ARMOR_SLOTS,
 } from './armorUi.js';
 import { isPhoneHudViewport, layoutRaidHud } from './raidHudLayout.js';
+import { WEAPON_SLOTS } from '../systems/inventory.js';
 
 export class Hud {
   constructor(scene) {
@@ -332,6 +333,10 @@ export class Hud {
 
     const slots = p.weaponSlots();
     const active = p.activeSlot;
+    const weaponOrder = p.activeSlot === 'crowbar'
+      ? ['crowbar', ...WEAPON_SLOTS]
+      : [...WEAPON_SLOTS];
+    const inactiveWeaponOrder = weaponOrder.filter((s) => s !== p.activeSlot);
     const heldUid = p.heldQuickUid || null;
     const holdingCrowbar = active === 'crowbar' && !heldUid;
     const holdingWeapon = !holdingCrowbar && !heldUid;
@@ -339,11 +344,17 @@ export class Hud {
       this.fillWeaponSlot(this.weaponBox, p.inv.eq.weapon1 || null, { active: false, bind: bindLabel('weapon1') });
       this.fillWeaponSlot(this.slot2, p.inv.eq.weapon2 || null, { bind: bindLabel('weapon2') });
       this.fillWeaponSlot(this.slot3, p.inv.eq.weapon3 || null, { bind: bindLabel('weapon3') });
+      this.weaponBox.dataset.touchSelect = 'weapon1';
+      this.slot2.dataset.touchSelect = inactiveWeaponOrder[0] || 'weapon2';
+      this.slot3.dataset.touchSelect = inactiveWeaponOrder[1] || 'weapon3';
     } else {
       this.fillWeaponSlot(this.weaponBox, slots.active, { active: holdingWeapon, bind: bindLabel(active) });
       this.fillWeaponSlot(this.slot2, slots.second, { bind: bindLabel(slots.secondBind) });
       this.fillWeaponSlot(this.slot3, slots.third, { bind: bindLabel(slots.thirdBind) });
     }
+    this.weaponBox.dataset.touchSelect = holdingCrowbar ? 'weapon1' : active;
+    this.slot2.dataset.touchSelect = inactiveWeaponOrder[0] || '';
+    this.slot3.dataset.touchSelect = inactiveWeaponOrder[1] || '';
 
     // Crowbar: V to wield, F to bash — always available
     clear(this.meleeIcon);
@@ -360,6 +371,7 @@ export class Hud {
     for (let i = 0; i < qSlots.length; i++) {
       const it = p.inv.eq[qSlots[i]];
       const box = h('div.quick-slot', { cls: it && it.uid === heldUid ? 'held' : '' });
+      box.dataset.touchQuick = String(i);
       if (it) {
         const d = ITEMS[it.id];
         box.appendChild(h('img', { src: iconUrl(d.icon, 2), alt: itemName(it) }));
@@ -373,8 +385,10 @@ export class Hud {
 
     clear(this.abilityRow);
     const abSlots = abilityHudSlots(p);
-    for (const slot of abSlots) {
+    for (let ai = 0; ai < abSlots.length; ai++) {
+      const slot = abSlots[ai];
       const box = h('div.ability-slot' + (slot.noMana ? '.nomana' : '') + (!slot.id ? '.empty' : ''));
+      box.dataset.touchAbility = String(ai);
       const label = slot.def ? (slot.def.short || slot.def.name) : '—';
       box.appendChild(h('div.ab-name', label));
       if (slot.cd > 0) {

@@ -2,6 +2,7 @@
 import { isTouchPrimaryDevice } from './touch/touchDevice.js';
 import { bindVirtualJoystick } from './touch/virtualJoystick.js';
 import { setRaidTouchActive } from './touch/raidTouchState.js';
+import { mountRaidTouchHud } from './touch/raidTouchHud.js';
 import { auditRaidTouchLayout, layoutRaidTouchControls } from './raidTouchLayout.js';
 
 /**
@@ -12,33 +13,28 @@ import { auditRaidTouchLayout, layoutRaidTouchControls } from './raidTouchLayout
  * @property {number} aimY
  * @property {boolean} fire
  * @property {boolean} fireJust
- * @property {boolean} melee
- * @property {boolean} meleeJust
  * @property {boolean} sprint
  * @property {boolean} dodgeJust
  * @property {boolean} reloadJust
- * @property {boolean} swapJust
  * @property {boolean} interact
  * @property {boolean} interactJust
- * @property {boolean} ability1
- * @property {boolean} ability2
- * @property {boolean} ability3
- * @property {number | null} quickSlotJust
  * @property {boolean} wheelHeld
  * @property {boolean} suppressPhaserPointer
  */
 
-function btn(label, cls = '') {
+function btn(label, cls = '', role = '') {
   const el = document.createElement('button');
   el.type = 'button';
   el.className = `raid-touch-btn ${cls}`.trim();
   el.textContent = label;
+  if (role) el.dataset.touchRole = role;
   return el;
 }
 
-function joy() {
+function joy(role) {
   const el = document.createElement('div');
   el.className = 'raid-touch-joystick';
+  el.dataset.touchRole = role;
   el.innerHTML = '<div class="touch-joystick-knob"></div>';
   return el;
 }
@@ -58,8 +54,6 @@ export class RaidTouchControls {
     this.aim = { x: 0, y: 0 };
     this._fire = false;
     this._prevFire = false;
-    this._melee = false;
-    this._prevMelee = false;
     this._sprint = false;
     this._interact = false;
     this._interactJust = false;
@@ -67,6 +61,7 @@ export class RaidTouchControls {
     this._wheel = false;
     this._just = /** @type {Record<string, boolean>} */ ({});
     this._joyBindings = [];
+    this._unmountHud = null;
     this._resize = () => this.scheduleLayout();
     this._canvasTouchBlock = (e) => {
       if (this.playing) e.preventDefault();
@@ -80,25 +75,17 @@ export class RaidTouchControls {
     this.root = root;
     this.els = {
       root,
-      moveJoy: joy(),
-      aimJoy: joy(),
-      fire: btn('Fire', 'is-fire'),
-      melee: btn('Bash', ''),
-      interact: btn('Use', 'is-interact'),
-      dodge: btn('Dodge', ''),
-      sprint: btn('Run', ''),
-      reload: btn('Rld', ''),
-      swap: btn('Swap', ''),
-      wheel: btn('Wheel', ''),
-      inv: btn('Inv', ''),
-      map: btn('Map', ''),
-      pause: btn('|||', ''),
-      quick1: btn('Q1', ''),
-      quick2: btn('Q2', ''),
-      quick3: btn('Q3', ''),
-      ab1: btn('Z', ''),
-      ab2: btn('X', ''),
-      ab3: btn('C', ''),
+      moveJoy: joy('move'),
+      aimJoy: joy('aim'),
+      fire: btn('Fire', 'is-fire', 'fire'),
+      interact: btn('Use', 'is-interact', 'use'),
+      dodge: btn('Dodge', '', 'dodge'),
+      sprint: btn('Run', '', 'run'),
+      reload: btn('Rld', '', 'reload'),
+      wheel: btn('Wheel', '', 'wheel'),
+      inv: btn('Inv', '', 'inv'),
+      map: btn('Map', '', 'map'),
+      pause: btn('|||', '', 'pause'),
     };
     const fill = document.createElement('div');
     fill.className = 'fill-bar';
@@ -114,19 +101,11 @@ export class RaidTouchControls {
     this._joyBindings.push(bindVirtualJoystick(this.els.aimJoy, (v) => { this.aim = v; }));
 
     this._bindHold(this.els.fire, 'fire');
-    this._bindHold(this.els.melee, 'melee');
     this._bindHold(this.els.sprint, 'sprint');
     this._bindHold(this.els.wheel, 'wheel');
 
     this._bindTap(this.els.dodge, 'dodge');
     this._bindTap(this.els.reload, 'reload');
-    this._bindTap(this.els.swap, 'swap');
-    this._bindTap(this.els.quick1, 'quick1');
-    this._bindTap(this.els.quick2, 'quick2');
-    this._bindTap(this.els.quick3, 'quick3');
-    this._bindTap(this.els.ab1, 'ab1');
-    this._bindTap(this.els.ab2, 'ab2');
-    this._bindTap(this.els.ab3, 'ab3');
 
     this._bindInteract(this.els.interact);
 
@@ -136,6 +115,7 @@ export class RaidTouchControls {
 
     root.classList.add('is-playing');
     document.body.classList.add('raid-touch-playing');
+    this._unmountHud = mountRaidTouchHud(this.scene);
     const canvas = this.scene.game?.canvas;
     canvas?.addEventListener('touchstart', this._canvasTouchBlock, { passive: false });
     canvas?.addEventListener('touchmove', this._canvasTouchBlock, { passive: false });
@@ -151,6 +131,8 @@ export class RaidTouchControls {
     if (!this.root) return;
     setRaidTouchActive(false);
     this.enabled = false;
+    this._unmountHud?.();
+    this._unmountHud = null;
     window.removeEventListener('resize', this._resize);
     const canvas = this.scene.game?.canvas;
     canvas?.removeEventListener('touchstart', this._canvasTouchBlock);
@@ -218,14 +200,12 @@ export class RaidTouchControls {
       e.stopPropagation();
       el.classList.add('is-down');
       if (key === 'fire') this._fire = true;
-      else if (key === 'melee') this._melee = true;
       else if (key === 'sprint') this._sprint = true;
       else if (key === 'wheel') this._wheel = true;
     };
     const up = (e) => {
       el.classList.remove('is-down');
       if (key === 'fire') this._fire = false;
-      else if (key === 'melee') this._melee = false;
       else if (key === 'sprint') this._sprint = false;
       else if (key === 'wheel') this._wheel = false;
       if (e?.type === 'pointerup' || e?.type === 'pointercancel') {
@@ -301,14 +281,7 @@ export class RaidTouchControls {
     }
 
     const fireJust = this._fire && !this._prevFire;
-    const meleeJust = this._melee && !this._prevMelee;
     this._prevFire = this._fire;
-    this._prevMelee = this._melee;
-
-    let quickSlotJust = null;
-    if (this._takeJust('quick1')) quickSlotJust = 0;
-    else if (this._takeJust('quick2')) quickSlotJust = 1;
-    else if (this._takeJust('quick3')) quickSlotJust = 2;
 
     const out = {
       mx: this.move.x,
@@ -317,18 +290,11 @@ export class RaidTouchControls {
       aimY,
       fire: this._fire,
       fireJust,
-      melee: this._melee,
-      meleeJust,
       sprint: this._sprint,
       dodgeJust: this._takeJust('dodge'),
       reloadJust: this._takeJust('reload'),
-      swapJust: this._takeJust('swap'),
       interact: this._interact,
       interactJust: this._interactJust,
-      ability1: this._takeJust('ab1'),
-      ability2: this._takeJust('ab2'),
-      ability3: this._takeJust('ab3'),
-      quickSlotJust,
       wheelHeld: this._wheel,
       suppressPhaserPointer: true,
     };

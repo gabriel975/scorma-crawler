@@ -672,18 +672,11 @@ export default class RaidScene extends Phaser.Scene {
       input.aimY = touchCombat.aimY;
       input.fire = touchCombat.fire;
       input.fireJust = touchCombat.fireJust;
-      input.melee = touchCombat.melee;
-      input.meleeJust = touchCombat.meleeJust;
       input.sprint = touchCombat.sprint || input.sprint;
       input.dodgeJust = touchCombat.dodgeJust || input.dodgeJust;
       input.reloadJust = touchCombat.reloadJust || input.reloadJust;
-      input.swapJust = touchCombat.swapJust || input.swapJust;
       input.interact = touchCombat.interact || input.interact;
       input.interactJust = touchCombat.interactJust || input.interactJust;
-      input.ability1 = touchCombat.ability1 || input.ability1;
-      input.ability2 = touchCombat.ability2 || input.ability2;
-      input.ability3 = touchCombat.ability3 || input.ability3;
-      if (touchCombat.quickSlotJust != null) input.quickSlotJust = touchCombat.quickSlotJust;
       this._touchWheelHeld = touchCombat.wheelHeld;
     } else {
       this._touchWheelHeld = false;

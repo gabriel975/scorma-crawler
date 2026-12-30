@@ -99,6 +99,15 @@ body.raid-touch-playing #game canvas {
   touch-action: none;
 }
 
+body.raid-touch-hud-tap .hud .hud-br .weapon-box,
+body.raid-touch-hud-tap .hud .hud-br .melee-icon,
+body.raid-touch-hud-tap .hud .hud-br .quick-slot,
+body.raid-touch-hud-tap .hud .hud-br .ability-slot {
+  pointer-events: auto !important;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @media (max-height: 520px) and (orientation: landscape) {
   body.raid-touch-playing #ui.hud-phone-layout .log {
     display: none !important;
