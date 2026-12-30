@@ -161,15 +161,20 @@ export class RaidTouchControls {
     this._joyBindings = [];
   }
 
+  layoutNow() {
+    if (!this.root || this.root.classList.contains('is-hidden')) return;
+    layoutRaidTouchControls(this.els);
+    if (typeof window !== 'undefined') {
+      window.__scormaTouchLayoutAudit = () => auditRaidTouchLayout();
+    }
+  }
+
   scheduleLayout() {
     if (!this.root) return;
     if (this._layRaf) cancelAnimationFrame(this._layRaf);
     this._layRaf = requestAnimationFrame(() => {
       this._layRaf = 0;
-      layoutRaidTouchControls(this.els);
-      if (typeof window !== 'undefined') {
-        window.__scormaTouchLayoutAudit = () => auditRaidTouchLayout();
-      }
+      this.layoutNow();
     });
   }
 

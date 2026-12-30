@@ -487,6 +487,7 @@ export default class RaidScene extends Phaser.Scene {
       this.objectiveText = questHudText(this.quest) || '';
       this.hud.update(me, this);
       this.raidTouch?.syncRaidState(this);
+      this.raidTouch?.layoutNow();
       this.syncCrosshair(dt, null);
       this.updateRaidEvents(dt);
       this.netTick();
@@ -524,7 +525,7 @@ export default class RaidScene extends Phaser.Scene {
     this.updateWingHud(me);
     this.hud.update(me, this);
     this.raidTouch?.syncRaidState(this);
-    this.raidTouch?.scheduleLayout();
+    this.raidTouch?.layoutNow();
     this.syncCrosshair(dt, input);
     this.updateRaidEvents(dt);
     this.netTick();
