@@ -254,6 +254,29 @@ export function multisetEqual(a, b) {
   return true;
 }
 
+export async function flushRaidPositions(pages) {
+  await Promise.all(pages.map((p) => p.evaluate(() => {
+    const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+    if (!raid?.net) return;
+    for (let i = 0; i < 4; i++) raid.netTick?.();
+  })));
+}
+
+export async function waitRemotesNearEvent(hostPage, remoteCount, maxDistTiles = 31) {
+  await hostPage.waitForFunction(({ remoteCount, maxDistTiles }) => {
+    const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
+    const ev = raid?.raidEvent;
+    if (!ev || (raid.remote?.size ?? 0) < remoteCount) return false;
+    const maxD = maxDistTiles * 16;
+    const me = raid.me;
+    if (Math.hypot(me.x - ev.wx, me.y - ev.wy) > maxD) return false;
+    for (const rp of raid.remote.values()) {
+      if (Math.hypot(rp.x - ev.wx, rp.y - ev.wy) > maxD) return false;
+    }
+    return true;
+  }, { remoteCount, maxDistTiles }, { timeout: 20000 });
+}
+
 export async function placePlayerNearEvent(page, maxDist = 30) {
   await page.evaluate((maxD) => {
     const raid = window.__scorma.game.scene.getScene('Raid');

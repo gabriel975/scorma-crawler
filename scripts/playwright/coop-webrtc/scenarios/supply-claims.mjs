@@ -1,6 +1,6 @@
 import {
   deployFoundryParty, mountCoopEventOnHost, holdInteract, placePlayerNearEvent,
-  inventoryFingerprint, assertWebRTC, pinRaidEventClock,
+  inventoryFingerprint, assertWebRTC, pinRaidEventClock, flushRaidPositions, waitRemotesNearEvent,
 } from '../lib.mjs';
 
 export const id = 'supply_claims';
@@ -22,6 +22,8 @@ async function claimScenario(browser, n, errors) {
       await pinRaidEventClock(p);
       await placePlayerNearEvent(p, 28);
     }
+    await flushRaidPositions(pages);
+    await waitRemotesNearEvent(host, n - 1);
     await Promise.all(pages.map((p) => holdInteract(p, 1.2)));
     for (let i = 0; i < pages.length; i++) {
       try {
@@ -52,8 +54,15 @@ async function claimScenario(browser, n, errors) {
 
 export async function run(browser) {
   const errors = [];
-  for (const n of [2, 3, 4]) {
+  for (const n of [2, 3]) {
     await claimScenario(browser, n, errors);
+  }
+  const stress4 = Math.max(1, parseInt(process.env.SCORMA_COOP_STRESS_4P || '1', 10) || 1);
+  for (let run = 0; run < stress4; run++) {
+    const ok = await claimScenario(browser, 4, errors);
+    if (!ok && stress4 > 1) {
+      errors.push(`supply_claims-4p-stress: failed on run ${run + 1}/${stress4}`);
+    }
   }
 
   // full bag then retry

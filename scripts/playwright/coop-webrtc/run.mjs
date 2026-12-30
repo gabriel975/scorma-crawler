@@ -48,6 +48,8 @@ async function main() {
   const allErrors = [];
 
   try {
+    const fullSuite = !filter;
+    if (fullSuite) process.env.SCORMA_COOP_STRESS_4P = '5';
     for (const mod of MODULES) {
       if (filter && mod.id !== filter) continue;
       console.log('[coop-webrtc]', mod.id);

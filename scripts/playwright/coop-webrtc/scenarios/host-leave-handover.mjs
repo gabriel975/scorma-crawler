@@ -30,6 +30,7 @@ export async function run(browser) {
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
         return window.__scorma?.net?.isHost || !!raid?.isAuthority;
       },
+      null,
       { timeout: ms },
     );
   };

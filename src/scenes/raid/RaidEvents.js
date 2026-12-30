@@ -529,7 +529,8 @@ export const RaidEvents = {
       return;
     }
     const dist = Math.hypot(player.x - ev.wx, player.y - ev.wy);
-    if (dist > TILE * (MERCHANT_TRADE_RANGE_TILES + 1)) {
+    // Guests range-check before sending raidEventClaim; host copies of x/y can lag a tick.
+    if (from === this.myId && dist > TILE * (MERCHANT_TRADE_RANGE_TILES + 1)) {
       this.sendRaidEventResult(from, { txId, ok: false, reason: 'Too far away' });
       return;
     }

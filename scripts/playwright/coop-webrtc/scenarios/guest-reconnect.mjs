@@ -5,7 +5,7 @@ import {
 
 export const id = 'guest_disconnect_reconnect_mid_event';
 
-/** Mid-raid rejoin is rejected from lobby UI (no rejoin flag). */
+/** Mid-raid stash rejoin is unsafe (no raid `start` replay); keep clear reject until host syncs state on rejoin. */
 export async function run(browser) {
   const errors = [];
   const { pages, host, guests } = await deployFoundryParty(browser, ['ReHost', 'ReGuest']);
