@@ -24,7 +24,7 @@ export async function run(browser) {
   const errors = [];
   const sub = [];
 
-  const becameAuthority = async (page, ms = 120000) => {
+  const becameAuthority = async (page, ms = 45000) => {
     await page.waitForFunction(
       () => {
         const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
