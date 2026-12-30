@@ -134,8 +134,13 @@ export async function run(browser) {
       });
     }
     await hostPage.waitForSelector('button:has-text("Back to party")', { timeout: 30000 });
-    await hostPage.getByRole('button', { name: /Back to party/i }).click();
-    await guestPage.getByRole('button', { name: /Back to party/i }).click();
+    await guestPage.waitForSelector('button:has-text("Back to party")', { timeout: 30000 });
+    for (const p of [hostPage, guestPage]) {
+      await p.evaluate(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /back to party/i.test(x.textContent || ''));
+        b?.click();
+      });
+    }
     await hostPage.waitForSelector('.party-code-val', { timeout: 20000 });
     const ok = await hostPage.evaluate(() => !!window.__scorma?.net?.connected);
     rec(scenarios, 'extract_return_lobby_2p', ok ? 'pass' : 'fail', 2, true);

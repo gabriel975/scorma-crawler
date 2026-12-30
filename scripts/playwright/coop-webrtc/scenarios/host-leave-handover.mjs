@@ -45,7 +45,7 @@ export async function run(browser) {
     await joinRoom(g1, code);
     await hostPage.getByRole('button', { name: 'Close' }).click();
     await hostPage.getByRole('button', { name: /Transfer & Leave/i }).click();
-    await g1.waitForFunction(() => window.__scorma?.net?.isHost, { timeout: 120000 });
+    await g1.waitForFunction(() => window.__scorma?.net?.isHost, { timeout: 45000 });
     const newHost = await g1.evaluate(() => window.__scorma?.net?.isHost);
     if (!newHost) errors.push('handover: guest did not become host');
     sub.push(['transfer_lobby_before_raid', newHost ? 'pass' : 'fail']);
