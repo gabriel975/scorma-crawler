@@ -79,17 +79,31 @@ async function portOpen(port) {
   }
 }
 
+function stopPreview(child) {
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch (_) {
+    try { child.kill('SIGTERM'); } catch (_) { /* already gone */ }
+  }
+  // Release the preview's stdio pipes so this process can exit on its own.
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+  child.unref();
+}
+
 async function ensurePreview() {
   if (await portOpen(PREVIEW_PORT)) return null;
   const child = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT)], {
     cwd: process.cwd(),
     stdio: ['ignore', 'pipe', 'pipe'],
+    // Own process group so the whole npm -> vite tree can be stopped on exit.
+    detached: true,
   });
   for (let i = 0; i < 80; i++) {
     await sleep(500);
     if (await portOpen(PREVIEW_PORT)) return child;
   }
-  child.kill('SIGTERM');
+  stopPreview(child);
   throw new Error('preview failed');
 }
 
@@ -379,6 +393,13 @@ async function testContainerHold(page, label, errors) {
 }
 
 async function main() {
+  // The build-and-test CI job runs `npm test` without Playwright browsers installed.
+  // Skip there; the playwright-e2e job installs Chromium and runs this test for real.
+  const exe = chromium.executablePath();
+  if (!exe || !fs.existsSync(exe)) {
+    console.log('raid-touch-e2e: skip (Playwright Chromium not installed)');
+    process.exit(0);
+  }
   const preview = await ensurePreview();
   const errors = [];
   const shots = [];
@@ -470,7 +491,7 @@ async function main() {
   await runPhone('portrait-390x844', { width: 390, height: 844 });
   await runPhone('landscape-844x390', { width: 844, height: 390 });
 
-  if (preview) preview.kill('SIGTERM');
+  if (preview) stopPreview(preview);
 
   if (errors.length) {
     console.error('raid-touch-e2e FAIL', errors);
