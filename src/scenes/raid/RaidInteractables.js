@@ -43,6 +43,7 @@ import { app } from '../../app.js';
 import { findPath, resetPathBudget } from '../../systems/pathfind.js';
 import { updateSquads } from '../../systems/squadAI.js';
 import { getBinds, phaserKeyCode, eventMatchesBind, bindLabel, reloadBinds } from '../../systems/keybinds.js';
+import { interactKeyLabel, pressInteract, holdInteract } from '../../ui/touch/touchPrompts.js';
 import { ensureGameplayStats, scanReveals } from '../../systems/abilities.js';
 import {
   keystoneOnKill, keystoneDamageMul, keystoneOnSpellHit, keystoneBreachMul,
@@ -697,7 +698,7 @@ export const RaidInteractables = {
   },
 
   interactKey() {
-    return bindLabel('interact');
+    return interactKeyLabel();
   },
 
   handleInteraction(dt, input) {
@@ -718,7 +719,6 @@ export const RaidInteractables = {
     const near = (x, y, r) => Math.hypot(x - me.x, y - me.y) < r;
     const Ix = /** @type {any} */ (RULES.interact || {});
     const Ex = /** @type {any} */ (RULES.extract || {});
-    const E = this.interactKey();
     let prompt = null;
     let action = null;
     let holdTime = 0;
@@ -740,7 +740,7 @@ export const RaidInteractables = {
     // revive downed squadmates (before raid events / loot)
     if (!action && !this.solo) for (const o of this.remote.values()) {
       if (!o.downed || o.dead || o.team !== me.team || !near(o.x, o.y, Ix.reviveRadius ?? 22)) continue;
-      prompt = `Hold <b>${E}</b> to revive ${o.name}`;
+      prompt = holdInteract(`revive ${o.name}`);
       holdTime = (Ix.reviveHold ?? 4) * (me.stats.reviveSpeedMul || 1);
       if (input.interact && this.time_ - (this._lastRevivePing || 0) > 0.25) {
         this._lastRevivePing = this.time_;
@@ -782,7 +782,7 @@ export const RaidInteractables = {
           } else if (!me.inv.bagCount()) {
             prompt = 'Empty altar · put an offering in your <b>bag</b>';
           } else {
-            prompt = `Press <b>${E}</b> to choose an offering`;
+            prompt = pressInteract('choose an offering');
             action = () => this.openAltarPicker();
           }
         }
@@ -797,21 +797,21 @@ export const RaidInteractables = {
       }
       if (c.vineLocked && !c.vinesCut) {
         holdTime = Ix.jammedDoorHold ?? 1.8;
-        prompt = `Hold <b>${E}</b> to cut the vines (crowbar)`;
+        prompt = holdInteract('cut the vines (crowbar)');
         action = () => this.req('cutVines', { id: c.id }, () => this.cutContainerVines(c.id));
         break;
       }
       if (c.kind === 'vault' || c.kind === 'armory' || c.kind === 'arcane' || c.kind === 'supply') {
         holdTime = (Ix.chestHold ?? 0.7) * (me.stats.containerTimeMul || 1);
-        prompt = `Hold <b>${E}</b> to open ${c.kind === 'vault' ? 'vault cache' : c.kind + ' cache'}`;
+        prompt = holdInteract(`open ${c.kind === 'vault' ? 'vault cache' : `${c.kind} cache`}`);
         action = () => this.requestOpen(c);
       } else if (QUICK_CONT.has(c.kind)) {
         holdTime = 0;
-        prompt = c.kind === 'ammo' ? `Press <b>${E}</b> to open ammo cache` : `Press <b>${E}</b> to open container`;
+        prompt = c.kind === 'ammo' ? pressInteract('open ammo cache') : pressInteract('open container');
         action = () => this.requestOpen(c);
       } else {
         holdTime = (Ix.chestHold ?? 0.7) * (me.stats.containerTimeMul || 1);
-        prompt = `Hold <b>${E}</b> to open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`;
+        prompt = holdInteract(`open ${c.kind === 'weapon' ? 'weapon rack' : c.kind === 'breach' ? 'breach cache' : 'container'}`);
         action = () => this.requestOpen(c);
       }
       break;
@@ -826,7 +826,7 @@ export const RaidInteractables = {
       const need = KEY_FOR_DOOR[kind] || 'key_boss';
       const hasKey = !!findKey(me.inv, { id: need, map: kind === 'vault' ? this.biome.id : null });
       const label = doorLabel(kind, this.biome.name);
-      prompt = hasKey ? `Press <b>${E}</b> to unlock the ${label}` : `<b>${label}</b> · sealed · needs a key`;
+      prompt = hasKey ? pressInteract(`unlock the ${label}`) : `<b>${label}</b> · sealed · needs a key`;
       if (hasKey) action = () => this.tryOpenDoor(d);
       break;
     }
@@ -837,10 +837,10 @@ export const RaidInteractables = {
       if (e.active) {
         const left = Math.max(0, e.timer - (this.time_ - (e.startT || this.time_)));
         if (this.isHatchLike(e)) {
-          prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
+          prompt = `<b>Escape hatch open</b> · ${left.toFixed(1)}s · ${pressInteract('extract')}`;
           action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('escape hatch') : this.extractLocal('escape hatch'));
         } else if (e.phase === 'open') {
-          prompt = `<b>Waypoint open</b> · ${left.toFixed(1)}s · Press <b>${E}</b> to extract`;
+          prompt = `<b>Waypoint open</b> · ${left.toFixed(1)}s · ${pressInteract('extract')}`;
           action = () => (this.deepDive?.active ? this.offerDeepDiveExtract('Waypoint') : this.extractLocal('Waypoint'));
         } else {
           prompt = `<b>Waypoint charging</b> · ${left.toFixed(1)}s`;
@@ -850,10 +850,10 @@ export const RaidInteractables = {
       if (this.isHatchLike(e)) {
         const hasKey = !!findKey(me.inv, { hatch: true });
         holdTime = Ex.hatchActivate ?? 1.5;
-        prompt = hasKey ? `Hold <b>${E}</b> to open the hatch (uses a hatch key)` : '<b>Escape hatch</b> · needs a hatch key';
+        prompt = hasKey ? holdInteract('open the hatch (uses a hatch key)') : '<b>Escape hatch</b> · needs a hatch key';
         if (hasKey) action = () => this.tryActivateHatch(e);
       } else {
-        prompt = `Press <b>${E}</b> to call the Waypoint`;
+        prompt = pressInteract('call the Waypoint');
         action = () => this.req('extract', { id: e.id }, () => this.activateExtract(e.id));
       }
       break;
@@ -872,13 +872,13 @@ export const RaidInteractables = {
         if (!near(sc.wx, sc.wy, Ix.radiusDefault ?? 26)) continue;
         if (sc.opens === 'breach') {
           holdTime = Ix.jammedDoorHold ?? 1.8;
-          prompt = `Hold <b>${E}</b> to breach ${sc.label || 'wall'} (${Math.round((sc.progress || 0) * 100)}%)`;
+          prompt = holdInteract(`breach ${sc.label || 'wall'} (${Math.round((sc.progress || 0) * 100)}%)`);
           action = () => this.openShortcut(sc.id);
         } else if (sc.opens === 'one_way') {
-          prompt = `Press <b>${E}</b> to open ${sc.label || 'one-way gate'} (Inner side)`;
+          prompt = pressInteract(`open ${sc.label || 'one-way gate'} (Inner side)`);
           action = () => this.tryShortcutInteract(sc);
         } else {
-          prompt = `Press <b>${E}</b> to use ${sc.label || 'switch'}`;
+          prompt = pressInteract(`use ${sc.label || 'switch'}`);
           action = () => this.tryShortcutInteract(sc);
         }
         break;
@@ -899,7 +899,7 @@ export const RaidInteractables = {
       if (best) {
         this.breachTarget = best;
         if (!action) {
-          prompt = `Hold <b>${E}</b> to force the jammed door (${Math.round(best.b.progress * 100)}%)`;
+          prompt = holdInteract(`force the jammed door (${Math.round(best.b.progress * 100)}%)`);
         }
       }
     }
@@ -950,6 +950,7 @@ export const RaidInteractables = {
           this.interactHold += dt;
           const prog = Math.min(1, this.interactHold / holdTime);
           this.hud.prompt(prompt, prog);
+          this.raidTouch?.setInteractHoldProgress?.(prog);
           this.hud.setRaidEventTouch?.({
             visible: true,
             mode: this._raidEventTouchMeta?.mode || 'hold',
@@ -978,13 +979,12 @@ export const RaidInteractables = {
       this.hud.setRaidEventTouch?.({ visible: false });
     }
     this.hud.prompt(prompt, null);
+    this.raidTouch?.setInteractHoldProgress?.(0);
   },
 
   questPrompt(near) {
     const q = this.quest;
     if (!q?.id) return null;
-    // Must resolve locally — this method is outside handleInteraction's `E` scope.
-    const E = this.interactKey?.() || 'E';
     if (q.id === 'mines_ore') {
       for (const sw of q.switches || []) {
         if (sw.on) continue;
@@ -992,7 +992,7 @@ export const RaidInteractables = {
         const y = sw.y * TILE + 8;
         if (!near(x, y, 26)) continue;
         return {
-          prompt: `Press <b>${E}</b> to engage the power switch`,
+          prompt: pressInteract('engage the power switch'),
           action: () => this.req('quest', { event: { kind: 'switch', id: sw.id, x: sw.x, y: sw.y } }, () => this.runQuestEvent({ kind: 'switch', id: sw.id, x: sw.x, y: sw.y })),
         };
       }
@@ -1003,7 +1003,7 @@ export const RaidInteractables = {
         const y = pod.y * TILE + 8;
         if (!near(x, y, 26)) continue;
         return {
-          prompt: `Press <b>${E}</b> to gather a heart seed`,
+          prompt: pressInteract('gather a heart seed'),
           action: () => this.req('quest', { event: { kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y } }, () => this.runQuestEvent({ kind: 'seed_pickup', id: pod.id, x: pod.x, y: pod.y })),
         };
       }
@@ -1013,7 +1013,7 @@ export const RaidInteractables = {
         if (near(x, y, 28)) {
           const seed = this.me.inv.allItems().find((i) => i.id === 'quest_heart_seed');
           return {
-            prompt: seed ? `Press <b>${E}</b> to plant a heart seed` : '<b>Heart Tree</b> · needs heart seeds',
+            prompt: seed ? pressInteract('plant a heart seed') : '<b>Heart Tree</b> · needs heart seeds',
             action: seed
               ? () => {
                 this.me.inv.removeUid(seed.uid, 1);
@@ -1048,8 +1048,8 @@ export const RaidInteractables = {
           prompt: seal.lit
             ? (isOrrery ? `<b>Dial ${glyph}</b> · aligned` : `<b>Seal ${glyph}</b> · lit`)
             : (isOrrery
-              ? `Press <b>${E}</b> to align dial ${glyph}`
-              : `Press <b>${E}</b> to light seal ${glyph}`),
+              ? pressInteract(`align dial ${glyph}`)
+              : pressInteract(`light seal ${glyph}`)),
           action: seal.lit
             ? null
             : () => this.req('quest', { event: { kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y } }, () => this.runQuestEvent({ kind: 'seal_press', id: seal.id, symbol: seal.symbol, x: seal.x, y: seal.y })),

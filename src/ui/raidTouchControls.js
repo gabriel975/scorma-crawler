@@ -1,0 +1,317 @@
+// @ts-check
+import { isTouchPrimaryDevice } from './touch/touchDevice.js';
+import { bindVirtualJoystick } from './touch/virtualJoystick.js';
+import { setRaidTouchActive } from './touch/raidTouchState.js';
+import { mountRaidTouchHud } from './touch/raidTouchHud.js';
+import { auditRaidTouchLayout, layoutRaidTouchControls } from './raidTouchLayout.js';
+
+/**
+ * @typedef {object} TouchCombatSnapshot
+ * @property {number} mx
+ * @property {number} my
+ * @property {number} aimX
+ * @property {number} aimY
+ * @property {boolean} fire
+ * @property {boolean} fireJust
+ * @property {boolean} sprint
+ * @property {boolean} dodgeJust
+ * @property {boolean} reloadJust
+ * @property {boolean} interact
+ * @property {boolean} interactJust
+ * @property {boolean} wheelHeld
+ * @property {boolean} suppressPhaserPointer
+ */
+
+function btn(label, cls = '', role = '') {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = `raid-touch-btn ${cls}`.trim();
+  el.textContent = label;
+  if (role) el.dataset.touchRole = role;
+  return el;
+}
+
+function joy(role) {
+  const el = document.createElement('div');
+  el.className = 'raid-touch-joystick';
+  el.dataset.touchRole = role;
+  el.innerHTML = '<div class="touch-joystick-knob"></div>';
+  return el;
+}
+
+export function shouldMountRaidTouchControls() {
+  return isTouchPrimaryDevice();
+}
+
+export class RaidTouchControls {
+  /** @param {import('../scenes/RaidScene.js').default} scene */
+  constructor(scene) {
+    this.scene = scene;
+    this.root = null;
+    this.enabled = false;
+    this.playing = false;
+    this.move = { x: 0, y: 0 };
+    this.aim = { x: 0, y: 0 };
+    this._fire = false;
+    this._prevFire = false;
+    this._sprint = false;
+    this._interact = false;
+    this._interactJust = false;
+    this._interactDownAt = 0;
+    this._wheel = false;
+    this._just = /** @type {Record<string, boolean>} */ ({});
+    this._joyBindings = [];
+    this._unmountHud = null;
+    this._resize = () => this.scheduleLayout();
+    this._canvasTouchBlock = (e) => {
+      if (this.playing) e.preventDefault();
+    };
+  }
+
+  mount() {
+    if (!shouldMountRaidTouchControls() || this.root) return false;
+    const root = document.createElement('div');
+    root.className = 'raid-touch-controls is-hidden';
+    this.root = root;
+    this.els = {
+      root,
+      moveJoy: joy('move'),
+      aimJoy: joy('aim'),
+      fire: btn('Fire', 'is-fire', 'fire'),
+      interact: btn('Use', 'is-interact', 'use'),
+      dodge: btn('Dodge', '', 'dodge'),
+      sprint: btn('Run', '', 'run'),
+      reload: btn('Rld', '', 'reload'),
+      wheel: btn('Wheel', '', 'wheel'),
+      inv: btn('Inv', '', 'inv'),
+      map: btn('Map', '', 'map'),
+      pause: btn('|||', '', 'pause'),
+    };
+    const fill = document.createElement('div');
+    fill.className = 'fill-bar';
+    this.els.interact.appendChild(fill);
+    this.interactFill = fill;
+
+    for (const el of Object.values(this.els)) {
+      if (el && el !== root) root.appendChild(el);
+    }
+    document.body.appendChild(root);
+
+    this._joyBindings.push(bindVirtualJoystick(this.els.moveJoy, (v) => { this.move = v; }));
+    this._joyBindings.push(bindVirtualJoystick(this.els.aimJoy, (v) => { this.aim = v; }));
+
+    this._bindHold(this.els.fire, 'fire');
+    this._bindHold(this.els.sprint, 'sprint');
+    this._bindHold(this.els.wheel, 'wheel');
+
+    this._bindTap(this.els.dodge, 'dodge');
+    this._bindTap(this.els.reload, 'reload');
+
+    this._bindInteract(this.els.interact);
+
+    this.els.inv.addEventListener('pointerdown', (e) => this._menuTap(e, () => this._toggleInventory()));
+    this.els.map.addEventListener('pointerdown', (e) => this._menuTap(e, () => this._toggleMap()));
+    this.els.pause.addEventListener('pointerdown', (e) => this._menuTap(e, () => this.scene.handleEsc?.()));
+
+    root.classList.add('is-playing');
+    document.body.classList.add('raid-touch-playing');
+    this._unmountHud = mountRaidTouchHud(this.scene);
+    const canvas = this.scene.game?.canvas;
+    canvas?.addEventListener('touchstart', this._canvasTouchBlock, { passive: false });
+    canvas?.addEventListener('touchmove', this._canvasTouchBlock, { passive: false });
+
+    window.addEventListener('resize', this._resize);
+    this.enabled = true;
+    setRaidTouchActive(true);
+    this.scheduleLayout();
+    return true;
+  }
+
+  destroy() {
+    if (!this.root) return;
+    setRaidTouchActive(false);
+    this.enabled = false;
+    this._unmountHud?.();
+    this._unmountHud = null;
+    window.removeEventListener('resize', this._resize);
+    const canvas = this.scene.game?.canvas;
+    canvas?.removeEventListener('touchstart', this._canvasTouchBlock);
+    canvas?.removeEventListener('touchmove', this._canvasTouchBlock);
+    document.body.classList.remove('raid-touch-playing');
+    this.root.remove();
+    this.root = null;
+    this._joyBindings = [];
+  }
+
+  layoutNow() {
+    if (!this.root || this.root.classList.contains('is-hidden')) return;
+    layoutRaidTouchControls(this.els);
+    if (typeof window !== 'undefined') {
+      window.__scormaTouchLayoutAudit = () => auditRaidTouchLayout();
+    }
+  }
+
+  scheduleLayout() {
+    if (!this.root) return;
+    if (this._layRaf) cancelAnimationFrame(this._layRaf);
+    this._layRaf = requestAnimationFrame(() => {
+      this._layRaf = 0;
+      this.layoutNow();
+    });
+  }
+
+  setPlaying(on) {
+    this.playing = !!on;
+    if (!this.root) return;
+    this.root.classList.toggle('is-hidden', !this.playing);
+    if (this.playing) this.scheduleLayout();
+  }
+
+  /** @param {number} progress 0..1 */
+  setInteractHoldProgress(progress) {
+    if (this.interactFill) {
+      this.interactFill.style.height = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
+    }
+  }
+
+  _menuTap(e, fn) {
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  }
+
+  _toggleInventory() {
+    const s = this.scene;
+    if (s.finished || s.spectating || s.paused) return;
+    s.raidInv?.toggle();
+    s.blockCombatInput?.();
+  }
+
+  _toggleMap() {
+    const s = this.scene;
+    if (s.finished || s.spectating) return;
+    s.hud?.toggleBigMap?.();
+    s.blockCombatInput?.();
+  }
+
+  _bindHold(el, key) {
+    const down = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add('is-down');
+      if (key === 'fire') this._fire = true;
+      else if (key === 'sprint') this._sprint = true;
+      else if (key === 'wheel') this._wheel = true;
+    };
+    const up = (e) => {
+      el.classList.remove('is-down');
+      if (key === 'fire') this._fire = false;
+      else if (key === 'sprint') this._sprint = false;
+      else if (key === 'wheel') this._wheel = false;
+      if (e?.type === 'pointerup' || e?.type === 'pointercancel') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', (e) => { if (e.buttons === 0) up(e); });
+  }
+
+  _bindTap(el, key) {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add('is-down');
+      this._just[key] = true;
+    });
+    const up = (e) => {
+      el.classList.remove('is-down');
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  }
+
+  _bindInteract(el) {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add('is-down');
+      this._interact = true;
+      this._interactDownAt = performance.now();
+    });
+    const up = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('is-down');
+      const held = performance.now() - this._interactDownAt;
+      if (held < 220) this._interactJust = true;
+      this._interact = false;
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', (e) => { if (e.buttons === 0) up(e); });
+  }
+
+  _takeJust(key) {
+    if (this._just[key]) {
+      this._just[key] = false;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Per-frame combat snapshot for gatherInput / wheelInput.
+   * @param {{ x: number, y: number }} me
+   * @returns {TouchCombatSnapshot | null}
+   */
+  consumeCombat(me) {
+    if (!this.enabled || !this.playing) return null;
+
+    const aimLen = Math.hypot(this.aim.x, this.aim.y);
+    let aimX = me.x + 120;
+    let aimY = me.y;
+    if (aimLen > 0.15) {
+      aimX = me.x + (this.aim.x / aimLen) * 160;
+      aimY = me.y + (this.aim.y / aimLen) * 160;
+    }
+
+    const fireJust = this._fire && !this._prevFire;
+    this._prevFire = this._fire;
+
+    const out = {
+      mx: this.move.x,
+      my: this.move.y,
+      aimX,
+      aimY,
+      fire: this._fire,
+      fireJust,
+      sprint: this._sprint,
+      dodgeJust: this._takeJust('dodge'),
+      reloadJust: this._takeJust('reload'),
+      interact: this._interact,
+      interactJust: this._interactJust,
+      wheelHeld: this._wheel,
+      suppressPhaserPointer: true,
+    };
+    this._interactJust = false;
+    return out;
+  }
+
+  syncRaidState(scene) {
+    const me = scene.me;
+    const play = !scene.finished
+      && !scene.spectating
+      && me
+      && !me.dead
+      && !me.extracted
+      && !me.downed;
+    this.setPlaying(play);
+  }
+}
+
+export { isRaidTouchActive } from './touch/raidTouchState.js';

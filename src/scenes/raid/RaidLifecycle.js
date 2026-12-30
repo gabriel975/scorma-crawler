@@ -434,6 +434,8 @@ export const RaidLifecycle = {
     this.crosshair?.destroy?.();
     this.crosshair = null;
     this.cleanupRaidEvents?.();
+    this.raidTouch?.destroy();
+    this.raidTouch = null;
     this.hud?.destroy();
     this.wheel?.hide();
     this.raidInv?.hide();
