@@ -102,6 +102,7 @@ export class Net {
     this._migrating = false;
     this._handingOff = false; // deliberate transfer in flight — never re-claim as old host
     this._hostLostEmitted = false;
+    this._hostLostDebounce = null;
     this.chatLog = []; // [{ from, name, text, ts }] — survives while party is alive
   }
 
@@ -109,11 +110,24 @@ export class Net {
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  _clearHostLostDebounce() {
+    if (this._hostLostDebounce) {
+      clearTimeout(this._hostLostDebounce);
+      this._hostLostDebounce = null;
+    }
+  }
+
   _emitHostLost() {
     if (this.closed || this._migrating || this._handingOff || this._hostLostEmitted) return;
-    this._hostLostEmitted = true;
-    this.connected = false;
-    this.emit('hostLost', {});
+    // Brief grace so deliberate hostHandOff can start migration before lobby treats ICE death as a drop.
+    if (this._hostLostDebounce) return;
+    this._hostLostDebounce = setTimeout(() => {
+      this._hostLostDebounce = null;
+      if (this.closed || this._migrating || this._handingOff || this._hostLostEmitted || this.isHost) return;
+      this._hostLostEmitted = true;
+      this.connected = false;
+      this.emit('hostLost', {});
+    }, 500);
   }
 
   /** Detect abrupt peer death when DataConnection.close never fires (common on tab kill). */
@@ -615,6 +629,7 @@ export class Net {
             return;
           }
           if (msg.t === 'hostHandOff') {
+            this._clearHostLostDebounce();
             this.emit('hostHandOff', msg);
             return;
           }
@@ -734,6 +749,7 @@ export class Net {
     if (this._migrating || this._handingOff) {
       return Promise.reject(new Error(this._handingOff ? 'Deliberate transfer in progress' : 'Already migrating'));
     }
+    this._clearHostLostDebounce();
     this._migrating = true;
     const mySeq = this.me()?.joinSeq ?? 99;
     const remaining = (roster || this.roster || []).map((r) => ({ ...r }));
@@ -961,6 +977,7 @@ export class Net {
       throw new Error('Host must transfer via transferHostAndBecomeClient.');
     }
 
+    this._clearHostLostDebounce();
     this._migrating = true;
     this.closed = false;
     this.isHost = false;
