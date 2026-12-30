@@ -19,6 +19,7 @@ import {
 } from '../systems/quickTransfer.js';
 import { iconUrl } from '../gen/textures.js';
 import { bindLabel } from '../systems/keybinds.js';
+import { isRaidTouchActive } from './touch/raidTouchState.js';
 import { sfx } from '../systems/sfx.js';
 import { FIELD_RECIPES } from '../data/recipes.js';
 
@@ -493,7 +494,8 @@ export class RaidInventory {
       `small${this.craftOpen ? ' primary' : ' ghost'}`,
     ));
     main.appendChild(invTitle);
-    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', `${bindLabel('inventory')} to close`)));
+    const closeHint = isRaidTouchActive() ? 'Tap Inv to close' : `${bindLabel('inventory')} to close`;
+    main.appendChild(h('div.bars', h('span', 'Slots ', h('b', `${inv.bagCount()}/${inv.slots()}`)), h('span', { cls: weight > cap ? 'warn' : '' }, 'Weight ', h('b', `${weight.toFixed(1)}/${cap} kg`)), h('span.muted', closeHint)));
 
     main.appendChild(h('div.loadout-label', 'Weapons'));
     const wrow = h('div.loadout');

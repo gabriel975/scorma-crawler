@@ -24,4 +24,4 @@ export function resolveCombatPointer({
 }
 
 /** Selectors treated as interactive raid overlays (HUD is intentionally excluded). */
-export const RAID_UI_OVERLAY_SELECTOR = '.raid-inv, .screen, .pause, .modslots, .modal';
+export const RAID_UI_OVERLAY_SELECTOR = '.raid-inv, .screen, .pause, .modslots, .modal, .raid-touch-controls, .raid-touch-btn, .raid-touch-joystick';

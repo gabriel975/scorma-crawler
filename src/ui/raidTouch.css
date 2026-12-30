@@ -1,0 +1,115 @@
+/* Raid touch overlays — only mounted on touch-primary devices during raids */
+.raid-touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+}
+.raid-touch-controls.is-hidden {
+  display: none !important;
+}
+.raid-touch-controls.is-playing .raid-touch-btn,
+.raid-touch-controls.is-playing .raid-touch-joystick {
+  pointer-events: auto;
+}
+
+.raid-touch-joystick {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: rgba(10, 8, 12, 0.42);
+  border: 2px solid rgba(255, 211, 90, 0.32);
+  touch-action: none;
+  box-sizing: border-box;
+}
+.raid-touch-joystick .touch-joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  background: rgba(255, 211, 90, 0.72);
+  box-shadow: 0 0 0 2px rgba(11, 10, 14, 0.85);
+}
+
+.raid-touch-btn {
+  position: absolute;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #e8e4dc;
+  background: rgba(10, 8, 12, 0.55);
+  border: 2px solid rgba(255, 211, 90, 0.35);
+  box-shadow: 0 0 0 2px #0b0a0e, inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+  line-height: 1.1;
+}
+.raid-touch-btn.is-down {
+  background: rgba(255, 211, 90, 0.28);
+  border-color: rgba(255, 211, 90, 0.65);
+}
+.raid-touch-btn.is-fire {
+  min-width: 56px;
+  min-height: 56px;
+  font-size: 11px;
+  color: #ffd35a;
+}
+.raid-touch-btn.is-interact {
+  min-width: 52px;
+  min-height: 52px;
+  color: #9fd0ff;
+}
+.raid-touch-btn.is-interact .fill-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 0%;
+  background: rgba(159, 208, 255, 0.35);
+  pointer-events: none;
+}
+.raid-touch-btn.is-interact {
+  overflow: hidden;
+}
+
+body.raid-touch-playing {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.raid-touch-playing #game canvas {
+  touch-action: none;
+}
+
+body.raid-touch-hud-tap .hud .hud-br .weapon-box,
+body.raid-touch-hud-tap .hud .hud-br .melee-icon,
+body.raid-touch-hud-tap .hud .hud-br .quick-slot,
+body.raid-touch-hud-tap .hud .hud-br .ability-slot {
+  pointer-events: auto !important;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  body.raid-touch-playing #ui.hud-phone-layout .log {
+    display: none !important;
+  }
+}

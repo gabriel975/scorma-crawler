@@ -66,6 +66,9 @@ jobs:
       - name: Blueprints E2E
         run: npm run test:blueprints-e2e
 
+      - name: Raid touch controls E2E
+        run: npm run test:raid-touch-e2e
+
       - name: Lobby map persist (Playwright-backed)
         # Start a shared Vite so the optional Playwright path in this script runs.
         run: |
