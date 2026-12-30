@@ -12,7 +12,10 @@ import path from 'path';
 import http from 'http';
 import { resolveArtifactsDir } from './artifactsDir.mjs';
 
-const BASE = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/?debug=1';
+const baseRaw = process.env.SCORMA_URL || 'http://127.0.0.1:5173/scorma-crawler/';
+const baseUrl = new URL(baseRaw, 'http://127.0.0.1');
+baseUrl.searchParams.set('debug', '1');
+const BASE = baseUrl.href;
 const OUT = resolveArtifactsDir();
 
 function reachable(url, timeoutMs = 1500) {
@@ -107,28 +110,44 @@ async function clickBtn(page, re) {
   return false;
 }
 
-async function deploy(page) {
-  await page.addInitScript((data) => {
-    localStorage.setItem('scorma.save.v1', JSON.stringify(data));
-  }, SAVE);
-  await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
-  await page.waitForTimeout(800);
-  if (!(await clickBtn(page, /^Start$/i))) throw new Error('Start missing');
-  await clickBtn(page, /^Ready Up$/i);
-  await page.waitForTimeout(300);
-  if (!(await clickBtn(page, /Ready Up with Free Loadout/i))) {
-    await clickBtn(page, /^Ready Up$/i);
-  }
-  await clickBtn(page, /Take Free Loadout|Take it|Deploy anyway/i);
-  for (let i = 0; i < 40; i++) {
+async function waitForRaid(page, attempts = 45) {
+  for (let i = 0; i < attempts; i++) {
     await page.waitForTimeout(400);
     const ok = await page.evaluate(() => {
       const raid = window.__scorma?.game?.scene?.getScene?.('Raid');
       const lobby = /LOBBY|TRADER|CRAFTING/i.test(document.body?.innerText || '');
       return !!(raid?.me && raid?.wheel && !lobby);
     });
-    if (ok) return;
+    if (ok) return true;
   }
+  return false;
+}
+
+async function deploy(page) {
+  await page.addInitScript((data) => {
+    localStorage.setItem('scorma.save.v1', JSON.stringify(data));
+  }, SAVE);
+  await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.waitForTimeout(800);
+  if (await clickBtn(page, /^Start$/i)) {
+    await page.waitForTimeout(400);
+  }
+  const hooked = await page.evaluate(() => {
+    const app = window.__scorma?.app;
+    if (!app?.soloRaid) return false;
+    app.soloRaid('training', { trainingMonsters: false });
+    return true;
+  });
+  if (hooked && (await waitForRaid(page))) return;
+
+  // UI fallback (dev-only flows / older saves)
+  await clickBtn(page, /^Ready Up$/i);
+  await page.waitForTimeout(300);
+  if (!(await clickBtn(page, /Ready Up with Free Loadout/i))) {
+    await clickBtn(page, /^Ready Up$/i);
+  }
+  await clickBtn(page, /Take Free Loadout|Take it|Deploy anyway/i);
+  if (await waitForRaid(page)) return;
   throw new Error('failed to enter raid');
 }
 

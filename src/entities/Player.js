@@ -30,6 +30,14 @@ import { save } from '../systems/save.js';
 const SEMI_AUTO = new Set(['pistol', 'shotgun', 'launcher', 'heavy', 'marksman', 'harpoon', 'railgun']);
 const HOLD_AUTO = new Set(['smg', 'carbine', 'auto_shotgun', 'flamer', 'minigun', 'dual_pistol', 'burst', 'rifle']);
 
+/** Pure HP heals (instant or HoT) with no stamina/mana/speed/buff — blocked at full health. */
+export function consumableBlockedAtFullHealth(u, hp, hpMax) {
+  if (!u) return false;
+  const healOnly = !!(u.heal || u.healOverTime);
+  const noOtherBenefit = !u.mana && !u.stamina && !u.regen && !u.speed && !u.buff;
+  return healOnly && noOtherBenefit && hp >= hpMax;
+}
+
 export class Player {
   /**
    * @param {any} scene
@@ -938,7 +946,7 @@ export class Player {
     }
     const u = d.use;
     if (!u) return false;
-    if (u.heal && !u.mana && !u.stamina && !u.regen && !u.speed && !u.buff && this.hp >= this.stats.hp) {
+    if (consumableBlockedAtFullHealth(u, this.hp, this.stats.hp)) {
       s.hud.message('Already at full health', 'muted');
       sfx.play('deny');
       return false;

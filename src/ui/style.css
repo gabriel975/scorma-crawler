@@ -113,7 +113,15 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .scanlines::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.12) 0px, rgba(0,0,0,0.12) 1px, transparent 2px, transparent 4px); }
 .title { font-size: 46px; letter-spacing: 6px; color: var(--gold); text-shadow: 3px 3px 0 #5a3a00, 6px 6px 0 #000; margin: 0; font-weight: bold; }
 .subtitle { color: var(--muted); letter-spacing: 3px; margin: 6px 0 28px; font-size: 13px; text-transform: uppercase; }
-.panel { background: var(--panel); box-shadow: var(--shadow); padding: 14px 16px; }
+.panel { background: var(--panel); box-shadow: var(--shadow); padding: 14px 16px; box-sizing: border-box; }
+/* Modal / settings: stay centered and within the viewport on narrow phones (down to 360px). */
+.screen.transparent .panel.modal-panel,
+.screen.transparent .panel.settings-panel {
+  width: min(480px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+.screen.transparent .panel.modal-panel { width: min(440px, calc(100vw - 24px)); }
+.screen.transparent .panel.settings-panel { width: min(480px, calc(100vw - 24px)); }
 .panel h2, .panel h3 { margin: 0 0 10px; color: var(--gold); letter-spacing: 2px; text-transform: uppercase; font-size: 14px; }
 .panel h3 { color: var(--text); font-size: 12px; letter-spacing: 1px; color: var(--muted); }
 .row { display: flex; gap: 10px; align-items: center; }
@@ -186,7 +194,11 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   .topbar { flex-wrap: nowrap; padding: 0 14px; gap: 12px; }
   .top-nav { justify-content: center; flex: 1 1 0; }
 }
-.party-code { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; background: #0b0a0e; padding: 4px 8px; box-shadow: 0 0 0 1px var(--line); }
+.party-code {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  flex-shrink: 1; min-width: 0; max-width: 100%; box-sizing: border-box;
+  background: #0b0a0e; padding: 4px 8px; box-shadow: 0 0 0 1px var(--line);
+}
 .party-code-label { font-size: 9px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
 .party-code-val { font-size: 18px; letter-spacing: 4px; color: var(--gold); font-weight: bold; user-select: all; line-height: 1; }
 .stash-shell { display: grid; grid-template-columns: 1fr; min-height: 0; height: 100%; }
@@ -194,6 +206,9 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .stash-body { display: grid; grid-template-columns: 1fr 340px; gap: 0; min-height: 0; flex: 1; }
 .stash-body.loadout-body {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(260px, 300px);
+}
+.stash-body.journal-body {
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
 }
 .stash-main { padding: 14px; overflow: auto; min-height: 0; }
 .loadout-pane,
@@ -267,10 +282,17 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .loadout-block { margin-bottom: 4px; }
 .loadout-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin: 4px 0 2px; }
 .loadout.quick-row { margin-bottom: 4px; }
-.detail { background: var(--panel2); padding: 12px; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow: hidden; }
+.detail {
+  background: var(--panel2); padding: 12px; box-shadow: 0 0 0 1px var(--line);
+  display: flex; flex-direction: column; min-height: 0; max-height: 100%;
+  overflow-x: hidden; overflow-y: auto;
+}
 .detail .name, .item-info .name, .deploy-box .name { font-weight: bold; font-size: 15px; flex: 0 0 auto; }
 .detail .type, .item-info .type, .deploy-box .type { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; flex: 0 0 auto; }
-.detail .desc { margin: 8px 0; color: #c9c6d4; font-size: 12px; flex: 0 0 auto; }
+.detail .desc {
+  margin: 8px 0; color: #c9c6d4; font-size: 12px; flex: 0 0 auto;
+  line-height: 1.45; white-space: normal; word-break: break-word;
+}
 /* Stat rows: grid keeps label+value on one line; never stretch apart when the panel grows. */
 .item-stats { flex: 1 1 auto; min-height: 0; overflow: auto; margin-top: 4px; }
 .stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; font-size: 12px; padding: 1px 0; border-bottom: 1px dotted #2a2634; flex: 0 0 auto; }
@@ -289,7 +311,35 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
 .list-item:hover { background: var(--panel3); }
 .list-item.active { box-shadow: 0 0 0 2px var(--gold); }
 .list-item img { width: 28px; height: 28px; image-rendering: pixelated; }
-.list-item .n { flex: 1; }
+.list-item .n { flex: 1; min-width: 0; }
+/* Hideout upgrade rows: give labels horizontal room (avoid 3–4 word wraps). */
+.hideout-panel .list-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: start;
+  gap: 4px 10px;
+  cursor: default;
+}
+.hideout-panel .list-item .n {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  flex: unset;
+  line-height: 1.3;
+}
+.hideout-panel .list-item .tiny.muted {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  max-width: 11rem;
+}
+.hideout-panel .list-item .btn,
+.hideout-panel .list-item .gold,
+.hideout-panel .list-item > span.gold {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+}
 .list-item .p { color: var(--gold); white-space: nowrap; display: inline-flex; align-items: center; }
 .list-item.disabled { opacity: 0.5; }
 .list-item.bp-locked { opacity: 0.55; background: #16131c; }
@@ -980,7 +1030,7 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
 }
 .raid-inv .field-craft-card .tiny { line-height: 1.25; }
 .raid-inv .field-craft-card .btn { align-self: flex-start; margin-top: auto; }
-.item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.item-info-body { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; overflow: visible; }
 .stash-side .detail { max-height: calc(100vh - 120px); }
 .pause { position: absolute; inset: 0; background: rgba(5,4,8,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 30; }
 .spectate-hud {
@@ -1072,9 +1122,12 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+  min-width: 0;
+  max-width: calc(100% - 32px);
 }
-.lobby-room-btns { display: flex; gap: 8px; }
-.lobby-join-row { display: flex; gap: 8px; align-items: center; }
+.lobby-room-btns { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.lobby-join-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; min-width: 0; }
+.lobby-join-row .field { flex: 1 1 72px; min-width: 0; max-width: 100%; }
 .party-visibility.public { color: var(--green); }
 .party-visibility.private { color: var(--muted); }
 .open-rooms {
@@ -1816,6 +1869,19 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
     font-size: 7px;
     grid-row: 2;
   }
+  .top-right .profile-name {
+    max-width: min(140px, 30vw);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .loadout-pane,
+  .stash-pane {
+    padding-bottom: 28px;
+  }
+  .stash-side .detail {
+    max-height: calc(100vh - 96px);
+  }
 }
 
 /* ---------- upgradeable hideout hub ---------- */
@@ -2021,6 +2087,25 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
+    overflow: hidden;
+  }
+  .stash-body.map-select-body > .map-select.stash-main {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+    height: 100%;
+    max-height: none;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .stash-body.map-select-body > .stash-side.map-side {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    max-height: min(42vh, 320px);
+    overflow: auto;
+    border-left: 0;
+    border-top: 3px solid var(--line);
   }
   #app.hub-hideout.hub-hideout-map-open .stash.hub-hideout .stash-body.map-select-body {
     grid-template-columns: 1fr !important;
@@ -2106,9 +2191,37 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   }
   .lobby-top-stack .lobby-top-actions,
   .lobby-top-stack .lobby-quests {
-    max-width: none;
+    max-width: 100%;
     width: 100%;
     margin-left: 0;
+    box-sizing: border-box;
+  }
+  .stash.hub-hideout .stash-content,
+  .stash.hub-hideout .stash-body.lobby-body,
+  .lobby-root {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .party-code {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .party-code-val {
+    font-size: 15px;
+    letter-spacing: 2px;
+  }
+  .lobby-top-actions > .party-code ~ *,
+  .lobby-top-actions > .party-code {
+    align-self: stretch;
+  }
+  .lobby-join-row input.field {
+    width: auto !important;
+    flex: 1 1 100%;
+  }
+  .lobby-join-row .btn {
+    flex: 1 1 auto;
+    min-width: 64px;
   }
   .stash.hub-hideout .lobby-hideout-viewport {
     flex: 1 1 auto;
@@ -2159,12 +2272,14 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr) 180px;
+  grid-template-columns: minmax(0, 140px) minmax(0, 1fr) minmax(0, 156px);
   grid-template-rows: minmax(0, 1fr);
   gap: 6px;
   padding: 2px 6px 6px;
   box-sizing: border-box;
   align-items: stretch;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 #app.hub-hideout-landscape-phone .lobby-hideout-viewport {
   grid-column: 2;
@@ -2209,10 +2324,39 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   grid-row: 1;
   align-self: start;
   width: 100%;
-  max-width: none;
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
   align-items: stretch;
   gap: 4px;
+  overflow: hidden;
+}
+#app.hub-hideout-landscape-phone .party-code {
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+}
+#app.hub-hideout-landscape-phone .party-code-val {
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row .field {
+  width: 100% !important;
+  letter-spacing: 2px !important;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row .btn {
+  width: 100%;
+  min-height: 34px;
+}
+#app.hub-hideout-landscape-phone .open-rooms {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(160px, 42vh);
 }
 #app.hub-hideout-landscape-phone .lobby-top-actions .small.ghost {
   font-size: 10px;
@@ -2352,9 +2496,147 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
 .craft-batch-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .lobby-hideout-viewport { position: absolute; inset: 0; pointer-events: none; }
 
+/* Portrait phones: stack lobby inventory / list / detail panes (landscape + desktop unchanged). */
+@media (max-width: 520px) and (orientation: portrait) {
+  .stash-body.loadout-body,
+  .stash-body.tree-body,
+  .stash-body.journal-body,
+  .stash-body:has(> .stash-main.quest-list),
+  .stash-body:has(> .stash-main[data-scroll='craft']),
+  .stash-body:has(> .stash-main[data-scroll='trader']) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row;
+    grid-auto-rows: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .stash-body.loadout-body > .loadout-pane,
+  .stash-body.loadout-body > .stash-pane {
+    min-height: min(38vh, 340px);
+    max-height: 44vh;
+  }
+  .stash-body.loadout-body > .stash-side {
+    min-height: 200px;
+    max-height: none;
+  }
+
+  .stash-body.tree-body > .tree-stage {
+    min-height: min(52vh, 460px);
+    max-height: 56vh;
+    height: auto;
+  }
+  .stash-body.tree-body > .stash-side.tree-panel {
+    min-height: 220px;
+    max-height: none;
+  }
+
+  .stash-body.journal-body > .stash-main,
+  .stash-body:has(> .stash-main.quest-list) > .stash-main,
+  .stash-body:has(> .stash-main[data-scroll='craft']) > .stash-main,
+  .stash-body:has(> .stash-main[data-scroll='trader']) > .stash-main {
+    min-height: min(46vh, 400px);
+    max-height: 52vh;
+  }
+
+  .stash-body.journal-body > .stash-side,
+  .stash-body:has(> .stash-main.quest-list) > .stash-side,
+  .stash-body:has(> .stash-main[data-scroll='craft']) > .stash-side,
+  .stash-body:has(> .stash-main[data-scroll='trader']) > .stash-side {
+    min-height: 220px;
+    max-height: none;
+  }
+
+  .stash-body.loadout-body > .stash-pane,
+  .stash-body.loadout-body > .stash-side,
+  .stash-body.tree-body > .stash-side,
+  .stash-body.journal-body > .stash-side,
+  .stash-body:has(> .stash-main.quest-list) > .stash-side,
+  .stash-body:has(> .stash-main[data-scroll='craft']) > .stash-side,
+  .stash-body:has(> .stash-main[data-scroll='trader']) > .stash-side {
+    border-left: none;
+    border-top: 3px solid var(--line);
+  }
+
+  .stash-side.trader-side {
+    min-height: min(44vh, 380px);
+    max-height: 48vh;
+  }
+
+  .stash-body.loadout-body > .loadout-pane,
+  .stash-body.tree-body > .tree-stage,
+  .stash-body.journal-body > .stash-main,
+  .stash-body:has(> .stash-main.quest-list) > .stash-main {
+    border-top: none;
+  }
+
+  .loadout-pane,
+  .stash-pane,
+  .stash-main,
+  .stash-side,
+  .tree-stage {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  input.tree-search.field {
+    width: min(100%, 280px);
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel, .modal, .overlay-panel, .toast-spring, .hp-bar.heartbeat .hp-bar-fill {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Release v3.8.1 follow-up: portrait host bottom bar (chat + actions) must fit the viewport */
+@media (max-width: 520px) {
+  .lobby-bottom:not(.solo) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    width: calc(100% - 32px);
+    box-sizing: border-box;
+  }
+  .lobby-bottom:not(.solo) .lobby-chat {
+    min-width: 0;
+  }
+  .lobby-bottom:not(.solo) .lobby-actions {
+    min-width: 0;
+  }
+}
+
+/* Release v3.8.1 follow-up: landscape phone Join panel. Column flex-basis made the code
+   field 72px tall, pushing Cancel under the Select Map / Ready Up buttons. */
+#app.hub-hideout-landscape-phone .lobby-join-row .field {
+  flex: 0 0 auto;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) {
+  gap: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) .lobby-room-btns {
+  gap: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) .lobby-room-btns button,
+#app.hub-hideout-landscape-phone .lobby-join-row .btn {
+  min-height: 28px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row {
+  gap: 3px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row input.field {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions {
+  align-self: stretch;
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
+  overflow-x: hidden;
 }

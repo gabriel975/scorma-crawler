@@ -138,7 +138,7 @@ export function applyQuests(proto) {
         continue;
       }
       const prog = Math.min(q.target, d.questProgress?.[q.id] || 0);
-      entries.push({ id: q.id, group: 'Story Quests', title: q.title, sub: `${biome?.name || track} · ${doneCount}/5`,
+      entries.push({ id: q.id, group: 'Story Quests', title: q.title, sub: biome?.name || track,
         desc: q.desc, prog, target: q.target, rewards: q.rewards, ready: prog >= q.target,
         note: q.requireExtract ? 'Requires extract' : 'Counts even on death' });
     }
@@ -185,7 +185,6 @@ export function applyQuests(proto) {
           : h('div.tiny.muted.mt', 'In progress'));
       }
     }
-    body.style.gridTemplateColumns = '1fr 340px';
     body.append(list, side);
   },
 

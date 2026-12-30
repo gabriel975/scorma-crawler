@@ -1,5 +1,5 @@
 /* eslint-disable no-unused-vars -- shared stash mixin preamble */
-import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay, renderAttachmentDetails } from '../dom.js';
+import { h, btn, clear, credits, itemSlot, itemDropZone, toast, modal, statLines, statRow, fillItemBody, tierColor, typeName, killTooltip, ui, hasOverlay, renderAttachmentDetails, append } from '../dom.js';
 import { tryDragAttach, isAttachDragItem } from '../../systems/dragAttach.js';
 import { save } from '../../systems/save.js';
 import { STORY_TRACKS, DAILY_BY_ID } from '../../data/questChains.js';
@@ -132,7 +132,7 @@ export function applyLobby(proto) {
           value: this.joinCode,
           placeholder: 'CODE',
           maxLength: 5,
-          style: { width: '140px', letterSpacing: '3px', textTransform: 'uppercase' },
+          style: { letterSpacing: '3px', textTransform: 'uppercase' },
           onInput: (e) => { this.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); },
           onKeyDown: (e) => {
             e.stopPropagation();
@@ -371,14 +371,14 @@ export function applyLobby(proto) {
           draw();
         },
       });
-      ddRow.append(
+      append(ddRow, [
         ddCheck,
         h('span', ' Deep Dive'),
         h('div.tiny.muted', ddUnlocked
           ? `Nightmare chain — extract or descend at exits (max depth 5, up to ${deepChainRewardMul(5).toFixed(1)}× haul).`
           : 'Clear Nightmare on this map to unlock Deep Dive.'),
         bestDeep ? h('div.tiny.gold', `Best depth: ${bestDeep}`) : null,
-      );
+      ]);
       box.appendChild(ddRow);
 
       const preview = resolveRaidMods({ tier: this.raidTier, mutators: this.raidMutators, seed: 1, training: false });

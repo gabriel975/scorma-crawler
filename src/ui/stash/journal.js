@@ -97,8 +97,8 @@ export function applyJournal(proto) {
   renderJournal(body) {
     const main = h('div.stash-main', { 'data-scroll': 'journal' });
     const side = h('div.stash-side', { 'data-scroll': 'journal-side' });
+    body.classList.add('journal-body');
     body.append(main, side);
-    body.style.gridTemplateColumns = '300px 1fr';
     main.appendChild(h('h2', 'Field Journal'));
     main.appendChild(h('h3', `Lore pages (${this.d.lore.length}/${LORE.length})`));
     const ll = h('div.list');

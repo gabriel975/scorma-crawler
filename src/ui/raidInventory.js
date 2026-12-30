@@ -97,6 +97,8 @@ export class RaidInventory {
     };
     this._onDocDrop = (e) => {
       if (!this._dragPayload || !this.open) return;
+      // Slot drops stopPropagation; ignore bubbled drops from detached nodes after re-render.
+      if (e.defaultPrevented) return;
       if (e.target?.closest?.('.raid-inv')) return;
       if (e.target?.closest?.('.modal, .screen')) return;
       e.preventDefault();
