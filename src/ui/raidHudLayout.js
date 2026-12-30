@@ -128,8 +128,11 @@ function layoutPhoneRaidHud(hud, shell, { landscape, vw, vh }) {
   squad?.classList.add('squad-phone-compact');
 
   const bossWrap = hud.root.querySelector('.boss-under-timer');
-  if (bossWrap && (death || spectate)) bossWrap.style.display = 'none';
-  else bossWrap?.style.removeProperty('display');
+  if (bossWrap) {
+    if (death || spectate) bossWrap.style.display = 'none';
+    else if (hud.root.classList.contains('hud-boss-active')) bossWrap.style.removeProperty('display');
+    else bossWrap.style.display = 'none';
+  }
 
   const zones = measurePhoneZones(hud, shell, { landscape, gap, blEl, brEl, hudTl, vh });
   shell.style.setProperty('--phone-col-left', `${zones.colLeft}px`);
