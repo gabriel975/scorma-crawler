@@ -349,6 +349,11 @@ export const RaidEvents = {
       this.cleanupRaidEvents();
       return;
     }
+    const prevId = this.raidEvent?.id;
+    const holdProgress = this.interactHold || 0;
+    const keepHold = prevId === snap.id && holdProgress > 0;
+    const savedHold = keepHold ? holdProgress : 0;
+    const savedTarget = keepHold ? this.interactTarget : null;
     this.raidEvent = {
       ...snap,
       offers: (snap.offers || []).map((o) => ({ ...o, reward: makeItem(o.itemId, o.qty) })),
@@ -357,6 +362,10 @@ export const RaidEvents = {
     this.syncRaidEventHud();
     this.tryShowRaidEventAnnouncement();
     this.tryShowRaidEventWarning();
+    if (keepHold) {
+      this.interactHold = savedHold;
+      this.interactTarget = savedTarget;
+    }
   },
 
   broadcastRaidEvent() {

@@ -191,8 +191,8 @@ export class Hud {
     el.textContent = text;
     el.style.display = 'block';
     el.classList.remove('fade');
-    void el.offsetWidth;
-    el.classList.add('fade');
+    el.style.opacity = '1';
+    el.style.visibility = 'visible';
     this.scheduleRaidLayout();
     this._raidEventBannerTimer = setTimeout(() => {
       el.style.display = 'none';
@@ -265,11 +265,13 @@ export class Hud {
     this.biomeBannerEl.textContent = name;
     this.biomeBannerEl.style.display = 'block';
     this.biomeBannerEl.classList.remove('fade');
-    void this.biomeBannerEl.offsetWidth;
-    this.biomeBannerEl.classList.add('fade');
+    this.biomeBannerEl.style.opacity = '1';
+    this.biomeBannerEl.style.visibility = 'visible';
     this._biomeBannerTimer = setTimeout(() => {
       this.biomeBannerEl.style.display = 'none';
       this.biomeBannerEl.classList.remove('fade');
+      this.biomeBannerEl.style.opacity = '';
+      this.biomeBannerEl.style.visibility = '';
       this.biomeBannerEl.textContent = '';
       this.scheduleRaidLayout();
     }, 3200);
