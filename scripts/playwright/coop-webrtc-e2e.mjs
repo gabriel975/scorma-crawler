@@ -1,4 +1,4 @@
-import { main } from './playwright/coop-webrtc/run.mjs';
+import { main } from './coop-webrtc/run.mjs';
 
 main().catch((e) => {
   console.error(e);
