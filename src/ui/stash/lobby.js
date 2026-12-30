@@ -132,7 +132,7 @@ export function applyLobby(proto) {
           value: this.joinCode,
           placeholder: 'CODE',
           maxLength: 5,
-          style: { width: '140px', letterSpacing: '3px', textTransform: 'uppercase' },
+          style: { letterSpacing: '3px', textTransform: 'uppercase' },
           onInput: (e) => { this.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); },
           onKeyDown: (e) => {
             e.stopPropagation();

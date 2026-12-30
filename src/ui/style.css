@@ -186,7 +186,11 @@ input.field.normal { text-transform: none; letter-spacing: 0; }
   .topbar { flex-wrap: nowrap; padding: 0 14px; gap: 12px; }
   .top-nav { justify-content: center; flex: 1 1 0; }
 }
-.party-code { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; background: #0b0a0e; padding: 4px 8px; box-shadow: 0 0 0 1px var(--line); }
+.party-code {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  flex-shrink: 1; min-width: 0; max-width: 100%; box-sizing: border-box;
+  background: #0b0a0e; padding: 4px 8px; box-shadow: 0 0 0 1px var(--line);
+}
 .party-code-label { font-size: 9px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
 .party-code-val { font-size: 18px; letter-spacing: 4px; color: var(--gold); font-weight: bold; user-select: all; line-height: 1; }
 .stash-shell { display: grid; grid-template-columns: 1fr; min-height: 0; height: 100%; }
@@ -1072,9 +1076,12 @@ input.tree-search.field { width: 220px; min-width: 160px; padding: 6px 8px; font
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+  min-width: 0;
+  max-width: calc(100% - 32px);
 }
-.lobby-room-btns { display: flex; gap: 8px; }
-.lobby-join-row { display: flex; gap: 8px; align-items: center; }
+.lobby-room-btns { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.lobby-join-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; min-width: 0; }
+.lobby-join-row .field { flex: 1 1 72px; min-width: 0; max-width: 100%; }
 .party-visibility.public { color: var(--green); }
 .party-visibility.private { color: var(--muted); }
 .open-rooms {
@@ -2106,9 +2113,37 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   }
   .lobby-top-stack .lobby-top-actions,
   .lobby-top-stack .lobby-quests {
-    max-width: none;
+    max-width: 100%;
     width: 100%;
     margin-left: 0;
+    box-sizing: border-box;
+  }
+  .stash.hub-hideout .stash-content,
+  .stash.hub-hideout .stash-body.lobby-body,
+  .lobby-root {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .party-code {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .party-code-val {
+    font-size: 15px;
+    letter-spacing: 2px;
+  }
+  .lobby-top-actions > .party-code ~ *,
+  .lobby-top-actions > .party-code {
+    align-self: stretch;
+  }
+  .lobby-join-row input.field {
+    width: auto !important;
+    flex: 1 1 100%;
+  }
+  .lobby-join-row .btn {
+    flex: 1 1 auto;
+    min-width: 64px;
   }
   .stash.hub-hideout .lobby-hideout-viewport {
     flex: 1 1 auto;
@@ -2159,12 +2194,14 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr) 180px;
+  grid-template-columns: minmax(0, 140px) minmax(0, 1fr) minmax(0, 156px);
   grid-template-rows: minmax(0, 1fr);
   gap: 6px;
   padding: 2px 6px 6px;
   box-sizing: border-box;
   align-items: stretch;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 #app.hub-hideout-landscape-phone .lobby-hideout-viewport {
   grid-column: 2;
@@ -2209,10 +2246,39 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
   grid-row: 1;
   align-self: start;
   width: 100%;
-  max-width: none;
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
   align-items: stretch;
   gap: 4px;
+  overflow: hidden;
+}
+#app.hub-hideout-landscape-phone .party-code {
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+}
+#app.hub-hideout-landscape-phone .party-code-val {
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row .field {
+  width: 100% !important;
+  letter-spacing: 2px !important;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row .btn {
+  width: 100%;
+  min-height: 34px;
+}
+#app.hub-hideout-landscape-phone .open-rooms {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(160px, 42vh);
 }
 #app.hub-hideout-landscape-phone .lobby-top-actions .small.ghost {
   font-size: 10px;

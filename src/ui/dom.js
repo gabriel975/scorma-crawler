@@ -329,6 +329,7 @@ export function itemSlot(item, opts = {}) {
     });
     el.addEventListener('drop', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       el.classList.remove('drag-over', 'drop-attach-target');
       clearActiveDragItem();
       clearAttachHighlights();
