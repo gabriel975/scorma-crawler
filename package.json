@@ -49,6 +49,7 @@
     "test:player-facing": "node scripts/test-player-facing.mjs",
     "test:player-facing-e2e": "node scripts/playwright/player-facing-e2e.mjs",
     "test:top-nav-tabs-e2e": "node scripts/playwright/top-nav-tabs-e2e.mjs",
+    "test:portrait-lobby-layout-e2e": "npm run build && node scripts/playwright/portrait-lobby-layout-e2e.mjs",
     "test:pixel": "node scripts/test-pixel-textures.mjs",
     "test:hideout": "node scripts/test-hideout.mjs && node scripts/test-batch-crafting.mjs",
     "test:hideout-e2e": "node scripts/playwright/hideout-e2e.mjs",
