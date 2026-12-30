@@ -186,10 +186,14 @@ export class Net {
       for (const c of this.conns.values()) c.close();
     } catch (_) { /* ignore */ }
     try { this.hostConn?.close(); } catch (_) { /* ignore */ }
-    try { this.peer?.destroy(); } catch (_) { /* ignore */ }
+    // Drop the reference BEFORE destroy(): PeerJS emits 'disconnected' from inside
+    // destroy() while destroyed is still false, and the reconnect handler below would
+    // otherwise re-register the same id (room code stays "held by previous host").
+    const peer = this.peer;
+    this.peer = null;
+    try { peer?.destroy(); } catch (_) { /* ignore */ }
     this.conns.clear();
     this.hostConn = null;
-    this.peer = null;
     this.connected = false;
   }
 
@@ -310,7 +314,8 @@ export class Net {
           peer.on('connection', (conn) => this.acceptConnection(conn));
           peer.on('error', (e) => this.emit('error', e));
           peer.on('disconnected', () => {
-            if (!this.closed) try { peer.reconnect(); } catch (e) { /* ignore */ }
+            // Only auto-reconnect the live peer; a peer already torn down or replaced must release its id.
+            if (!this.closed && this.peer === peer) try { peer.reconnect(); } catch (e) { /* ignore */ }
           });
           resolve(code);
         });
@@ -366,7 +371,8 @@ export class Net {
         peer.on('connection', (conn) => this.acceptConnection(conn));
         peer.on('error', (e) => this.emit('error', e));
         peer.on('disconnected', () => {
-          if (!this.closed) try { peer.reconnect(); } catch (e) { /* ignore */ }
+          // Only auto-reconnect the live peer; a peer already torn down or replaced must release its id.
+          if (!this.closed && this.peer === peer) try { peer.reconnect(); } catch (e) { /* ignore */ }
         });
         this.broadcastRoster();
         this.emit('roster', this.roster);
@@ -723,7 +729,9 @@ export class Net {
     try {
       for (const c of this.conns.values()) c.close();
       if (this.hostConn) this.hostConn.close();
-      if (this.peer) this.peer.destroy();
+      const peer = this.peer;
+      this.peer = null;
+      if (peer) peer.destroy();
     } catch (e) {
       /* ignore */
     }
