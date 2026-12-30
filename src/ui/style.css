@@ -2595,3 +2595,48 @@ kbd { background: #0b0a0e; padding: 1px 6px; box-shadow: 0 0 0 1px var(--line); 
     animation: none !important;
   }
 }
+
+/* Release v3.8.1 follow-up: portrait host bottom bar (chat + actions) must fit the viewport */
+@media (max-width: 520px) {
+  .lobby-bottom:not(.solo) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    width: calc(100% - 32px);
+    box-sizing: border-box;
+  }
+  .lobby-bottom:not(.solo) .lobby-chat {
+    min-width: 0;
+  }
+  .lobby-bottom:not(.solo) .lobby-actions {
+    min-width: 0;
+  }
+}
+
+/* Release v3.8.1 follow-up: landscape phone Join panel. Column flex-basis made the code
+   field 72px tall, pushing Cancel under the Select Map / Ready Up buttons. */
+#app.hub-hideout-landscape-phone .lobby-join-row .field {
+  flex: 0 0 auto;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) {
+  gap: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) .lobby-room-btns {
+  gap: 2px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions:has(.lobby-join-row) .lobby-room-btns button,
+#app.hub-hideout-landscape-phone .lobby-join-row .btn {
+  min-height: 28px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row {
+  gap: 3px;
+}
+#app.hub-hideout-landscape-phone .lobby-join-row input.field {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+#app.hub-hideout-landscape-phone .lobby-top-actions {
+  align-self: stretch;
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
